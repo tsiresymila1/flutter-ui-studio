@@ -26,6 +26,7 @@ describe("showcase project", () => {
     await expect(file(doc, "lib/widgets/product_card.dart")).toMatchFileSnapshot("./__golden__/product_card.dart");
     await expect(file(doc, "lib/widgets/info_panel.dart")).toMatchFileSnapshot("./__golden__/info_panel.dart");
     await expect(file(doc, "lib/widgets/frame.dart")).toMatchFileSnapshot("./__golden__/frame.dart");
+    await expect(file(doc, "lib/screens/product_screen.dart")).toMatchFileSnapshot("./__golden__/product_screen.dart");
     await expect(file(doc, "lib/screens/details_screen.dart")).toMatchFileSnapshot("./__golden__/details_screen.dart");
     await expect(file(doc, "lib/router/app_router.dart")).toMatchFileSnapshot("./__golden__/app_router.dart");
     await expect(file(doc, "lib/theme/app_theme.dart")).toMatchFileSnapshot("./__golden__/app_theme.dart");

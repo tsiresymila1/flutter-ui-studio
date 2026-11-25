@@ -167,6 +167,9 @@ export type AssetDefinition = {
 ## Actions
 `Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
 
+## Route parameters, RadioGroup
+`ScreenDocument.route` accepts `:lowerCamel` segments (`routeParams`, unique per route; not on the first screen); `navigate.params?: Record<string,string>`. `RadioGroup { options (2–10, unique), selected, activeColor?, enabled, onChanged? }` (`strings` control kind).
+
 ## Named slots and action parameters
 `ComponentDefinition.slots?: { key, nodeId }[]` (lowerCamelCase, unique, not a parameter, not `key/child/children`; each node a slot candidate, distinct from the default slot). Instances fill them through direct `SlotContent { slot }` children (hidden from the library, allowed only under `ComponentInstance`, one per key, validated with the slot node's own placement rules via `placementErrorInProject`). `expandInstances`/`materializeInstance` fill every slot node; the wrapper is never rendered. `action` is an exposable control: instance overrides hold `{ type: call|navigate|back }`, are screen-reference-checked and cleared when the screen is deleted; variants cannot set them.
 

@@ -199,7 +199,7 @@ describe("tabs, end drawer and bottom app bar", () => {
     const base = profile.screens[0].scaffold?.appBar;
     expect(setScaffoldPart(profile, "scr_showcase", "appBar", { ...base, tabs: [{ label: "Only" }] }).ok).toBe(false);
     expect(setScaffoldPart(profile, "scr_showcase", "appBar", { ...base, tabs: Array(9).fill({ label: "T" }) }).ok).toBe(false);
-    expect(scaffoldInsets(profile.screens[1].scaffold)).toEqual({ top: 0, bottom: 80 });
+    expect(scaffoldInsets(profile.screens.find((s) => s.id === "scr_profile")?.scaffold)).toEqual({ top: 0, bottom: 80 });
   });
 
   it("clears navigation from tabs and bottom app bar buttons when a screen is deleted", () => {

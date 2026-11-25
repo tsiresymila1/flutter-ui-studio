@@ -4,6 +4,7 @@ import {
   BOX_FITS,
   actionSchema,
   PLACEHOLDER_PATTERN,
+  routeParams,
   type DataSet,
   colorValueSchema,
   type Action,
@@ -113,6 +114,8 @@ type Ctx = {
   rowScope: { rows: string; index: string; fields: ReadonlySet<string> } | null;
   /** Nesting depth of item templates (names the builder `index` variables). */
   rowDepth: number;
+  /** Route parameters of the screen being generated (`/product/:id` → `id`): available as `{{id}}`. */
+  screenParams: ReadonlySet<string>;
   /** Highest Flutter version a generated feature needs (3.32 for RadioGroup); raises the manifest and pubspec floors. */
   needsFlutter: number;
   /** While generating a component body: the node that receives the instance's `child`/`children`. */
@@ -321,7 +324,20 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
       }
       ctx.usesRouter = true;
       ctx.routerUsed = true;
-      return { call: `context.${action.mode === "replace" ? "pushReplacement" : "push"}(${printExpr(dartString(path), 0, 0)})` };
+      // `:param` segments take their values from the action; `{{field}}` placeholders work inside list items.
+      const given = action.params ?? {};
+      const segments = path.split("/").map((segment) => {
+        if (!segment.startsWith(":")) return segment;
+        const name = segment.slice(1);
+        if (!(name in given) || given[name] === "") {
+          diagnose(ctx, "error", "codegen/missing-route-param", `Navigation to "${path}" needs a value for :${name}; exported with an empty one.`, nodeId);
+          return "";
+        }
+        // Literal parts of the value are encoded now; `{{field}}` parts are encoded where they are read.
+        return given[name].split(/(\{\{[^}]*\}\})/).map((part, i) => (i % 2 === 1 ? part : encodeURIComponent(part))).join("");
+      });
+      const target = itemString(segments.join("/"), ctx, nodeId, true);
+      return { call: `context.${action.mode === "replace" ? "pushReplacement" : "push"}(${printExpr(target, 0, 0)})` };
     }
     case "call": {
       const args = action.args ?? [];
@@ -356,17 +372,23 @@ function actionExpr(action: Action | undefined, signature: ActionSignature, fall
 }
 
 /** A string that may contain `{{field}}` placeholders: inside an item template they become `${_rows1[index]['field']}`. */
-function itemString(text: string, ctx: Ctx, nodeId: string): DartExpr {
+function itemString(text: string, ctx: Ctx, nodeId: string, encode = false): DartExpr {
   const scope = ctx.rowScope;
-  if (!scope || !new RegExp(PLACEHOLDER_PATTERN.source).test(text)) return dartString(text);
+  if ((!scope && ctx.screenParams.size === 0) || !new RegExp(PLACEHOLDER_PATTERN.source).test(text)) return dartString(text);
   const literal = (part: string) => (printExpr(dartString(part), 0, 0) as string).slice(1, -1);
   let out = "";
   let last = 0;
   for (const m of text.matchAll(PLACEHOLDER_PATTERN)) {
     out += literal(text.slice(last, m.index));
-    if (scope.fields.has(m[1])) out += `\${${scope.rows}[${scope.index}]['${m[1]}']}`;
+    // `encode`: the value goes into a URL path segment, so it is percent-encoded at run time.
+    if (scope?.fields.has(m[1])) out += encode ? `\${Uri.encodeComponent(${scope.rows}[${scope.index}]['${m[1]}']!)}` : `\${${scope.rows}[${scope.index}]['${m[1]}']}`;
+    else if (ctx.screenParams.has(m[1])) {
+      // A bare `$id` reads better than `${id}` unless an identifier character follows.
+      const next = text[(m.index ?? 0) + m[0].length] ?? "";
+      out += encode ? `\${Uri.encodeComponent(${m[1]})}` : /[A-Za-z0-9_]/.test(next) ? `\${${m[1]}}` : `$${m[1]}`;
+    }
     else {
-      diagnose(ctx, "warning", "codegen/unknown-field", `Placeholder {{${m[1]}}} is not a field of the list data; exported as written.`, nodeId);
+      diagnose(ctx, "warning", "codegen/unknown-field", `Placeholder {{${m[1]}}} is not a field of the list data or a parameter of this screen's route; exported as written.`, nodeId);
       out += literal(m[0]);
     }
     last = (m.index ?? 0) + m[0].length;
@@ -983,6 +1005,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string })
   ctx.dataDecls = [];
   ctx.rowScope = null;
   ctx.rowDepth = 0;
+  ctx.screenParams = new Set();
   ctx.usesActions = false;
 }
 
@@ -1103,6 +1126,8 @@ function genDrawer(screen: ScreenDocument, drawer: NonNullable<NonNullable<Scree
 function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx): ExportFile {
   beginFile(ctx, { screenId: screen.id });
   ctx.bindings = null;
+  const params = routeParams(ctx.routes.get(screen.id) ?? "");
+  ctx.screenParams = new Set(params);
   const sc = screen.scaffold;
   const scaffoldArgs: DartArg[] = [];
   if (sc?.backgroundColor) scaffoldArgs.push(named("backgroundColor", colorExpr(sc.backgroundColor, ctx, screen.id)));
@@ -1125,7 +1150,8 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     ...importBlock(ctx, "screens"),
     "",
     `class ${className} extends StatelessWidget {`,
-    `  const ${className}({super.key});`,
+    // Route parameters (`/product/:id`) arrive as required `String` fields, filled by the router.
+    ...(params.length === 0 ? [`  const ${className}({super.key});`] : [`  const ${className}({`, "    super.key,", ...params.map((p) => `    required this.${p},`), "  });", "", ...params.map((p) => `  final String ${p};`)]),
     "",
     "  @override",
     "  Widget build(BuildContext context) {",
@@ -1249,17 +1275,41 @@ const screenFile = (className: string | undefined) => `${toSnakeCase(className ?
 
 function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
   const imports = doc.screens.map((s) => `import '../screens/${screenFile(screenNames.get(s.id))}';`).sort();
-  const routes = doc.screens.map(
-    (s) => `    GoRoute(path: '${ctx.routes.get(s.id)}', builder: (context, state) => const ${screenNames.get(s.id)}()),`,
-  );
+  const pathOf = (s: ScreenDocument) => ctx.routes.get(s.id) ?? "/";
+  // A screen whose path extends another screen's path (`/settings` → `/settings/profile`) nests under it, so
+  // `context.go('/settings/profile')` builds the stack `/settings` → profile, as go_router intends.
+  const parentOf = (s: ScreenDocument): ScreenDocument | undefined =>
+    doc.screens
+      .filter((o) => o.id !== s.id && pathOf(o) !== "/" && pathOf(s).startsWith(`${pathOf(o)}/`))
+      .sort((a, b) => pathOf(b).length - pathOf(a).length)[0];
+  const builder = (s: ScreenDocument) => {
+    const params = routeParams(pathOf(s));
+    const cls = screenNames.get(s.id);
+    return params.length === 0 ? `(context, state) => const ${cls}()` : `(context, state) => ${cls}(${params.map((p) => `${p}: state.pathParameters['${p}']!`).join(", ")})`;
+  };
+  const emit = (s: ScreenDocument, indent: string, base: string): string[] => {
+    const children = doc.screens.filter((c) => parentOf(c)?.id === s.id);
+    const path = base === "" ? pathOf(s) : pathOf(s).slice(base.length + 1);
+    if (children.length === 0) return [`${indent}GoRoute(path: '${path}', builder: ${builder(s)}),`];
+    return [
+      `${indent}GoRoute(`,
+      `${indent}  path: '${path}',`,
+      `${indent}  builder: ${builder(s)},`,
+      `${indent}  routes: <RouteBase>[`,
+      ...children.flatMap((c) => emit(c, `${indent}    `, pathOf(s))),
+      `${indent}  ],`,
+      `${indent}),`,
+    ];
+  };
+  const routes = doc.screens.filter((s) => !parentOf(s)).flatMap((s) => emit(s, "    ", ""));
   const content = [
     `import '${GO_ROUTER_IMPORT}';`,
     "",
     ...imports,
     "",
-    "/// One route per screen; the first screen is the home route.",
+    "/// One route per screen; the first screen is the home route. Screens whose path extends another screen's are nested.",
     "final GoRouter appRouter = GoRouter(",
-    `  initialLocation: '${ctx.routes.get(doc.screens[0].id) ?? "/"}',`,
+    `  initialLocation: '${pathOf(doc.screens[0])}',`,
     "  routes: <RouteBase>[",
     ...routes,
     "  ],",
@@ -1432,6 +1482,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     dataDecls: [],
     rowScope: null,
     rowDepth: 0,
+    screenParams: new Set(),
     needsFlutter: 0,
     slots: new Map(),
     usedComponents: new Set(),

@@ -359,7 +359,10 @@ class ShowcaseScreen extends StatelessWidget {
                     childAspectRatio: 2,
                   ),
                   itemCount: _rows2.length,
-                  itemBuilder: (context, index) => OutlinedButton(onPressed: () {}, child: Text('${_rows2[index]['name']}')),
+                  itemBuilder: (context, index) => OutlinedButton(
+  onPressed: () => context.push('/product/${Uri.encodeComponent(_rows2[index]['name']!)}'),
+  child: Text('${_rows2[index]['name']}'),
+),
                 ),
               ),
               SizedBox(

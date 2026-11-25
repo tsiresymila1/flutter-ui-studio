@@ -45,6 +45,9 @@ Widget interactions are data (`Action`, see `docs/EDITOR_MODEL.md`), never code.
 - `call` → a tear-off of a function stub (`onPressed: onLogin`) generated into `lib/actions/app_actions.dart` (`void onLogin() {}` for buttons, `(bool? value)` for Checkbox/Switch, `(String value)` for TextField). One stub per name; the same name with two parameter lists is a `codegen/action-signature` error. The file is regenerated on every export, so copy implementations out.
 A widget without an action keeps the empty handler (`() {}`); a disabled widget keeps `null`. The manifest lists stubs under `actions`.
 
+## Routes with parameters, nesting, RadioGroup
+`screen.route` may hold `:param` segments: the screen class gets `required this.param` String fields and the router builder `ProductScreen(id: state.pathParameters['id']!)`; `{{param}}` placeholders read them (`$id`). `navigate.params` fills the segments (`context.push('/product/42')`; list-item `{{field}}` values become `${Uri.encodeComponent(_rows1[index]['name']!)}`; `codegen/missing-route-param` when one is empty). Screens whose path is a prefix-extension of another's nest under it with a relative path. `RadioGroup` → `RadioGroup<String>(groupValue:, onChanged:, child: Column(children: [RadioListTile<String>(value:, title:)…]))`; using it raises `minFlutterVersion` to 3.32 and the pubspec Dart floor to 3.8.
+
 ## Named slots
 `component.slots: [{ key, nodeId }]` add one constructor parameter per slot, named after the key (`final Widget? footer;` for a single-child node, `final List<Widget> actions;` with `const []` for a list node); the node uses `footer ?? <own>` / `[<own>…, ...actions]` / `children: actions`. An instance holds one `SlotContent { slot }` child per filled slot and calls `Name(footer: …, actions: […])`. Content for a slot the component lost is `codegen/missing-slot`.
 

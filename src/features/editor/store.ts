@@ -223,6 +223,8 @@ export type ActiveRoot = {
   /** Components only: the node that receives each instance's children. */
   slotNodeId?: string;
   slots?: { key: string; nodeId: string }[];
+  /** Screens only: the go_router path, if the screen has an explicit one. */
+  route?: string;
 };
 
 export function deriveActiveRoot(doc: ProjectDocument, screenId: string, componentId: string | null): ActiveRoot {
@@ -237,6 +239,7 @@ export function deriveActiveRoot(doc: ProjectDocument, screenId: string, compone
     width: screen.width,
     height: screen.height,
     scaffold: screen.scaffold,
+    route: screen.route,
     screenIndex: doc.screens.indexOf(screen),
   };
 }

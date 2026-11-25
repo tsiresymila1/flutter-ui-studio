@@ -59,7 +59,7 @@ describe("onTap on Container, Text, Image, Icon, Card", () => {
 describe("custom screen routes", () => {
   it("exports explicit paths, keeps derived ones collision-free, and uses the first screen for initialLocation", () => {
     const router = file(doc, "lib/router/app_router.dart");
-    expect(router).toContain("GoRoute(path: '/settings/profile', builder: (context, state) => const ProfileScreen())");
+    expect(router).toContain("GoRoute(path: 'profile', builder: (context, state) => const ProfileScreen())"); // nested under /settings
     expect(router).toContain("initialLocation: '/'");
     expect(router).toContain("GoRoute(path: '/details'");
     const manifest = JSON.parse(file(doc, "flutter_ui_studio_manifest.json"));
@@ -67,8 +67,8 @@ describe("custom screen routes", () => {
   });
 
   it("validates path shape, uniqueness and the home route", () => {
-    const id = doc.screens[1].id; // Profile (has the explicit route)
-    for (const bad of ["login", "/login?x=1", "/a b", "/:id", "//x"]) expect(setScreenRoute(doc, id, bad).ok, bad).toBe(false);
+    const id = "scr_profile";
+    for (const bad of ["login", "/login?x=1", "/a b", "/:Id", "//x"]) expect(setScreenRoute(doc, id, bad).ok, bad).toBe(false);
     expect(setScreenRoute(doc, id, "/settings/profile").ok).toBe(true);
     expect(setScreenRoute(doc, "scr_details", "/settings/profile").ok).toBe(false); // taken
     expect(setScreenRoute(doc, "scr_details", "/").ok).toBe(false); // home belongs to the first screen
@@ -163,5 +163,50 @@ describe("RadioGroup", () => {
     const r = insertNode(base, { parentId: base.screens[0].root.id, node: row });
     if (!r.ok) throw new Error(r.error.message);
     expect(validateLayout(r.doc).some((d) => d.code === "layout/unbounded-width")).toBe(true);
+  });
+});
+
+describe("route parameters and nested routes", () => {
+  const router = () => file(doc, "lib/router/app_router.dart");
+
+  it("passes :params to the screen as required String fields, and the router reads them", () => {
+    expect(router()).toContain("GoRoute(path: '/product/:id', builder: (context, state) => ProductScreen(id: state.pathParameters['id']!))");
+    const product = file(doc, "lib/screens/product_screen.dart");
+    expect(product).toContain("required this.id,");
+    expect(product).toContain("final String id;");
+    expect(product).toContain("Text('Product $id')");
+    expect(product).toContain("'https://example.com/p/$id.jpg'");
+  });
+
+  it("builds the path from the action's values, percent-encoding them", () => {
+    expect(file().replace(/\s+/g, " ")).toContain("context.push('/product/${Uri.encodeComponent(_rows2[index]['name']!)}')");
+    const literal = setNodeProp(doc, "s-data-card", "onPressed", { type: "navigate", screenId: "scr_product", mode: "push", params: { id: "a b/c" } });
+    if (!literal.ok) throw new Error(literal.error.message);
+    expect(file(literal.doc)).toContain("context.push('/product/a%20b%2Fc')");
+  });
+
+  it("reports a navigation that lacks a value for a route parameter", () => {
+    const missing = setNodeProp(doc, "s-data-card", "onPressed", { type: "navigate", screenId: "scr_product", mode: "push" });
+    if (!missing.ok) throw new Error(missing.error.message);
+    expect(generateDart(missing.doc).diagnostics.some((d) => d.code === "codegen/missing-route-param")).toBe(true);
+  });
+
+  it("nests a screen under the screen whose path is its prefix", () => {
+    expect(router()).toContain("path: '/settings',");
+    expect(router()).toContain("GoRoute(path: 'profile', builder: (context, state) => const ProfileScreen())");
+  });
+
+  it("validates routes: parameter names, duplicates, and none on the home screen", () => {
+    const id = "scr_details";
+    expect(setScreenRoute(doc, id, "/a/:Id").ok).toBe(false);
+    expect(setScreenRoute(doc, id, "/a/:id/:id").ok).toBe(false);
+    expect(setScreenRoute(doc, id, "/a/:id/b/:name").ok).toBe(true);
+    expect(setScreenRoute(doc, doc.screens[0].id, "/:id").ok).toBe(false);
+    expect(setScreenRoute(doc, "scr_product", "/product/:id").ok).toBe(true);
+  });
+
+  it("canvas shows route parameters as placeholders", async () => {
+    const { fillPlaceholders } = await import("@/core/document");
+    expect(fillPlaceholders("Product {{id}}", { id: "‹id›" })).toBe("Product ‹id›");
   });
 });

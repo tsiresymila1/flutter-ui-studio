@@ -3,6 +3,7 @@ import { projectStructureSchema, knownNodeBaseSchema, unknownNodeBaseSchema } fr
 import { isWidgetType, propsSchemas, type WidgetType } from "./props";
 import { getWidgetDefinition, overrideColorRefs, type NodeReferences } from "./registry";
 import { scaffoldReferences } from "./scaffold";
+import { routeParams } from "./values";
 import { findNode, walkNodes } from "./tree";
 import {
   exposedKeyError,
@@ -178,6 +179,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     const other = routeOwners.get(s.route);
     if (other !== undefined) issues.push({ path: `screens[${i}].route`, message: `route "${s.route}" is already used by screen ${other + 1}` });
     else routeOwners.set(s.route, i);
+    if (i === 0 && routeParams(s.route).length > 0) issues.push({ path: `screens[${i}].route`, message: "the first screen cannot have route parameters" });
     if (s.route === "/" && i !== 0 && !doc.screens[0].route) {
       issues.push({ path: `screens[${i}].route`, message: 'route "/" belongs to the first screen (the app home) unless that screen has its own route' });
     }

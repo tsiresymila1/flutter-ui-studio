@@ -2,6 +2,7 @@
 
 import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { routeParams } from "@/core/document";
 import type {
   Action,
   ActionArg,
@@ -329,7 +330,7 @@ function ActionControl({
   const changeType = (type: string): string | null => {
     if (type === "navigate") {
       const first = screens[0];
-      return first ? commit({ type: "navigate", screenId: first.id, mode: "push" }) : "This project has no screen to go to";
+      return first ? commit({ type: "navigate", screenId: first.id, mode: "push", ...(routeParams(first.route ?? "").length ? { params: Object.fromEntries(routeParams(first.route ?? "").map((p) => [p, ""])) } : {}) }) : "This project has no screen to go to";
     }
     if (type === "call") return commit({ type: "call", name: "onAction" });
     return commit({ type: "back" });
@@ -345,8 +346,30 @@ function ActionControl({
             label={`${label} screen`}
             value={current.screenId}
             options={screens.map((s) => ({ value: s.id, label: s.name }))}
-            onCommit={(v) => commit({ ...current, screenId: String(v) })}
+            onCommit={(v) => {
+              const target = screens.find((s) => s.id === String(v));
+              // Keep the values of parameters the new target also has.
+              const params = Object.fromEntries(routeParams(target?.route ?? "").map((p) => [p, current.params?.[p] ?? ""]));
+              const { params: _old, ...rest } = current;
+              void _old;
+              return commit({ ...rest, screenId: String(v), ...(Object.keys(params).length ? { params } : {}) });
+            }}
           />
+          {routeParams(screens.find((s) => s.id === current.screenId)?.route ?? "").map((param) => (
+            <div key={param} className="grid grid-cols-[56px_1fr] items-center gap-x-1.5">
+              <label htmlFor={`${id}-param-${param}`} className="text-[11px] text-[var(--studio-muted)]">
+                :{param}
+              </label>
+              <input
+                id={`${id}-param-${param}`}
+                className="studio-input"
+                aria-label={`${label} route parameter ${param}`}
+                placeholder={`value of ${param}`}
+                value={current.params?.[param] ?? ""}
+                onChange={(e) => commit({ ...current, params: { ...(current.params ?? {}), [param]: e.target.value } })}
+              />
+            </div>
+          ))}
           <SelectControl
             id={`${id}-mode`}
             label={`${label} navigation mode`}

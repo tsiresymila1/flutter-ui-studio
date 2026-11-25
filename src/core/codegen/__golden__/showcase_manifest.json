@@ -10,6 +10,8 @@
   },
   "files": [
     "lib/screens/showcase_screen.dart",
+    "lib/screens/settings_screen.dart",
+    "lib/screens/product_screen.dart",
     "lib/screens/profile_screen.dart",
     "lib/screens/details_screen.dart",
     "lib/widgets/product_card.dart",
@@ -26,6 +28,16 @@
       "name": "Showcase",
       "class": "ShowcaseScreen",
       "file": "lib/screens/showcase_screen.dart"
+    },
+    {
+      "name": "Settings",
+      "class": "SettingsScreen",
+      "file": "lib/screens/settings_screen.dart"
+    },
+    {
+      "name": "Product",
+      "class": "ProductScreen",
+      "file": "lib/screens/product_screen.dart"
     },
     {
       "name": "Profile",
@@ -49,6 +61,14 @@
     {
       "path": "/",
       "class": "ShowcaseScreen"
+    },
+    {
+      "path": "/settings",
+      "class": "SettingsScreen"
+    },
+    {
+      "path": "/product/:id",
+      "class": "ProductScreen"
     },
     {
       "path": "/settings/profile",

@@ -222,7 +222,13 @@ export const callActionSchema = z.strictObject({
   args: z.array(actionArgSchema).max(4).optional(),
 });
 export const actionSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("navigate"), screenId: z.string().min(1), mode: z.enum(["push", "replace"]) }),
+  z.strictObject({
+    type: z.literal("navigate"),
+    screenId: z.string().min(1),
+    mode: z.enum(["push", "replace"]),
+    /** Values for the `:param` segments of the target screen's route (may use `{{field}}` inside a list item). */
+    params: z.record(z.string(), z.string()).optional(),
+  }),
   z.strictObject({ type: z.literal("back") }),
   callActionSchema,
 ]);
@@ -270,5 +276,10 @@ export function dataRow(data: DataSet, index: number): Record<string, string> {
 /* ------------------------------------------------------------------ routes */
 
 /** go_router path of a screen: `/`, `/login`, `/settings/profile` (no parameters or query). */
-export const ROUTE_PATTERN = /^\/$|^(\/[A-Za-z0-9_-]+)+$/;
-export const routeSchema = z.string().regex(ROUTE_PATTERN, "Use a path like /login or /settings/profile (letters, digits, - and _)");
+export const ROUTE_PATTERN = /^\/$|^(\/(:[a-z][A-Za-z0-9]*|[A-Za-z0-9_-]+))+$/;
+/** Names of the `:param` segments of a route (`/product/:id` → `["id"]`). */
+export const routeParams = (route: string): string[] => route.split("/").filter((s) => s.startsWith(":")).map((s) => s.slice(1));
+export const routeSchema = z
+  .string()
+  .regex(ROUTE_PATTERN, "Use a path like /login, /settings/profile or /product/:id (letters, digits, - and _; parameters are lowerCamelCase)")
+  .refine((r) => new Set(routeParams(r)).size === routeParams(r).length, { message: "A route parameter name can only appear once" });

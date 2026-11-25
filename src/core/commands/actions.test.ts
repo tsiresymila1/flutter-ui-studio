@@ -129,6 +129,8 @@ describe("action codegen", () => {
     expect(manifest.dependencies.packages).toEqual(["go_router"]);
     expect(manifest.routes).toEqual([
       { path: "/", class: "ShowcaseScreen" },
+      { path: "/settings", class: "SettingsScreen" },
+      { path: "/product/:id", class: "ProductScreen" },
       { path: "/settings/profile", class: "ProfileScreen" },
       { path: "/details", class: "DetailsScreen" },
     ]);

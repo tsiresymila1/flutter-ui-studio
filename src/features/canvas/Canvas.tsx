@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowLeft, Component, MousePointerClick } from "lucide-react";
-import { expandInstances, hexToCss, locateNodeInProject, resolveColorHex, scaffoldInsets } from "@/core/document";
+import { expandInstances, hexToCss, routeParams, locateNodeInProject, resolveColorHex, scaffoldInsets } from "@/core/document";
 import { COMPONENT_CONSTRAINTS, SCREEN_CONSTRAINTS } from "@/core/layout";
 import { selectDoc, useActiveRoot, useEditorStore } from "@/features/editor/store";
 import { SAFE_AREA } from "./devices";
@@ -69,6 +69,8 @@ export function Canvas() {
   const isComponent = active.kind === "component";
   const scheme = useMemo(() => canvasScheme(theme.app), [theme.app]);
   const assetUrls = useAssetUrls(doc.id, doc.assets);
+  /* `{{id}}` of a route like /product/:id shows as ‹id› on the canvas (the value only exists at run time). */
+  const routeItem = useMemo(() => (active.route ? Object.fromEntries(routeParams(active.route).map((p) => [p, `‹${p}›`])) : undefined), [active.route]);
   const scaffold = !isComponent ? active.scaffold : undefined;
   const chrome = scaffoldInsets(scaffold);
   const pageBackground = useMemo(() => {
@@ -76,8 +78,8 @@ export function Canvas() {
     return hex ? hexToCss(hex) : scheme.surface;
   }, [scaffold?.backgroundColor, theme, scheme]);
   const preview = useMemo(
-    () => renderNode(expandInstances({ components }, active.root), isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS, { theme, scheme, assetUrls, assets: doc.assets }),
-    [active.root, components, isComponent, theme, scheme, assetUrls, doc.assets],
+    () => renderNode(expandInstances({ components }, active.root), isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS, { theme, scheme, assetUrls, assets: doc.assets, item: routeItem }),
+    [active.root, components, isComponent, theme, scheme, assetUrls, doc.assets, routeItem],
   );
 
   /* Components are as tall as their content: measure it so the scroll area and fit-to-screen know the height. */

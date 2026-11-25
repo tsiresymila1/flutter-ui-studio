@@ -6,6 +6,7 @@ import {
   regenerateIds,
   walkNodes,
   withoutNavigationTo,
+  routeParams,
   routeSchema,
   scaffoldReferences,
   scaffoldSchema,
@@ -140,6 +141,7 @@ export function setScreenRoute(doc: ProjectDocument, screenId: string, route: st
     if (doc.screens.some((s) => s.id !== screenId && s.route === trimmed)) return fail("invalid-props", `Another screen already uses ${trimmed}`);
     const index = doc.screens.findIndex((s) => s.id === screenId);
     if (trimmed === "/" && index !== 0 && !doc.screens[0].route) return fail("invalid-props", "/ is the home route of the first screen");
+    if (index === 0 && routeParams(trimmed).length > 0) return fail("invalid-props", "The first screen is the app's start page and cannot have route parameters");
   }
   const next = produce(doc, (d) => {
     const s = d.screens.find((x) => x.id === screenId);
