@@ -1,0 +1,207 @@
+import { z } from "zod";
+import type { ProjectDocument, ScreenDocument, WidgetNode } from "./types";
+import { functionNameError } from "./values";
+
+/** Typed app state. Variables are referenced by `id`; widgets bind to them, actions read and write them. */
+export const STATE_VARIABLE_TYPES = ["string", "int", "double", "bool"] as const;
+export type StateVariableType = (typeof STATE_VARIABLE_TYPES)[number];
+
+export type StateVariableValue = string | number | boolean;
+export type StateScope = { type: "app" } | { type: "screen"; screenId: string };
+export type StateVariable = { id: string; name: string; type: StateVariableType; initial: StateVariableValue; scope: StateScope };
+export type StateDefinition = { variables: StateVariable[] };
+
+/** Whether `value` is a valid value of `type` (`int` must be an integer; `double` accepts any finite number). */
+export function valueMatchesType(type: StateVariableType, value: unknown): boolean {
+  switch (type) {
+    case "string":
+      return typeof value === "string";
+    case "bool":
+      return typeof value === "boolean";
+    case "int":
+      return typeof value === "number" && Number.isInteger(value);
+    case "double":
+      return typeof value === "number" && Number.isFinite(value);
+  }
+}
+
+export const stateVariableSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    name: z.string().superRefine((name, ctx) => {
+      const error = functionNameError(name);
+      if (error) ctx.addIssue({ code: "custom", message: error });
+    }),
+    type: z.enum(STATE_VARIABLE_TYPES),
+    initial: z.union([z.string(), z.number().finite(), z.boolean()]),
+    scope: z.discriminatedUnion("type", [z.strictObject({ type: z.literal("app") }), z.strictObject({ type: z.literal("screen"), screenId: z.string().min(1) })]),
+  })
+  .refine((v) => valueMatchesType(v.type, v.initial), { message: "initial value does not match the variable type", path: ["initial"] });
+
+export const stateSchema = z.strictObject({ variables: z.array(stateVariableSchema) });
+
+export const variableDartType = (type: StateVariableType): "String" | "int" | "double" | "bool" =>
+  ({ string: "String", int: "int", double: "double", bool: "bool" })[type] as "String" | "int" | "double" | "bool";
+
+/** The variable type each bindable widget takes (`valueVariable`). */
+export const BINDING_TYPES = { TextField: "string", Checkbox: "bool", Switch: "bool", Slider: "double", RadioGroup: "int" } as const satisfies Record<string, StateVariableType>;
+export type BindableWidget = keyof typeof BINDING_TYPES;
+export const isBindableWidget = (type: string): type is BindableWidget => type in BINDING_TYPES;
+
+export const variablesOf = (doc: ProjectDocument): StateVariable[] => doc.state?.variables ?? [];
+export const getVariable = (doc: ProjectDocument, id: string): StateVariable | undefined => variablesOf(doc).find((v) => v.id === id);
+
+/* ------------------------------------------------------------ placeholders */
+
+/** `{{state.name}}` in `Text.text` and `Button.label`; the `state.` prefix keeps it apart from list-item `{{field}}`s. */
+export const STATE_PLACEHOLDER_PATTERN = /\{\{\s*state\.([a-z][A-Za-z0-9]*)\s*\}\}/g;
+
+export function statePlaceholderNames(text: string): string[] {
+  return [...text.matchAll(STATE_PLACEHOLDER_PATTERN)].map((m) => m[1]);
+}
+
+/** The state names a node displays through `{{state.x}}`. */
+export function nodeStateNames(node: WidgetNode): string[] {
+  if (node.type === "Text") return statePlaceholderNames(node.props.text);
+  if (node.type === "Button") return statePlaceholderNames(node.props.label);
+  return [];
+}
+
+/* -------------------------------------------------------------------- uses */
+
+export type VariableUse =
+  | { kind: "binding"; variableId: string; widget: BindableWidget }
+  | { kind: "set"; variableId: string; value: unknown }
+  | { kind: "arg"; variableId: string };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Every `set` action and variable argument found anywhere inside `value` (node props, scaffold, component overrides). */
+export function actionVariableUses(value: unknown, out: VariableUse[] = []): VariableUse[] {
+  if (Array.isArray(value)) value.forEach((v) => actionVariableUses(v, out));
+  else if (isRecord(value)) {
+    if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
+    if (value.type === "call" && Array.isArray(value.args)) {
+      for (const arg of value.args) if (isRecord(arg) && arg.type === "variable" && typeof arg.variableId === "string") out.push({ kind: "arg", variableId: arg.variableId });
+    }
+    for (const v of Object.values(value)) actionVariableUses(v, out);
+  }
+  return out;
+}
+
+/** Variable ids a node uses: its binding plus the actions in its props. */
+export function nodeVariableUses(node: WidgetNode): VariableUse[] {
+  if (node.type === "Unsupported") return [];
+  const uses = actionVariableUses(node.props);
+  if (isBindableWidget(node.type)) {
+    const id = (node.props as { valueVariable?: string }).valueVariable;
+    if (id) uses.push({ kind: "binding", variableId: id, widget: node.type });
+  }
+  return uses;
+}
+
+/** Where a use sits: inside a screen, or inside a reusable component (which can only see app-scope variables). */
+export type UseOwner = { screenId: string } | { component: true };
+
+/** Why `use` is not valid in `owner`, or `null`. */
+export function variableUseError(doc: ProjectDocument, use: VariableUse, owner: UseOwner): string | null {
+  const variable = getVariable(doc, use.variableId);
+  if (!variable) return `unknown variable "${use.variableId}"`;
+  if (use.kind === "binding" && BINDING_TYPES[use.widget] !== variable.type) return `${use.widget} needs a ${BINDING_TYPES[use.widget]} variable, but "${variable.name}" is ${variable.type}`;
+  if (use.kind === "set" && !valueMatchesType(variable.type, use.value)) return `Setting "${variable.name}" needs ${variable.type === "int" ? "an" : "a"} ${variable.type} value`;
+  if (variable.scope.type === "screen") {
+    if ("component" in owner) return `"${variable.name}" is scoped to a screen; components can only use app-scope variables`;
+    if (owner.screenId !== variable.scope.screenId) return `"${variable.name}" is scoped to another screen`;
+  }
+  return null;
+}
+
+/** Number of places that use the variable: bindings, `set` actions, call arguments and `{{state.name}}` texts. */
+export function countVariableUses(doc: ProjectDocument, variable: StateVariable): number {
+  let count = 0;
+  const visit = (node: WidgetNode) => {
+    count += nodeVariableUses(node).filter((u) => u.variableId === variable.id).length;
+    count += nodeStateNames(node).filter((n) => n === variable.name).length;
+  };
+  const scan = (screen: ScreenDocument) => {
+    const walk = (n: WidgetNode) => {
+      visit(n);
+      n.children.forEach(walk);
+    };
+    walk(screen.root);
+    count += actionVariableUses(screen.scaffold).filter((u) => u.variableId === variable.id).length;
+  };
+  doc.screens.forEach(scan);
+  const walkComponent = (n: WidgetNode) => {
+    visit(n);
+    n.children.forEach(walkComponent);
+  };
+  doc.components.forEach((c) => walkComponent(c.root));
+  return count;
+}
+
+/** The first invalid variable use in the whole project (bindings, `set`, arguments, scope), or `null`. */
+export function projectVariableError(doc: ProjectDocument): string | null {
+  if (variablesOf(doc).length === 0) return null;
+  const walk = (node: WidgetNode, owner: UseOwner): string | null => {
+    for (const use of nodeVariableUses(node)) {
+      const error = variableUseError(doc, use, owner);
+      if (error) return error;
+    }
+    for (const child of node.children) {
+      const error = walk(child, owner);
+      if (error) return error;
+    }
+    return null;
+  };
+  for (const screen of doc.screens) {
+    const error = walk(screen.root, { screenId: screen.id });
+    if (error) return error;
+    for (const use of actionVariableUses(screen.scaffold)) {
+      const scaffoldError = variableUseError(doc, use, { screenId: screen.id });
+      if (scaffoldError) return scaffoldError;
+    }
+  }
+  for (const component of doc.components) {
+    const error = walk(component.root, { component: true });
+    if (error) return error;
+  }
+  return null;
+}
+
+/** The first invalid variable use inside one subtree placed in `owner`, or `null`. */
+export function subtreeVariableError(doc: ProjectDocument, node: WidgetNode, owner: UseOwner): string | null {
+  for (const use of nodeVariableUses(node)) {
+    const error = variableUseError(doc, use, owner);
+    if (error) return error;
+  }
+  for (const child of node.children) {
+    const error = subtreeVariableError(doc, child, owner);
+    if (error) return error;
+  }
+  return null;
+}
+
+export const defaultInitial = (type: StateVariableType): StateVariableValue => (type === "string" ? "" : type === "bool" ? false : 0);
+
+/** Rewrites variable ids in bindings/actions and `{{state.name}}` texts of a subtree (used when a screen is duplicated). */
+export function rewriteVariableIds(value: unknown, ids: ReadonlyMap<string, string>): void {
+  if (Array.isArray(value)) value.forEach((v) => rewriteVariableIds(v, ids));
+  else if (isRecord(value)) {
+    if (typeof value.variableId === "string" && ids.has(value.variableId)) value.variableId = ids.get(value.variableId);
+    if (typeof value.valueVariable === "string" && ids.has(value.valueVariable)) value.valueVariable = ids.get(value.valueVariable);
+    Object.values(value).forEach((v) => rewriteVariableIds(v, ids));
+  }
+}
+
+export function remapVariables(node: WidgetNode, ids: ReadonlyMap<string, string>, names: ReadonlyMap<string, string>): void {
+  const rewrite = (value: unknown): void => rewriteVariableIds(value, ids);
+  const renameIn = (text: string) =>
+    text.replace(STATE_PLACEHOLDER_PATTERN, (whole, name: string) => (names.has(name) ? `{{state.${names.get(name)}}}` : whole));
+  if (node.type !== "Unsupported") {
+    rewrite(node.props);
+    if (node.type === "Text") node.props.text = renameIn(node.props.text);
+    if (node.type === "Button") node.props.label = renameIn(node.props.label);
+  }
+  node.children.forEach((c) => remapVariables(c, ids, names));
+}

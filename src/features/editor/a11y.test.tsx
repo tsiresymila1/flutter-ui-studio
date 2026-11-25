@@ -6,13 +6,18 @@ import { ComponentsPanel } from "@/features/components/ComponentsPanel";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
 import { WidgetLibrary } from "@/features/widget-library/WidgetLibrary";
 import { WidgetTree } from "@/features/widget-tree/WidgetTree";
+import { addVariable } from "@/core/commands";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { ScreensPanel } from "./ScreensPanel";
+import { StatePanel } from "./StatePanel";
 import { ThemePanel } from "./ThemePanel";
 import { useEditorStore } from "./store";
 
 const store = () => useEditorStore.getState();
-beforeEach(() => act(() => store().loadProject(createShowcaseProject())));
+beforeEach(() => {
+  act(() => store().loadProject(createShowcaseProject()));
+  act(() => void store().run((d) => addVariable(d, { name: "agree", type: "bool", initial: true })));
+});
 afterEach(cleanup);
 
 /** Controls that need an accessible name: buttons, inputs, selects, textareas, and ARIA widgets. */
@@ -41,6 +46,7 @@ describe("accessible names", () => {
     ["Layers", () => <WidgetTree />, null],
     ["Screens", () => <ScreensPanel />, null],
     ["Theme", () => <ThemePanel />, null],
+    ["State", () => <StatePanel />, null],
     ["Components", () => <ComponentsPanel />, null],
     ["Assets", () => <AssetsPanel />, null],
     ["Screen inspector", () => <InspectorPanel />, null],

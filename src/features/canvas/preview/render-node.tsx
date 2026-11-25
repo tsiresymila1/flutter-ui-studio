@@ -14,12 +14,14 @@ import {
   type Dimension,
   type EdgeInsets,
   type Radius,
+  type StateVariable,
   type ThemeDefinition,
   type WidgetNode,
 } from "@/core/document";
 import { childConstraints, measureFill, withFlexTightness, type Constraints } from "@/core/layout";
 import type { MaterialScheme } from "@/core/theme";
 import { PREVIEW_ICONS } from "./icons";
+import { applyStateToNode } from "./state-props";
 
 export type RenderContext = {
   theme: ThemeDefinition;
@@ -29,6 +31,8 @@ export type RenderContext = {
   assets?: readonly AssetDefinition[];
   /** Inside a list/grid item template: the current sample row, for `{{field}}` placeholders. */
   item?: Readonly<Record<string, string>>;
+  /** State variables: bound widgets show their initial value and `{{state.x}}` is filled in. */
+  variables?: readonly StateVariable[];
 };
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
@@ -155,7 +159,8 @@ function gridAlign(a: Alignment): CSSProperties {
 }
 
 /** Pure projection of a document node to React/CSS. Never reads editor state; interaction is attached by the canvas. */
-export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext, parentAxis?: "row" | "column"): ReactNode {
+export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContext, parentAxis?: "row" | "column"): ReactNode {
+  const node = applyStateToNode(source, ctx.variables ?? []);
   const attrs = common(node);
   const hidden: CSSProperties = node.editor?.hidden ? { display: "none" } : {};
 

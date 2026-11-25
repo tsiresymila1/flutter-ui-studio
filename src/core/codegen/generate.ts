@@ -4,7 +4,12 @@ import {
   BOX_FITS,
   actionSchema,
   PLACEHOLDER_PATTERN,
+  STATE_PLACEHOLDER_PATTERN,
+  getVariable,
+  variableDartType,
+  variablesOf,
   routeParams,
+  type StateVariable,
   type DataSet,
   colorValueSchema,
   type Action,
@@ -27,6 +32,7 @@ import {
   type WidgetNode,
   type BoxDecoration,
 } from "@/core/document";
+import { RIVERPOD_IMPORT, STATE_IMPORT, generateStateFile, providerName, stateLiteral } from "./state";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
   CLIP,
@@ -137,6 +143,8 @@ type Ctx = {
   assetsUsed: Set<string>;
   /** The file being generated calls generated action stubs. */
   usesActions: boolean;
+  /** The file reads or writes state: it imports Riverpod and its widget is a `ConsumerWidget` (`ref` is in scope). */
+  usesState: boolean;
   /** Every named function an action calls, with the Dart parameter type it must accept. Becomes `lib/actions/app_actions.dart`. */
   actionStubs: Map<string, ActionSignature>;
   classNames: Map<string, string>;
@@ -150,6 +158,28 @@ const bindKey = (nodeId: string, path: string) => `${nodeId}\u0000${path}`;
 function diagnose(ctx: Ctx, severity: Diagnostic["severity"], code: string, message: string, nodeId?: string): void {
   ctx.diagnostics.push({ severity, code, message, nodeId, screenId: ctx.componentId ?? ctx.screenId });
 }
+
+/**
+ * A variable a node uses, if it is visible here (a screen-scope variable only inside its own screen; components see app scope only;
+ * state cannot appear in a Dart constant). Marks the file as using state. Diagnoses and returns `null` otherwise.
+ */
+function claimVariable(ctx: Ctx, found: StateVariable | undefined, label: string, nodeId: string): StateVariable | null {
+  const problem = !found
+    ? "refers to a variable that does not exist"
+    : found.scope.type === "screen" && (ctx.componentId !== undefined || ctx.screenId !== found.scope.screenId)
+      ? `uses "${found.name}", which belongs to another screen`
+      : ctx.constOnly
+        ? "cannot read state in a constant (a component parameter default)"
+        : null;
+  if (problem || !found) {
+    diagnose(ctx, "error", "codegen/missing-variable", `${label} ${problem}; exported without it.`, nodeId);
+    return null;
+  }
+  ctx.usesState = true;
+  return found;
+}
+const readState = (v: StateVariable, mode: "watch" | "read"): string => `ref.${mode}(${providerName(v)})`;
+const writeState = (v: StateVariable, valueExpr: string): string => `ref.read(${providerName(v)}.notifier).set(${valueExpr})`;
 
 function buildTokenNames(doc: ProjectDocument): TokenNames {
   const colors = new Map<string, string>();
@@ -343,11 +373,23 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
       const target = itemString(segments.join("/"), ctx, nodeId, true);
       return { call: `context.${action.mode === "replace" ? "pushReplacement" : "push"}(${printExpr(target, 0, 0)})` };
     }
+    case "set": {
+      const variable = claimVariable(ctx, getVariable(ctx.doc, action.variableId), "A set action", nodeId);
+      return variable ? { call: writeState(variable, stateLiteral(variable.type, action.value)) } : null;
+    }
     case "call": {
       const args = action.args ?? [];
-      const extra = args.map((a, i) => `${a.type === "string" ? "String" : a.type === "boolean" ? "bool" : Number.isInteger(a.value) ? "int" : "double"} arg${i + 1}`);
+      // A variable argument is read when the action runs and typed by the variable (`String arg1`).
+      const vars = args.map((a) => (a.type === "variable" ? claimVariable(ctx, getVariable(ctx.doc, a.variableId), "A call argument", nodeId) : null));
+      const extra = args.map((a, i) => {
+        if (a.type === "variable") return `${variableDartType(vars[i]?.type ?? "string")} arg${i + 1}`;
+        return `${a.type === "string" ? "String" : a.type === "boolean" ? "bool" : Number.isInteger(a.value) ? "int" : "double"} arg${i + 1}`;
+      });
       const full = [signature, ...extra].filter(Boolean).join(", ");
-      const literals = args.map((a) => (a.type === "string" ? printExpr(dartString(a.value), 0, 0) : String(a.value)));
+      const literals = args.map((a, i) => {
+        if (a.type === "variable") return vars[i] ? readState(vars[i], "read") : "''";
+        return a.type === "string" ? printExpr(dartString(a.value), 0, 0) : String(a.value);
+      });
       const known = ctx.actionStubs.get(action.name);
       if (known !== undefined && known !== full) {
         diagnose(
@@ -378,23 +420,32 @@ function actionExpr(action: Action | undefined, signature: ActionSignature, fall
 /** A string that may contain `{{field}}` placeholders: inside an item template they become `${_rows1[index]['field']}`. */
 function itemString(text: string, ctx: Ctx, nodeId: string, encode = false): DartExpr {
   const scope = ctx.rowScope;
-  if ((!scope && ctx.screenParams.size === 0) || !new RegExp(PLACEHOLDER_PATTERN.source).test(text)) return dartString(text);
+  const hasState = new RegExp(STATE_PLACEHOLDER_PATTERN.source).test(text);
+  const hasField = (scope !== null || ctx.screenParams.size > 0) && new RegExp(PLACEHOLDER_PATTERN.source).test(text);
+  if (!hasState && !hasField) return dartString(text);
   const literal = (part: string) => (printExpr(dartString(part), 0, 0) as string).slice(1, -1);
   let out = "";
   let last = 0;
-  for (const m of text.matchAll(PLACEHOLDER_PATTERN)) {
+  for (const m of text.matchAll(new RegExp(`${STATE_PLACEHOLDER_PATTERN.source}|${PLACEHOLDER_PATTERN.source}`, "g"))) {
     out += literal(text.slice(last, m.index));
-    // `encode`: the value goes into a URL path segment, so it is percent-encoded at run time.
-    if (scope?.fields.has(m[1])) out += encode ? `\${Uri.encodeComponent(${scope.rows}[${scope.index}]['${m[1]}']!)}` : `\${${scope.rows}[${scope.index}]['${m[1]}']}`;
-    else if (ctx.screenParams.has(m[1])) {
+    if (m[1] !== undefined && m[2] === undefined) {
+      // `{{state.name}}`: the variable's current value (rebuilds the widget when it changes).
+      const variable = claimVariable(ctx, variablesOf(ctx.doc).find((v) => v.name === m[1]), `{{state.${m[1]}}}`, nodeId);
+      out += variable ? (encode ? `\${Uri.encodeComponent(${readState(variable, "watch")}.toString())}` : `\${${readState(variable, "watch")}}`) : literal(m[0]);
+      last = (m.index ?? 0) + m[0].length;
+      continue;
+    }
+    // `{{field}}`: group 2. `encode`: the value goes into a URL path segment, so it is percent-encoded at run time.
+    const field = m[2];
+    if (scope?.fields.has(field)) out += encode ? `\${Uri.encodeComponent(${scope.rows}[${scope.index}]['${field}']!)}` : `\${${scope.rows}[${scope.index}]['${field}']}`;
+    else if (ctx.screenParams.has(field)) {
       // A bare `$id` reads better than `${id}` unless an identifier character follows.
       const next = text[(m.index ?? 0) + m[0].length] ?? "";
-      out += encode ? `\${Uri.encodeComponent(${m[1]})}` : /[A-Za-z0-9_]/.test(next) ? `\${${m[1]}}` : `$${m[1]}`;
-    }
-    else {
-      diagnose(ctx, "warning", "codegen/unknown-field", `Placeholder {{${m[1]}}} is not a field of the list data or a parameter of this screen's route; exported as written.`, nodeId);
+      out += encode ? `\${Uri.encodeComponent(${field})}` : /[A-Za-z0-9_]/.test(next) ? `\${${field}}` : `$${field}`;
+    } else if (scope !== null || ctx.screenParams.size > 0) {
+      diagnose(ctx, "warning", "codegen/unknown-field", `Placeholder {{${field}}} is not a field of the list data or a parameter of this screen's route; exported as written.`, nodeId);
       out += literal(m[0]);
-    }
+    } else out += literal(m[0]);
     last = (m.index ?? 0) + m[0].length;
   }
   out += literal(text.slice(last));
@@ -458,6 +509,14 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     const own = actionExpr(action, signature, fallback, ctx, node.id);
     const param = bind(path);
     return param ? (own === "null" || own === fallback ? param : `${param} ?? (${own})`) : own;
+  };
+  /** The variable a form widget is bound to (`valueVariable`), or `null`. */
+  const bound = (id: string | undefined): StateVariable | null => (id ? claimVariable(ctx, getVariable(ctx.doc, id), `${node.type} binding`, node.id) : null);
+  /** Callback of a bound widget: writes the new value to the variable, then runs the widget's own action and component parameter. */
+  const boundHandler = (path: string, action: Action | undefined, signature: ActionSignature, write: string): string => {
+    const resolved = action ? resolveAction(action, signature, ctx, node.id) : null;
+    const param = bind(path);
+    return `(value) { ${[`${write};`, resolved ? `${resolved.call};` : "", param ? `${param}?.call(value);` : ""].filter(Boolean).join(" ")} }`;
   };
 
   switch (node.type) {
@@ -679,7 +738,10 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.border === "none") d.push(named("border", raw("InputBorder.none")));
       if (p.filled) d.push(named("filled", raw("true")));
       if (p.fillColor) d.push(named("fillColor", v("fillColor", () => colorExpr(p.fillColor as ColorValue, ctx, node.id))));
+      const variable = bound(p.valueVariable);
       const args: DartArg[] = [];
+      // A bound field is a `TextFormField`: it keeps the typed text across rebuilds without a controller.
+      if (variable) args.push(named("initialValue", raw(readState(variable, "read"))));
       if (d.length) args.push(named("decoration", call("InputDecoration", d)));
       if (p.obscureText || bind("obscureText")) args.push(named("obscureText", raw(flag("obscureText", p.obscureText))));
       if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
@@ -687,19 +749,26 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.minLines !== undefined) args.push(named("minLines", v("minLines", () => dartNumber(p.minLines as number))));
       if (p.maxLines !== undefined) args.push(named("maxLines", v("maxLines", () => dartNumber(p.maxLines as number))));
       if (p.textAlign) args.push(named("textAlign", dartEnum("TextAlign", p.textAlign, TEXT_FIELD_ALIGN)));
-      if (p.onChanged) args.push(named("onChanged", raw(act("onChanged", p.onChanged, "String value", "null"))));
-      if (p.onSubmitted) args.push(named("onSubmitted", raw(act("onSubmitted", p.onSubmitted, "String value", "null"))));
-      return call("TextField", args);
+      if (variable) args.push(named("onChanged", raw(boundHandler("onChanged", p.onChanged, "String value", writeState(variable, "value")))));
+      else if (p.onChanged) args.push(named("onChanged", raw(act("onChanged", p.onChanged, "String value", "null"))));
+      if (p.onSubmitted) args.push(named(variable ? "onFieldSubmitted" : "onSubmitted", raw(act("onSubmitted", p.onSubmitted, "String value", "null"))));
+      return call(variable ? "TextFormField" : "TextField", args);
     }
     case "Checkbox": {
       const p = node.props;
-      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
+      const variable = bound(p.valueVariable);
+      const args: DartArg[] = variable
+        ? [named("value", raw(readState(variable, "watch"))), named("onChanged", handler("enabled", p.enabled, boundHandler("onChanged", p.onChanged, "bool? value", writeState(variable, "value ?? false"))))]
+        : [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Checkbox", args);
     }
     case "Switch": {
       const p = node.props;
-      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
+      const variable = bound(p.valueVariable);
+      const args: DartArg[] = variable
+        ? [named("value", raw(readState(variable, "watch"))), named("onChanged", handler("enabled", p.enabled, boundHandler("onChanged", p.onChanged, "bool? value", writeState(variable, "value"))))]
+        : [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeTrackColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Switch", args);
     }
@@ -718,8 +787,13 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "Slider": {
       const p = node.props;
-      const args: DartArg[] = [named("value", v("value", () => dartNumber(p.value)))];
-      args.push(named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "double value", "(value) {}"))));
+      const variable = bound(p.valueVariable);
+      if (variable && (Number(variable.initial) < p.min || Number(variable.initial) > p.max)) {
+        diagnose(ctx, "warning", "codegen/state-range", `"${variable.name}" starts at ${variable.initial}, outside the slider's ${p.min}..${p.max}; the slider shows it clamped.`, node.id);
+      }
+      const range = (key: "min" | "max", value: number) => printExpr(v(key, () => dartNumber(value)), 0, 0);
+      const args: DartArg[] = [named("value", variable ? raw(`${readState(variable, "watch")}.clamp(${range("min", p.min)}, ${range("max", p.max)}).toDouble()`) : v("value", () => dartNumber(p.value)))];
+      args.push(named("onChanged", handler("enabled", p.enabled, variable ? boundHandler("onChanged", p.onChanged, "double value", writeState(variable, "value")) : act("onChanged", p.onChanged, "double value", "(value) {}"))));
       if (p.min !== 0) args.push(named("min", v("min", () => dartNumber(p.min))));
       if (p.max !== 1) args.push(named("max", v("max", () => dartNumber(p.max))));
       if (p.divisions !== undefined) args.push(named("divisions", dartNumber(p.divisions)));
@@ -735,9 +809,14 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
         if (!p.enabled || bind("enabled")) t.push(named("enabled", raw(flag("enabled", p.enabled))));
         return call("RadioListTile<String>", t);
       });
+      const variable = bound(p.valueVariable);
+      const optionList = `<String>[${p.options.map((o) => printExpr(dartString(o), 0, 0)).join(", ")}]`;
+      if (variable && (Number(variable.initial) < 0 || Number(variable.initial) >= p.options.length)) {
+        diagnose(ctx, "warning", "codegen/state-range", `"${variable.name}" starts at ${variable.initial}, which is not an option of this RadioGroup (0..${p.options.length - 1}); no option is selected.`, node.id);
+      }
       const args: DartArg[] = [
-        named("groupValue", dartString(p.options[p.selected])),
-        named("onChanged", raw(act("onChanged", p.onChanged, "String? value", "(value) {}"))),
+        named("groupValue", variable ? raw(`${optionList}.elementAtOrNull(${readState(variable, "watch")})`) : dartString(p.options[p.selected])),
+        named("onChanged", raw(variable ? boundHandler("onChanged", p.onChanged, "String? value", `if (value != null) ${writeState(variable, `${optionList}.indexOf(value)`)}`) : act("onChanged", p.onChanged, "String? value", "(value) {}"))),
         named("child", call("Column", [named("children", list(tiles))])),
       ];
       return call("RadioGroup<String>", args);
@@ -1000,8 +1079,10 @@ function importBlock(ctx: Ctx, fromDir: "screens" | "widgets"): string[] {
     relative.push(fromDir === "widgets" ? file : `../widgets/${file}`);
   }
   if (ctx.usesActions) relative.push(ACTIONS_IMPORT);
+  if (ctx.usesState) relative.push(STATE_IMPORT);
   relative.sort();
   const lines = [...(ctx.usesConvert ? ["import 'dart:convert';"] : []), `import '${MATERIAL_IMPORT}';`];
+  if (ctx.usesState) lines.push(`import '${RIVERPOD_IMPORT}';`);
   if (ctx.usesRouter) lines.push(`import '${GO_ROUTER_IMPORT}';`);
   if (relative.length) lines.push("", ...relative.map((r) => `import '${r}';`));
   return lines;
@@ -1019,6 +1100,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string })
   ctx.screenParams = new Set();
   ctx.usesConvert = false;
   ctx.usesActions = false;
+  ctx.usesState = false;
 }
 
 function iconExpr(icon: string, ctx?: Ctx, nodeId?: string, extra: { color?: ColorValue; size?: number } = {}): DartExpr {
@@ -1161,12 +1243,12 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const content = [
     ...importBlock(ctx, "screens"),
     "",
-    `class ${className} extends StatelessWidget {`,
+    `class ${className} extends ${ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     // Route parameters (`/product/:id`) arrive as required `String` fields, filled by the router.
     ...(params.length === 0 ? [`  const ${className}({super.key});`] : [`  const ${className}({`, "    super.key,", ...params.map((p) => `    required this.${p},`), "  });", "", ...params.map((p) => `  final String ${p};`)]),
     "",
     "  @override",
-    "  Widget build(BuildContext context) {",
+    `  Widget build(BuildContext context${ctx.usesState ? ", WidgetRef ref" : ""}) {`,
     `    return ${returnExpr};`,
     "  }",
     "}",
@@ -1230,12 +1312,12 @@ function generateComponentFile(component: ComponentDefinition, className: string
   const content = [
     ...importBlock(ctx, "widgets"),
     "",
-    `class ${className} extends StatelessWidget {`,
+    `class ${className} extends ${ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     ...ctor,
     ...(fields.length ? ["", ...fields] : []),
     "",
     "  @override",
-    "  Widget build(BuildContext context) {",
+    `  Widget build(BuildContext context${ctx.usesState ? ", WidgetRef ref" : ""}) {`,
     `    return ${root};`,
     "  }",
     "}",
@@ -1374,7 +1456,7 @@ function minFlutter(ctx: Ctx): string {
 /** Dart SDK shipped with a Flutter version (the pubspec constraint). */
 const DART_FOR_FLUTTER: [number, string][] = [[3.32, "3.8.0"], [3.27, "3.6.0"], [3.1, "3.0.0"]];
 
-function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: boolean, flutterMin: string): ExportFile {
+function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: boolean, flutterMin: string, withState: boolean): ExportFile {
   const sdk = DART_FOR_FLUTTER.find(([f]) => Number(flutterMin) >= f)?.[1] ?? "3.0.0";
   const lines = [
     `name: ${dartPackageName(doc.name)}`,
@@ -1389,6 +1471,7 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
     "dependencies:",
     "  flutter:",
     "    sdk: flutter",
+    ...(withState ? ["  flutter_riverpod: ^3.0.0"] : []),
     ...(withRouter ? ["  go_router: ^14.6.0"] : []),
     "",
     "dev_dependencies:",
@@ -1405,7 +1488,7 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
   return { path: "pubspec.yaml", content: lines.join("\n") };
 }
 
-function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames: Map<string, string>): ExportFile {
+function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames: Map<string, string>, withState: boolean): ExportFile {
   const theme = doc.theme.app;
   const home = doc.screens[0];
   const imports = [
@@ -1419,6 +1502,7 @@ function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames:
   ];
   const content = [
     `import '${MATERIAL_IMPORT}';`,
+    ...(withState ? [`import '${RIVERPOD_IMPORT}';`] : []),
     "",
     ...imports.map((i) => `import '${i}';`),
     "",
@@ -1428,9 +1512,9 @@ function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames:
     "",
     "  @override",
     "  Widget build(BuildContext context) {",
-    `    return MaterialApp${withRouter ? ".router" : ""}(`,
-    ...args,
-    "    );",
+    ...(withState
+      ? ["    return ProviderScope(", `      child: MaterialApp${withRouter ? ".router" : ""}(`, ...args.map((a) => `  ${a}`), "      ),", "    );"]
+      : [`    return MaterialApp${withRouter ? ".router" : ""}(`, ...args, "    );"]),
     "  }",
     "}",
     "",
@@ -1505,6 +1589,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     assetPaths: assetPaths(doc),
     assetsUsed: new Set(),
     usesActions: false,
+    usesState: false,
     actionStubs: new Map(),
     classNames: names.components,
     params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),
@@ -1519,15 +1604,20 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
 
   const hasTokens = doc.theme.colors.length > 0 || doc.theme.textStyles.length > 0;
   if (hasTokens) files.push(generateTokensFile(doc, ctx));
+  const stateFile = generateStateFile(doc);
+  if (stateFile) files.push(stateFile);
+  const hasState = stateFile !== null;
+  // Riverpod 3 needs Dart 3.8 (Flutter 3.32).
+  if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
   if (ctx.actionStubs.size > 0) files.push(generateActionsFile(ctx.actionStubs));
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
   if (doc.theme.app) files.push(generateThemeFile(doc.theme.app));
-  if (withRouter || doc.theme.app || ctx.options.project) files.push(generateAppFile(doc, withRouter, names.screens));
+  if (withRouter || doc.theme.app || hasState || ctx.options.project) files.push(generateAppFile(doc, withRouter, names.screens, hasState));
   if (ctx.options.project) {
     files.push(
       { path: "lib/main.dart", content: "import 'package:flutter/material.dart';\n\nimport 'app.dart';\n\nvoid main() => runApp(const App());\n" },
-      generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx)),
+      generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",
@@ -1542,7 +1632,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     generator: GENERATOR,
     project: doc.name,
     minFlutterVersion: minFlutter(ctx),
-    dependencies: { flutter: "sdk", packages: withRouter ? ["go_router"] : [] },
+    dependencies: { flutter: "sdk", packages: [...(hasState ? ["flutter_riverpod"] : []), ...(withRouter ? ["go_router"] : [])] },
     files: files.map((f) => f.path),
     screens: doc.screens.map((s) => ({ name: s.name, class: names.screens.get(s.id), file: fileOf(names.screens.get(s.id), "screens") })),
     assets: assets.map((a) => ({ id: a.assetId, path: a.path, mimeType: a.mimeType })),
@@ -1557,12 +1647,12 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     })),
   };
   files.push({ path: "flutter_ui_studio_manifest.json", content: `${JSON.stringify(manifest, null, 2)}\n` });
-  files.push({ path: "README.md", content: readme(doc, names, manifest.minFlutterVersion, hasTokens, withRouter, assets.length > 0, ctx.options.project) });
+  files.push({ path: "README.md", content: readme(doc, names, manifest.minFlutterVersion, hasTokens, withRouter, assets.length > 0, ctx.options.project, hasState) });
 
   return { files, assets, diagnostics: ctx.diagnostics };
 }
 
-function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>, minFlutter: string, hasTokens: boolean, withRouter: boolean, hasAssets: boolean, project: boolean): string {
+function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>, minFlutter: string, hasTokens: boolean, withRouter: boolean, hasAssets: boolean, project: boolean, hasState: boolean): string {
   const screens = doc.screens.map((s) => `- \`${names.screens.get(s.id)}\` — ${s.name}`).join("\n");
   const components = doc.components.map((c) => `- \`${names.components.get(c.id)}\` — ${c.name}`).join("\n");
   return [
@@ -1575,6 +1665,7 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     "## Requirements",
     `- Flutter ${minFlutter} or newer (Material 3 buttons${minFlutter === "3.27" ? ", Row/Column \`spacing\`" : ""}).`,
     "- Dart 3 (for `abstract final class`).",
+    hasState ? (project ? "- [`flutter_riverpod`](https://pub.dev/packages/flutter_riverpod) (declared in `pubspec.yaml`)." : "- [`flutter_riverpod`](https://pub.dev/packages/flutter_riverpod): run `flutter pub add flutter_riverpod`.") : "",
     withRouter ? (project ? "- [`go_router`](https://pub.dev/packages/go_router) (declared in `pubspec.yaml`)." : "- [`go_router`](https://pub.dev/packages/go_router): run `flutter pub add go_router`.") : "- No additional packages.",
     "",
     "## Screens",
@@ -1585,6 +1676,7 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     "Every screen is wrapped in `Scaffold` + `SafeArea`. Widgets without an action have empty handlers (`() {}`).",
     withRouter || doc.theme.app ? "Start the app with `runApp(const App());` (`lib/app.dart`)." + (withRouter ? " Navigation uses go_router routes from `lib/router/app_router.dart`: the first screen is `/`." : "") + (doc.theme.app ? " The Material theme (`ColorScheme.fromSeed`) is in `lib/theme/app_theme.dart`." : "") : "",
     hasAssets ? (project ? "Images are in `assets/images/` and registered in `pubspec.yaml`." : "Images use `assets/images/` (copy that folder and register it in `pubspec.yaml`: `flutter:` → `assets:` → `- assets/images/`).") : "",
+    hasState ? "State variables are Riverpod providers in `lib/state/app_state.dart`; wrap your app in `ProviderScope` (`App` in `lib/app.dart` already does)." : "",
     "Actions that call a named function use stubs in `lib/actions/app_actions.dart` (when present).",
     "",
   ].join("\n");

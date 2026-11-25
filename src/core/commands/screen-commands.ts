@@ -7,6 +7,9 @@ import {
   walkNodes,
   withoutNavigationTo,
   routeParams,
+  remapVariables,
+  rewriteVariableIds,
+  variablesOf,
   routeSchema,
   scaffoldReferences,
   scaffoldSchema,
@@ -40,6 +43,8 @@ export function deleteScreen(doc: ProjectDocument, screenId: string): CommandRes
   const fallback = doc.screens[index === 0 ? 1 : index - 1].id;
   const next = produce(doc, (d) => {
     d.screens.splice(index, 1);
+    // A screen-scope variable can only be used inside its own screen, which is gone: it goes with it.
+    if (d.state) d.state.variables = d.state.variables.filter((v) => !(v.scope.type === "screen" && v.scope.screenId === screenId));
     // Actions that navigated to this screen have nowhere to go any more: clear them (undo restores them with the screen).
     const clear = (root: Parameters<typeof walkNodes>[0]) =>
       walkNodes(root, (n) => {
@@ -67,7 +72,28 @@ export function duplicateScreen(doc: ProjectDocument, screenId: string): Command
   if (index < 0) return fail("not-found", `Screen ${screenId} not found`);
   const src = doc.screens[index];
   const copy = { ...structuredClone(src), id: createId("screen"), name: `${src.name} copy`, root: regenerateIds(src.root) };
-  const next = produce(doc, (d) => void d.screens.splice(index + 1, 0, copy));
+  // The copy gets its own screen-scope variables (same values, new ids/names) and points at them.
+  const ownVariables = variablesOf(doc).filter((v) => v.scope.type === "screen" && v.scope.screenId === screenId);
+  const ids = new Map<string, string>();
+  const names = new Map<string, string>();
+  const taken = new Set(variablesOf(doc).map((v) => v.name));
+  const clones = ownVariables.map((v) => {
+    let name = `${v.name}Copy`;
+    for (let i = 2; taken.has(name); i += 1) name = `${v.name}Copy${i}`;
+    taken.add(name);
+    const id = createId("variable");
+    ids.set(v.id, id);
+    names.set(v.name, name);
+    return { ...v, id, name, scope: { type: "screen" as const, screenId: copy.id } };
+  });
+  if (clones.length > 0) {
+    remapVariables(copy.root, ids, names);
+    rewriteVariableIds(copy.scaffold, ids);
+  }
+  const next = produce(doc, (d) => {
+    d.screens.splice(index + 1, 0, copy);
+    if (clones.length > 0) d.state = { variables: [...(d.state?.variables ?? []), ...clones] };
+  });
   return succeed(next, { label: "Duplicate screen", activeScreenId: copy.id, selectNodeId: null });
 }
 

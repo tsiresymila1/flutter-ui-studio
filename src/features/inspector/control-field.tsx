@@ -2,7 +2,7 @@
 
 import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { routeParams } from "@/core/document";
+import { BINDING_TYPES, defaultInitial, isBindableWidget, routeParams, type StateVariable } from "@/core/document";
 import type {
   Action,
   ActionArg,
@@ -30,6 +30,7 @@ import {
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { SimpleSelect } from "@/components/ui/select";
 import { IconControl } from "./icon-control";
+import { useSelectedNodeType, useVisibleVariables } from "./variables";
 
 export type ControlFieldProps = {
   id: string;
@@ -88,6 +89,8 @@ export function ControlField({ id, label, control, value, theme, onCommit }: Con
       );
     case "action":
       return <ActionControl id={id} label={label} allow={control.allow} value={isObj(value) ? (value as Action) : undefined} onCommit={onCommit} />;
+    case "variable":
+      return <VariableControl id={id} label={label} value={typeof value === "string" ? value : undefined} onCommit={onCommit} />;
     case "textStyleToken":
       return (
         <SimpleSelect
@@ -301,6 +304,7 @@ const ACTION_TYPES = [
   { value: "navigate", label: "Go to screen" },
   { value: "back", label: "Go back" },
   { value: "call", label: "Call function" },
+  { value: "set", label: "Set variable" },
 ] as const;
 
 /** Action editor: what happens when the user taps / changes the widget. */
@@ -318,6 +322,7 @@ function ActionControl({
   onCommit: (value: unknown) => string | null;
 }) {
   const screens = useEditorStore(selectDoc).screens;
+  const variables = useVisibleVariables();
   const [error, setError] = useState<string | null>(null);
   const commit = (next: Action) => {
     const err = onCommit(next);
@@ -333,6 +338,10 @@ function ActionControl({
       return first ? commit({ type: "navigate", screenId: first.id, mode: "push", ...(routeParams(first.route ?? "").length ? { params: Object.fromEntries(routeParams(first.route ?? "").map((p) => [p, ""])) } : {}) }) : "This project has no screen to go to";
     }
     if (type === "call") return commit({ type: "call", name: "onAction" });
+    if (type === "set") {
+      const first = variables[0];
+      return first ? commit({ type: "set", variableId: first.id, value: defaultInitial(first.type) }) : "Create a variable in the State tab first";
+    }
     return commit({ type: "back" });
   };
 
@@ -381,6 +390,9 @@ function ActionControl({
             onCommit={(v) => commit({ ...current, mode: v === "replace" ? "replace" : "push" })}
           />
         </>
+      )}
+      {current.type === "set" && (
+        <SetVariableFields id={id} label={label} action={current} variables={variables} onChange={commit} />
       )}
       {current.type === "call" && (
         <>
@@ -499,10 +511,13 @@ const ARG_TYPES = [
   { value: "string", label: "Text" },
   { value: "number", label: "Number" },
   { value: "boolean", label: "Yes/No" },
+  { value: "variable", label: "Variable" },
 ] as const;
 
 /** Literal arguments passed to the called function (after the event value, if any). */
 function ActionArgs({ id, label, args, onChange }: { id: string; label: string; args: ActionArg[]; onChange: (args: ActionArg[]) => string | null }) {
+  const variables = useVisibleVariables();
+  const types = ARG_TYPES.filter((t) => t.value !== "variable" || variables.length > 0);
   const replace = (i: number, next: ActionArg) => onChange(args.map((a, j) => (j === i ? next : a)));
   return (
     <div className="grid gap-1">
@@ -512,11 +527,22 @@ function ActionArgs({ id, label, args, onChange }: { id: string; label: string; 
             <SimpleSelect
               label={`${label} argument ${i + 1} type`}
               value={arg.type}
-              options={ARG_TYPES.map((t) => ({ value: t.value, label: t.label }))}
-              onValueChange={(type) => replace(i, type === "number" ? { type: "number", value: 0 } : type === "boolean" ? { type: "boolean", value: true } : { type: "string", value: "" })}
+              options={types.map((t) => ({ value: t.value, label: t.label }))}
+              onValueChange={(type) =>
+                replace(i, type === "number" ? { type: "number", value: 0 } : type === "boolean" ? { type: "boolean", value: true } : type === "variable" ? { type: "variable", variableId: variables[0]?.id ?? "" } : { type: "string", value: "" })
+              }
             />
           </div>
-          {arg.type === "boolean" ? (
+          {arg.type === "variable" ? (
+            <div className="min-w-0 flex-1">
+              <SimpleSelect
+                label={`${label} argument ${i + 1}`}
+                value={arg.variableId}
+                options={variables.map((v) => ({ value: v.id, label: v.name }))}
+                onValueChange={(variableId) => replace(i, { type: "variable", variableId })}
+              />
+            </div>
+          ) : arg.type === "boolean" ? (
             <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`${label} argument ${i + 1}`} checked={arg.value} onChange={(e) => replace(i, { type: "boolean", value: e.target.checked })} />
           ) : arg.type === "number" ? (
             <input
@@ -578,5 +604,69 @@ function StringsControl({ id, label, itemLabel, initialItem, value, onCommit }: 
       </button>
       <FieldError id={`${id}-err`} message={error} />
     </div>
+  );
+}
+
+/** "Bind to variable": the variables of the widget's type that this selection can use (none selected = not bound). */
+function VariableControl({ id, label, value, onCommit }: { id: string; label: string; value: string | undefined; onCommit: (value: unknown) => string | null }) {
+  const nodeType = useSelectedNodeType();
+  const visible = useVisibleVariables();
+  const [error, setError] = useState<string | null>(null);
+  const wanted = nodeType && isBindableWidget(nodeType) ? BINDING_TYPES[nodeType] : null;
+  const options = visible.filter((v) => v.type === wanted);
+  const missing = value !== undefined && !options.some((v) => v.id === value);
+  return (
+    <div className="grid gap-1">
+      <SimpleSelect
+        id={id}
+        label={label}
+        value={value ?? ""}
+        options={[
+          { value: "", label: options.length === 0 && value === undefined ? `No ${wanted ?? ""} variable yet` : "None" },
+          ...options.map((v) => ({ value: v.id, label: v.name })),
+          ...(missing && value ? [{ value, label: "Unavailable variable" }] : []),
+        ]}
+        onValueChange={(v) => setError(onCommit(v === "" ? undefined : v))}
+      />
+      {options.length === 0 && value === undefined && <p className="text-[11px] text-[var(--studio-muted)]">Create a {wanted} variable in the State tab, then bind it here.</p>}
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+/** `set` action: which variable, and the literal to write (an input that matches the variable's type). */
+function SetVariableFields({ id, label, action, variables, onChange }: { id: string; label: string; action: Extract<Action, { type: "set" }>; variables: StateVariable[]; onChange: (next: Action) => string | null }) {
+  const variable = variables.find((v) => v.id === action.variableId);
+  return (
+    <>
+      <SimpleSelect
+        label={`${label} variable`}
+        value={action.variableId}
+        options={[...variables.map((v) => ({ value: v.id, label: v.name })), ...(variable ? [] : [{ value: action.variableId, label: "Unavailable variable" }])]}
+        onValueChange={(variableId) => {
+          const next = variables.find((v) => v.id === variableId);
+          if (next) onChange({ type: "set", variableId, value: defaultInitial(next.type) });
+        }}
+      />
+      {variable?.type === "bool" ? (
+        <label className="flex items-center gap-2 text-xs text-[var(--studio-muted)]">
+          <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`${label} value`} checked={action.value === true} onChange={(e) => onChange({ ...action, value: e.target.checked })} />
+          {action.value === true ? "true" : "false"}
+        </label>
+      ) : variable ? (
+        <input
+          id={`${id}-set-value`}
+          type={variable.type === "string" ? "text" : "number"}
+          step={variable.type === "int" ? 1 : "any"}
+          className="studio-input"
+          aria-label={`${label} value`}
+          value={String(action.value)}
+          onChange={(e) => {
+            if (variable.type === "string") onChange({ ...action, value: e.target.value });
+            else if (e.target.value !== "") onChange({ ...action, value: Number(e.target.value) });
+          }}
+        />
+      ) : null}
+    </>
   );
 }

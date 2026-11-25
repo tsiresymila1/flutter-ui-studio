@@ -12,6 +12,7 @@ import {
   resolveExposure,
   slotCandidateError,
   slotTarget,
+  variablesOf,
   type ExposedProp,
   type PropertyDescriptor,
   type PropertyGroup,
@@ -97,8 +98,19 @@ function PropertyField({
   const value = getAtPath(props, path);
   const commit = (v: unknown) => commitProp(nodeId, path, v);
   const isSet = value !== undefined;
+  // A widget bound to a variable takes its value from it: the static value is not editable.
+  const boundId = path === "value" || path === "selected" ? (props as { valueVariable?: unknown } | null | undefined)?.valueVariable : undefined;
+  const boundName = useEditorStore((s) => (typeof boundId === "string" ? variablesOf(selectDoc(s)).find((v) => v.id === boundId)?.name : undefined));
 
   let body: React.ReactNode;
+  if (typeof boundId === "string") {
+    return (
+      <div className="grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">
+        <span className="pt-1.5 text-xs text-[var(--studio-muted)]">{label}</span>
+        <p className="pt-1.5 text-xs text-[var(--studio-muted)]">Bound to {boundName ?? "a variable"}</p>
+      </div>
+    );
+  }
   if (control.kind === "textStyleToken") {
     return (
       <div className="grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">

@@ -9,6 +9,8 @@ import {
   listInstances,
   locateNodeInProject,
   nodeReferences,
+  projectVariableError,
+  subtreeVariableError,
   propsSchemas,
   regenerateIds,
   defaultSlotChildren,
@@ -131,6 +133,8 @@ export function insertNode(doc: ProjectDocument, { parentId, node, index }: Inse
   if (collectNodeIds(node).some((id) => taken.has(id))) return fail("duplicate-id", "Inserted node IDs must be unique in the project");
   const refErr = subtreeReferenceError(doc, node);
   if (refErr) return fail("invalid-reference", refErr);
+  const variableErr = subtreeVariableError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { component: true });
+  if (variableErr) return fail("invalid-reference", variableErr);
 
   const next = produce(doc, (draft) => {
     const loc = locateNodeInProject(draft, parentId);
@@ -156,6 +160,8 @@ export function setNodeProps(doc: ProjectDocument, nodeId: string, props: unknow
   }
   const refErr = referenceError(doc, { ...node, props: parsed.data } as WidgetNode);
   if (refErr) return fail("invalid-reference", refErr);
+  const variableErr = subtreeVariableError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { component: true });
+  if (variableErr) return fail("invalid-reference", variableErr);
   if (loc.owner.kind === "component") {
     const component = getComponent(doc, loc.owner.id);
     const orphaned = component?.exposedProps.find(
@@ -310,6 +316,8 @@ export function moveNode(doc: ProjectDocument, { nodeId, newParentId, index }: M
   });
   const cycle = cycleError(next);
   if (cycle) return fail("cycle", cycle);
+  const variableErr = projectVariableError(next);
+  if (variableErr) return fail("invalid-reference", variableErr);
   return succeed(next, { label: `Move ${nodeLabel(loc.node)}`, selectNodeId: nodeId });
 }
 

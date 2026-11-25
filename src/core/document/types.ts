@@ -1,5 +1,6 @@
 import type { PropsMap, WidgetType } from "./props";
 import type { ScaffoldConfig } from "./scaffold";
+import type { StateDefinition } from "./state";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
 
@@ -94,4 +95,6 @@ export type ProjectDocument = {
   screens: ScreenDocument[];
   assets: AssetDefinition[];
   components: ComponentDefinition[];
+  /** Typed variables that widgets bind to and actions read/write (exported as Riverpod providers). */
+  state?: StateDefinition;
 };

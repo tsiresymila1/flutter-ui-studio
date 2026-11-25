@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createSampleProject } from "@/core/document";
+import { addVariable, insertNode } from "@/core/commands";
+import { createProject, createSampleProject, createWidgetNode, type ProjectDocument, type WidgetNode } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { PREVIEW_ASSET_BYTES_LIMIT, buildPreviewSource, mergeIntoSingleFile, previewPubspec } from "./preview-source";
 import { makeTar } from "./tar";
@@ -33,6 +34,31 @@ describe("preview project (DartPad archive)", () => {
     header.fill(0x20, 148, 156);
     expect(stored).toBe(header.reduce((a, b) => a + b, 0));
     expect(new TextDecoder().decode(tar.subarray(512, 527))).toBe("void main() {}\n");
+  });
+});
+
+describe("preview with state", () => {
+  function stateProject(): ProjectDocument {
+    const ok = (r: unknown) => (r as { doc: ProjectDocument }).doc;
+    let doc = ok(addVariable(createProject("Demo"), { name: "email", type: "string", initial: "" }));
+    const n = createWidgetNode("TextField") as WidgetNode;
+    const field = { ...n, props: { ...(n as { props: object }).props, valueVariable: doc.state?.variables[0].id } } as WidgetNode;
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: field }));
+    return doc;
+  }
+
+  it("ships the state file and riverpod in the project archive, with a loosened pubspec", () => {
+    const { files } = buildPreviewSource(stateProject());
+    expect(files.map((f) => f.path)).toContain("lib/state/app_state.dart");
+    expect(files.find((f) => f.path === "pubspec.yaml")?.content).toContain("flutter_riverpod: any");
+  });
+
+  it("merges into one file with a single Riverpod import and the state before the screens", () => {
+    const { source } = buildPreviewSource(stateProject());
+    expect(source.match(/^import 'package:flutter_riverpod\/flutter_riverpod.dart';/gm)).toHaveLength(1);
+    expect(source.indexOf("class EmailNotifier")).toBeLessThan(source.indexOf("class HomeScreen"));
+    expect(source).toContain("return ProviderScope(");
+    expect(source.match(/void main\(\)/g)).toHaveLength(1);
   });
 });
 

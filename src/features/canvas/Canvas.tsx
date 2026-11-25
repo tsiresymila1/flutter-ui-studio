@@ -78,8 +78,8 @@ export function Canvas() {
     return hex ? hexToCss(hex) : scheme.surface;
   }, [scaffold?.backgroundColor, theme, scheme]);
   const preview = useMemo(
-    () => renderNode(expandInstances({ components }, active.root), isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS, { theme, scheme, assetUrls, assets: doc.assets, item: routeItem }),
-    [active.root, components, isComponent, theme, scheme, assetUrls, doc.assets, routeItem],
+    () => renderNode(expandInstances({ components }, active.root), isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS, { theme, scheme, assetUrls, assets: doc.assets, item: routeItem, variables: doc.state?.variables }),
+    [active.root, components, isComponent, theme, scheme, assetUrls, doc.assets, routeItem, doc.state?.variables],
   );
 
   /* Components are as tall as their content: measure it so the scroll area and fit-to-screen know the height. */

@@ -23,6 +23,7 @@ import {
   slotKeyError,
   slotNodeIds,
   walkNodes,
+  projectVariableError,
   type ComponentDefinition,
   type ProjectDocument,
   type WidgetNode,
@@ -79,6 +80,8 @@ export function createComponentFromNode(doc: ProjectDocument, nodeId: string, na
     target.parent.children.splice(target.index, 1, instance);
     draft.components.push(definition);
   });
+  const variableErr = projectVariableError(next);
+  if (variableErr) return fail("invalid-reference", variableErr);
   return succeed(next, { label: `Create component ${finalName}`, selectNodeId: instance.id });
 }
 

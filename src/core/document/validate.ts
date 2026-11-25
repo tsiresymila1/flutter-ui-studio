@@ -24,6 +24,7 @@ import {
   slotTarget,
 } from "./components";
 import { getPlacementError } from "./placement";
+import { actionVariableUses, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
 import {
   CURRENT_SCHEMA_VERSION,
   type ComponentDefinition,
@@ -113,7 +114,7 @@ function parseChildren(rawChildren: unknown[], path: ReadonlyArray<PropertyKey>,
 
 /* ------------------------------------------------------------- invariants */
 
-type Owner = { path: ReadonlyArray<PropertyKey>; root: WidgetNode };
+type Owner = { path: ReadonlyArray<PropertyKey>; root: WidgetNode; use: UseOwner };
 
 export function nodeReferences(node: WidgetNode): NodeReferences {
   const refs: NodeReferences = { colorTokenIds: [], textStyleTokenIds: [], assetIds: [], screenIds: [] };
@@ -143,6 +144,16 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
   doc.theme.colors.forEach((t, i) => claim(t.id, `theme.colors[${i}].id`));
   doc.theme.textStyles.forEach((t, i) => claim(t.id, `theme.textStyles[${i}].id`));
   doc.assets.forEach((a, i) => claim(a.id, `assets[${i}].id`));
+  const variableNames = new Map<string, number>();
+  variablesOf(doc).forEach((v, i) => {
+    claim(v.id, `state.variables[${i}].id`);
+    if (variableNames.has(v.name)) issues.push({ path: `state.variables[${i}].name`, message: `variable name "${v.name}" is used twice` });
+    else variableNames.set(v.name, i);
+    const scope = v.scope;
+    if (scope.type === "screen" && !doc.screens.some((s) => s.id === scope.screenId)) {
+      issues.push({ path: `state.variables[${i}].scope`, message: `variable "${v.name}" is scoped to unknown screen "${scope.screenId}"` });
+    }
+  });
 
   const colorIds = new Set(doc.theme.colors.map((t) => t.id));
   const textStyleIds = new Set(doc.theme.textStyles.map((t) => t.id));
@@ -161,6 +172,10 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
 
   doc.screens.forEach((screen, i) => {
     if (!screen.scaffold) return;
+    for (const use of actionVariableUses(screen.scaffold)) {
+      const error = variableUseError(doc, use, { screenId: screen.id });
+      if (error) issues.push({ path: `screens[${i}].scaffold`, message: error });
+    }
     const refs = scaffoldReferences(screen.scaffold);
     refs.colorTokenIds.forEach((id) => {
       if (!colorIds.has(id)) issues.push({ path: `screens[${i}].scaffold`, message: `unknown color token "${id}"` });
@@ -186,8 +201,8 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
   });
 
   const owners: Owner[] = [
-    ...doc.screens.map((s, i): Owner => ({ path: ["screens", i, "root"], root: s.root })),
-    ...doc.components.map((c, i): Owner => ({ path: ["components", i, "root"], root: c.root })),
+    ...doc.screens.map((s, i): Owner => ({ path: ["screens", i, "root"], root: s.root, use: { screenId: s.id } })),
+    ...doc.components.map((c, i): Owner => ({ path: ["components", i, "root"], root: c.root, use: { component: true } })),
   ];
   doc.screens.forEach((s, i) => claim(s.id, `screens[${i}].id`));
   doc.components.forEach((c, i) => claim(c.id, `components[${i}].id`));
@@ -227,6 +242,10 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         refs.screenIds.forEach((id) => {
           if (!screenIds.has(id)) issues.push({ path: `${where}.props`, message: `action navigates to unknown screen "${id}"` });
         });
+        for (const use of nodeVariableUses(node)) {
+          const error = variableUseError(doc, use, owner.use);
+          if (error) issues.push({ path: `${where}.props`, message: error });
+        }
       }
       node.children.forEach((child, i) => visit(child, [...path, "children", i], node));
     };

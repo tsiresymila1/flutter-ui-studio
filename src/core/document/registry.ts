@@ -28,6 +28,8 @@ export type PropertyControl =
   | { kind: "asset" }
   /** What happens on an interaction: go to a screen, go back, or call a named function. `call` limits it to functions. */
   | { kind: "action"; allow: "any" | "call" }
+  /** Two-way binding to a state variable of the widget's type (stored as the variable id). Not a component parameter. */
+  | { kind: "variable" }
   | { kind: "textStyleToken" }
   /** A plain object whose fields are all required (border side, gradient, shadow…). Committed as a whole. */
   | { kind: "object"; fields: ObjectField[] }
@@ -561,6 +563,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "minLines", label: "Min lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
       { path: "maxLines", label: "Max lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextChanged" } },
       { path: "onSubmitted", label: "On submit", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextSubmitted" } },
     ],
@@ -580,6 +583,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "value", label: "Checked", group: "behavior", control: { kind: "boolean" } },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
       { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
+      { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onCheckChanged" } },
     ],
     codegenKey: "Checkbox",
@@ -598,6 +602,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "value", label: "On", group: "behavior", control: { kind: "boolean" } },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
       { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
+      { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onSwitchChanged" } },
     ],
     codegenKey: "Switch",
@@ -641,6 +646,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "divisions", label: "Divisions", group: "behavior", control: num(1, 1, true), optional: true, initial: 10 },
       { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onSliderChanged" } },
     ],
     codegenKey: "Slider",
@@ -660,6 +666,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "selected", label: "Selected", group: "behavior", control: num(0, 1, true) },
       { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onOptionChanged" } },
     ],
     codegenKey: "RadioGroup",

@@ -7,6 +7,7 @@ export const ID_PREFIXES = {
   component: "cmp",
   asset: "ast",
   token: "tok",
+  variable: "var",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

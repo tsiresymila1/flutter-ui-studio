@@ -212,6 +212,8 @@ export const actionArgSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("string"), value: z.string() }),
   z.strictObject({ type: z.literal("number"), value: z.number().finite() }),
   z.strictObject({ type: z.literal("boolean"), value: z.boolean() }),
+  /** The current value of a state variable, read when the action runs. */
+  z.strictObject({ type: z.literal("variable"), variableId: z.string().min(1) }),
 ]);
 export type ActionArg = z.infer<typeof actionArgSchema>;
 
@@ -230,6 +232,8 @@ export const actionSchema = z.discriminatedUnion("type", [
     params: z.record(z.string(), z.string()).optional(),
   }),
   z.strictObject({ type: z.literal("back") }),
+  /** Writes a literal to a state variable (the `setState` equivalent). The literal must match the variable's type. */
+  z.strictObject({ type: z.literal("set"), variableId: z.string().min(1), value: z.union([z.string(), z.number().finite(), z.boolean()]) }),
   callActionSchema,
 ]);
 export type Action = z.infer<typeof actionSchema>;

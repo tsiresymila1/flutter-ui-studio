@@ -175,6 +175,8 @@ export const textFieldPropsSchema = z
     minLines: z.number().int().min(1).optional(),
     maxLines: z.number().int().min(1).optional(),
     textAlign: z.enum(["left", "center", "right", "start", "end"]).optional(),
+    /** Two-way binding to a state variable (its `initial` replaces the static value; see `BINDING_TYPES`). */
+    valueVariable: z.string().min(1).optional(),
     /** Called with the new text on every edit / when the user submits. */
     onChanged: callActionSchema.optional(),
     onSubmitted: callActionSchema.optional(),
@@ -188,6 +190,7 @@ export const textFieldPropsSchema = z
 
 export const checkboxPropsSchema = z.strictObject({
   value: z.boolean(),
+  valueVariable: z.string().min(1).optional(),
   enabled: z.boolean(),
   activeColor: colorValueSchema.optional(),
   /** Called with the new value. */
@@ -209,6 +212,7 @@ export const radioGroupPropsSchema = z
     options: z.array(z.string().min(1)).min(2).max(10),
     /** Index of the selected option. */
     selected: z.number().int().min(0),
+    valueVariable: z.string().min(1).optional(),
     activeColor: colorValueSchema.optional(),
     enabled: z.boolean(),
     onChanged: callActionSchema.optional(),
@@ -220,6 +224,7 @@ export const radioGroupPropsSchema = z
 export const sliderPropsSchema = z
   .strictObject({
     value: z.number(),
+    valueVariable: z.string().min(1).optional(),
     min: z.number(),
     max: z.number(),
     divisions: z.number().int().min(1).optional(),
@@ -233,6 +238,7 @@ export const sliderPropsSchema = z
 
 export const switchPropsSchema = z.strictObject({
   value: z.boolean(),
+  valueVariable: z.string().min(1).optional(),
   enabled: z.boolean(),
   activeColor: colorValueSchema.optional(),
   /** Called with the new value. */

@@ -38,6 +38,13 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 - Deleting a screen clears the navigation actions that pointed to it (undo brings both back). Checkbox, Switch and TextField only accept **Call function**.
 - Actions are not component parameters (yet): they live on the widget inside the component definition.
 
+## 4c-bis. State: variables and bindings
+Left dock → **State** → **Add** creates a variable (name, type Text/Integer/Decimal/Yes-No, initial value, scope App or one screen). Then:
+- **Bind a form widget**: select a TextField, Checkbox, Switch, Slider or RadioGroup → Behavior → **Bind to** → pick a variable of the right type. The widget now reads and writes it.
+- **Show a value**: write `{{state.name}}` in a Text or a Button label.
+- **Use it in actions**: a button's action **Set variable** writes a value; **Call function** arguments can be **Variable** (the current value when the button is pressed): `onLogin(email, password)`.
+The canvas shows initial values only; press **Preview** to run the real app (typing, toggles and buttons update the state). Variables export as Riverpod providers in `lib/state/app_state.dart`. A screen-scope variable can only be used in that screen and resets when you leave it; reusable components can only use app-scope variables.
+
 ## 4d. App theme and routes
 - **Theme tab → Add app theme**: pick a *seed color*, *theme mode* (system/light/dark), Material 3 and an optional font family. Export generates `ColorScheme.fromSeed` light and dark themes in `lib/theme/app_theme.dart`. The canvas previews it: buttons, switches, cards, bars and the page background follow `ColorScheme.fromSeed` (dark mode previews the dark scheme; "system" previews as light). Without an app theme the canvas keeps the Material baseline palette.
 - Several screens (or any navigation action) export a `go_router` setup in `lib/router/app_router.dart`; run `flutter pub add go_router` and start the app with `runApp(const App());` (`lib/app.dart`).
