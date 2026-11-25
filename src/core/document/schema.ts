@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { CURRENT_SCHEMA_VERSION } from "./types";
+import { hexColorSchema, textStyleSchema } from "./values";
+
+const id = z.string().min(1);
+
+export const themeSchema = z.strictObject({
+  colors: z.array(z.strictObject({ id, name: z.string().min(1), value: hexColorSchema })),
+  textStyles: z.array(
+    z.strictObject({ id, name: z.string().min(1), style: textStyleSchema.omit({ tokenId: true }) }),
+  ),
+});
+
+export const assetSchema = z.strictObject({
+  id,
+  name: z.string().min(1),
+  mimeType: z.string().min(1),
+  byteSize: z.number().int().min(0),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+});
+
+export const exposedPropSchema = z.strictObject({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  target: z.strictObject({ nodeId: id, prop: z.string().min(1) }),
+});
+
+/**
+ * Structural schema (layer 1). Node trees are `unknown` here: they are parsed by
+ * `parseNode` in validate.ts because a recursive tree cannot be a single discriminated union.
+ */
+export const projectStructureSchema = z.strictObject({
+  schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
+  id,
+  name: z.string().min(1),
+  createdAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }),
+  theme: themeSchema,
+  screens: z.array(
+    z.strictObject({
+      id,
+      name: z.string().min(1),
+      width: z.number().positive(),
+      height: z.number().positive(),
+      root: z.unknown(),
+    }),
+  ),
+  assets: z.array(assetSchema),
+  components: z.array(
+    z.strictObject({
+      id,
+      name: z.string().min(1),
+      root: z.unknown(),
+      exposedProps: z.array(exposedPropSchema),
+    }),
+  ),
+});
+
+export const nodeEditorSchema = z.strictObject({
+  name: z.string().optional(),
+  locked: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+});
+
+/** Base shape of a node of a *known* type. */
+export const knownNodeBaseSchema = z.strictObject({
+  id,
+  type: z.string().min(1),
+  props: z.unknown(),
+  children: z.array(z.unknown()),
+  editor: nodeEditorSchema.optional(),
+});
+
+/** Base shape of a node of an unknown type: extra keys are allowed and preserved in `raw`. */
+export const unknownNodeBaseSchema = z.looseObject({
+  id,
+  type: z.string().min(1),
+  children: z.array(z.unknown()),
+  editor: nodeEditorSchema.optional(),
+});

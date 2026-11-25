@@ -1,0 +1,80 @@
+import type { PropsMap, WidgetType } from "./props";
+
+export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
+
+type NodeBase = {
+  id: string;
+  children: WidgetNode[];
+  /** Authoring metadata. Never emitted to Dart. */
+  editor?: NodeEditorMeta;
+};
+
+export type KnownNode<T extends WidgetType = WidgetType> = T extends WidgetType
+  ? NodeBase & { type: T; props: PropsMap[T] }
+  : never;
+
+/**
+ * A node whose `type` is not in the registry. Preserved losslessly: `raw` holds every
+ * original key except `id`, `type`, `children`, `editor`.
+ */
+export type UnsupportedNode = NodeBase & {
+  type: "Unsupported";
+  originalType: string;
+  raw: Record<string, unknown>;
+};
+
+export type WidgetNode = KnownNode | UnsupportedNode;
+
+export type NodeOfType<T extends WidgetType> = Extract<WidgetNode, { type: T }>;
+
+export type ColorToken = { id: string; name: string; value: string };
+export type TextStyleToken = {
+  id: string;
+  name: string;
+  style: Omit<import("./values").TextStyleProps, "tokenId">;
+};
+export type ThemeDefinition = { colors: ColorToken[]; textStyles: TextStyleToken[] };
+
+export type AssetDefinition = {
+  id: string;
+  name: string;
+  mimeType: string;
+  byteSize: number;
+  width?: number;
+  height?: number;
+};
+
+export type ExposedProp = {
+  key: string;
+  label: string;
+  target: { nodeId: string; prop: string };
+};
+
+export type ComponentDefinition = {
+  id: string;
+  name: string;
+  root: WidgetNode;
+  exposedProps: ExposedProp[];
+};
+
+export type ScreenDocument = {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  root: WidgetNode;
+};
+
+export const CURRENT_SCHEMA_VERSION = 1 as const;
+
+export type ProjectDocument = {
+  schemaVersion: typeof CURRENT_SCHEMA_VERSION;
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  theme: ThemeDefinition;
+  screens: ScreenDocument[];
+  assets: AssetDefinition[];
+  components: ComponentDefinition[];
+};

@@ -1,0 +1,71 @@
+# Architecture
+
+## High-level layers
+
+```text
+Next.js App Router
+  └─ Editor UI (toolbar, panels, canvas, inspector)
+       ├─ Editor state (selection, zoom, active panel, viewport)
+       └─ Commands / document mutations
+            └─ Project Document (versioned JSON, source of truth)
+                 ├─ Canvas renderer
+                 ├─ Widget tree renderer
+                 ├─ Property inspector
+                 ├─ Local persistence (IndexedDB)
+                 └─ Dart code generator
+```
+
+## Boundaries
+- **UI layer:** React components; renders state and dispatches commands.
+- **Editor state:** transient selection, hover, viewport, panel visibility.
+- **Document layer:** serializable screens, nodes, properties, tokens, components.
+- **Commands:** validated operations that modify the document; later used by undo/redo.
+- **Renderer:** maps document nodes to React canvas previews.
+- **Codegen:** maps document nodes to Dart AST-like output/string. It must not import React.
+- **Persistence:** stores and loads versioned documents; never stores transient selection.
+
+## MVP choices
+- Local-first; IndexedDB via `idb`.
+- Zustand for UI/editor state.
+- Zod for validation.
+- React/SVG/HTML canvas rendering for editor interaction.
+- Dart source generation; no server-side Flutter SDK required for initial export.
+
+- Zod 4 (`zod@^4`) for all runtime validation; `immer` only inside command implementations; shadcn/ui primitives added on demand (T003).
+- ESLint uses the native flat config exported by `eslint-config-next` (no `FlatCompat`).
+
+## Folder map
+
+```text
+src/
+  app/                         # Next.js routes and global styles
+  features/
+    editor/                    # editor shell and toolbar
+    canvas/                    # viewport, device frame, node renderer
+    widget-tree/               # tree and hierarchy actions
+    inspector/                 # property controls
+    widget-library/             # searchable draggable widgets
+    components/                # reusable user components
+    assets/                     # asset library
+    code/                       # code viewer and export UI
+  core/
+    document/                   # schema, types, defaults, migrations
+    commands/                   # document commands and history
+    codegen/                    # Dart generation
+    persistence/                # IndexedDB adapter
+    layout/                     # layout mapping and constraints
+  shared/                       # primitives and utilities
+```
+
+## Implemented layout (differences from the map above)
+- `src/core/layout/` holds the Flutter constraint model shared by the canvas renderer and the layout validator (`validateLayout`), plus safe-area constants.
+- `src/core/diagnostics.ts` is the shared diagnostic type for layout and codegen.
+- `src/features/editor/store.ts` is the single zustand store: current document history (`History<ProjectDocument>`), selection, hover, zoom and panel state. The document is only ever replaced through commands (`store.run(command)`).
+- `src/features/widget-library/insertion.ts` is the pure rule for where a new widget goes; the DnD provider and the Add buttons both use it.
+- Store selectors must return stable references; derive objects with `useMemo` in components (an unstable selector caused an infinite render loop during development).
+
+## State rule
+Never duplicate document values inside component-local state for long-term editing. Local state is allowed for temporary input drafts; commit the final value through a command.
+
+## Later server architecture
+When collaboration/cloud projects are needed, add a separate API service and database. Keep the client document format stable and versioned. Do not introduce server dependencies into the local-only MVP.

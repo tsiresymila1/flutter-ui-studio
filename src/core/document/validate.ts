@@ -1,0 +1,264 @@
+import type { ZodError } from "zod";
+import { projectStructureSchema, knownNodeBaseSchema, unknownNodeBaseSchema } from "./schema";
+import { isWidgetType, propsSchemas, type WidgetType } from "./props";
+import { getWidgetDefinition, type NodeReferences } from "./registry";
+import { walkNodes } from "./tree";
+import {
+  CURRENT_SCHEMA_VERSION,
+  type ComponentDefinition,
+  type ProjectDocument,
+  type ScreenDocument,
+  type WidgetNode,
+} from "./types";
+
+export type ValidationIssue = { path: string; message: string };
+export type ParseResult =
+  | { ok: true; value: ProjectDocument }
+  | { ok: false; errors: ValidationIssue[] };
+
+export function formatPath(path: ReadonlyArray<PropertyKey>): string {
+  let out = "";
+  for (const seg of path) {
+    if (typeof seg === "number") out += `[${seg}]`;
+    else out += out ? `.${String(seg)}` : String(seg);
+  }
+  return out;
+}
+
+function zodIssues(error: ZodError, prefix: ReadonlyArray<PropertyKey>): ValidationIssue[] {
+  return error.issues.map((issue) => ({
+    path: formatPath([...prefix, ...issue.path]),
+    message: issue.message,
+  }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/* ------------------------------------------------------------------ nodes */
+
+type NodeParseContext = { issues: ValidationIssue[] };
+
+/** Layers 1+2 for one node subtree: structure, then per-widget props. Unknown types become Unsupported. */
+function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodeParseContext): WidgetNode | null {
+  if (!isRecord(raw)) {
+    ctx.issues.push({ path: formatPath(path), message: "expected a node object" });
+    return null;
+  }
+  const type = raw.type;
+  if (typeof type === "string" && isWidgetType(type)) {
+    const base = knownNodeBaseSchema.safeParse(raw);
+    if (!base.success) {
+      ctx.issues.push(...zodIssues(base.error, path));
+      return null;
+    }
+    const props = propsSchemas[type].safeParse(base.data.props);
+    if (!props.success) {
+      ctx.issues.push(...zodIssues(props.error, [...path, "props"]));
+      return null;
+    }
+    const children = parseChildren(base.data.children, path, ctx);
+    if (!children) return null;
+    const node: Record<string, unknown> = { id: base.data.id, type, props: props.data, children };
+    if (base.data.editor) node.editor = base.data.editor;
+    return node as unknown as WidgetNode;
+  }
+
+  const base = unknownNodeBaseSchema.safeParse(raw);
+  if (!base.success) {
+    ctx.issues.push(...zodIssues(base.error, path));
+    return null;
+  }
+  const children = parseChildren(base.data.children, path, ctx);
+  if (!children) return null;
+  const { id, type: originalType, children: _children, editor, ...rest } = base.data;
+  void _children;
+  const node: WidgetNode = { id, type: "Unsupported", originalType, raw: rest, children };
+  if (editor) node.editor = editor;
+  return node;
+}
+
+function parseChildren(rawChildren: unknown[], path: ReadonlyArray<PropertyKey>, ctx: NodeParseContext): WidgetNode[] | null {
+  const children: WidgetNode[] = [];
+  let ok = true;
+  rawChildren.forEach((child, i) => {
+    const parsed = parseNode(child, [...path, "children", i], ctx);
+    if (parsed) children.push(parsed);
+    else ok = false;
+  });
+  return ok ? children : null;
+}
+
+/* ------------------------------------------------------------- invariants */
+
+type Owner = { path: ReadonlyArray<PropertyKey>; root: WidgetNode };
+
+export function nodeReferences(node: WidgetNode): NodeReferences {
+  const refs: NodeReferences = { colorTokenIds: [], textStyleTokenIds: [], assetIds: [] };
+  if (node.type === "Unsupported") return refs;
+  const def = getWidgetDefinition(node.type as WidgetType);
+  const found = def.collectReferences?.(node.props as never);
+  if (found) {
+    refs.colorTokenIds.push(...(found.colorTokenIds ?? []));
+    refs.textStyleTokenIds.push(...(found.textStyleTokenIds ?? []));
+    refs.assetIds.push(...(found.assetIds ?? []));
+  }
+  return refs;
+}
+
+/** Layer 3: unique IDs, child arity, allowed parents, and resolvable references. */
+export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const seen = new Map<string, string>();
+  const claim = (id: string, where: string) => {
+    const prev = seen.get(id);
+    if (prev) issues.push({ path: where, message: `duplicate id "${id}" (also used at ${prev})` });
+    else seen.set(id, where);
+  };
+
+  claim(doc.id, "id");
+  doc.theme.colors.forEach((t, i) => claim(t.id, `theme.colors[${i}].id`));
+  doc.theme.textStyles.forEach((t, i) => claim(t.id, `theme.textStyles[${i}].id`));
+  doc.assets.forEach((a, i) => claim(a.id, `assets[${i}].id`));
+
+  const colorIds = new Set(doc.theme.colors.map((t) => t.id));
+  const textStyleIds = new Set(doc.theme.textStyles.map((t) => t.id));
+  const assetIds = new Set(doc.assets.map((a) => a.id));
+
+  doc.theme.textStyles.forEach((t, i) => {
+    const c = t.style.color;
+    if (c && "tokenId" in c && !colorIds.has(c.tokenId)) {
+      issues.push({ path: `theme.textStyles[${i}].style.color`, message: `unknown color token "${c.tokenId}"` });
+    }
+  });
+
+  const owners: Owner[] = [
+    ...doc.screens.map((s, i): Owner => ({ path: ["screens", i, "root"], root: s.root })),
+    ...doc.components.map((c, i): Owner => ({ path: ["components", i, "root"], root: c.root })),
+  ];
+  doc.screens.forEach((s, i) => claim(s.id, `screens[${i}].id`));
+  doc.components.forEach((c, i) => claim(c.id, `components[${i}].id`));
+
+  for (const owner of owners) {
+    const visit = (node: WidgetNode, path: ReadonlyArray<PropertyKey>, parent: WidgetNode | null) => {
+      const where = formatPath(path);
+      claim(node.id, `${where}.id`);
+
+      if (node.type !== "Unsupported") {
+        const def = getWidgetDefinition(node.type as WidgetType);
+        if (def.childRule === "none" && node.children.length > 0) {
+          issues.push({ path: `${where}.children`, message: `${node.type} cannot have children` });
+        } else if (def.childRule === "single" && node.children.length > 1) {
+          issues.push({ path: `${where}.children`, message: `${node.type} accepts at most one child` });
+        }
+        if (def.allowedParents) {
+          if (!parent) {
+            issues.push({ path: where, message: `${node.type} must be placed inside ${def.allowedParents.join(" or ")}` });
+          } else if (parent.type !== "Unsupported" && !def.allowedParents.includes(parent.type)) {
+            issues.push({ path: where, message: `${node.type} is not allowed inside ${parent.type}` });
+          }
+        }
+        const refs = nodeReferences(node);
+        refs.colorTokenIds.forEach((id) => {
+          if (!colorIds.has(id)) issues.push({ path: `${where}.props`, message: `unknown color token "${id}"` });
+        });
+        refs.textStyleTokenIds.forEach((id) => {
+          if (!textStyleIds.has(id)) issues.push({ path: `${where}.props`, message: `unknown text style token "${id}"` });
+        });
+        refs.assetIds.forEach((id) => {
+          if (!assetIds.has(id)) issues.push({ path: `${where}.props`, message: `unknown asset "${id}"` });
+        });
+      }
+      node.children.forEach((child, i) => visit(child, [...path, "children", i], node));
+    };
+    visit(owner.root, owner.path, null);
+  }
+  return issues;
+}
+
+/* ------------------------------------------------------------------ parse */
+
+/** Reads `schemaVersion` first, migrates step by step, then runs full validation. */
+export function parseProject(raw: unknown): ParseResult {
+  if (!isRecord(raw)) return { ok: false, errors: [{ path: "", message: "expected a project object" }] };
+
+  const version = raw.schemaVersion;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    return { ok: false, errors: [{ path: "schemaVersion", message: "missing or invalid schemaVersion" }] };
+  }
+  if (version > CURRENT_SCHEMA_VERSION) {
+    return {
+      ok: false,
+      errors: [
+        {
+          path: "schemaVersion",
+          message: `unsupported schema version ${version}; this app supports up to ${CURRENT_SCHEMA_VERSION}`,
+        },
+      ],
+    };
+  }
+  const migrated = migrate(raw);
+
+  const structure = projectStructureSchema.safeParse(migrated);
+  if (!structure.success) return { ok: false, errors: zodIssues(structure.error, []) };
+
+  const ctx: NodeParseContext = { issues: [] };
+  const screens: ScreenDocument[] = [];
+  structure.data.screens.forEach((s, i) => {
+    const root = parseNode(s.root, ["screens", i, "root"], ctx);
+    if (root) screens.push({ ...s, root });
+  });
+  const components: ComponentDefinition[] = [];
+  structure.data.components.forEach((c, i) => {
+    const root = parseNode(c.root, ["components", i, "root"], ctx);
+    if (root) components.push({ ...c, root });
+  });
+  if (ctx.issues.length > 0) return { ok: false, errors: ctx.issues };
+
+  const doc: ProjectDocument = { ...structure.data, screens, components };
+  const invariantIssues = validateInvariants(doc);
+  if (invariantIssues.length > 0) return { ok: false, errors: invariantIssues };
+  return { ok: true, value: doc };
+}
+
+/** Migration steps keyed by the version they upgrade *from*. Empty while only v1 exists. */
+const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {};
+
+function migrate(raw: Record<string, unknown>): Record<string, unknown> {
+  let current = raw;
+  while ((current.schemaVersion as number) < CURRENT_SCHEMA_VERSION) {
+    const step = migrations[current.schemaVersion as number];
+    if (!step) throw new Error(`no migration from schema version ${String(current.schemaVersion)}`);
+    current = step(current);
+  }
+  return current;
+}
+
+/* -------------------------------------------------------------- serialize */
+
+function serializeNode(node: WidgetNode): Record<string, unknown> {
+  const children = node.children.map(serializeNode);
+  if (node.type === "Unsupported") {
+    const out: Record<string, unknown> = { id: node.id, type: node.originalType, ...structuredClone(node.raw), children };
+    if (node.editor) out.editor = { ...node.editor };
+    return out;
+  }
+  const out: Record<string, unknown> = { id: node.id, type: node.type, props: structuredClone(node.props), children };
+  if (node.editor) out.editor = { ...node.editor };
+  return out;
+}
+
+/** Plain JSON value; Unsupported nodes are written back with their original type and data. */
+export function serializeProject(doc: ProjectDocument): unknown {
+  return {
+    ...doc,
+    screens: doc.screens.map((s) => ({ ...s, root: serializeNode(s.root) })),
+    components: doc.components.map((c) => ({ ...c, root: serializeNode(c.root) })),
+  };
+}
+
+export function walkProjectNodes(doc: ProjectDocument, visit: (node: WidgetNode) => void): void {
+  for (const s of doc.screens) walkNodes(s.root, (n) => void visit(n));
+  for (const c of doc.components) walkNodes(c.root, (n) => void visit(n));
+}

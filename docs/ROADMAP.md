@@ -1,0 +1,49 @@
+# Roadmap
+
+Tasks are designed for sequential execution by Claude Code. Mark status in each task file only after its acceptance criteria pass. Task IDs are stable identifiers, **not** the execution order — follow the order below.
+
+## Strategy
+Validate the biggest risk early: does the canvas preview match generated Flutter? So the MVP builds a **thin vertical slice** first (shell → canvas → insert → inspect → generate Dart), then widens.
+
+Ordering rules:
+- Commands (T008) and history (T009) come right after the model, before any UI mutates the document. No throwaway "minimal command" code.
+- Codegen core (T016) is built right after the inspector, with the tier-1 widgets only. Later tasks (T012, T013) extend the generators for the props they add.
+
+## Milestone 0 — Foundation
+- [x] T001 — Project tooling and quality baseline
+- [x] T002 — Domain model, widget registry, and sample document
+
+## Milestone 1 — Editing core (no UI)
+- [x] T008 — Document commands: insert, update, delete, duplicate, reorder *(P0)*
+
+## Milestone 2 — Vertical slice
+- [x] T003 — Professional editor workspace shell
+- [x] T009 — Undo/redo history
+- [x] T004 — Canvas viewport and device frame
+- [x] T005 — Widget library and drag/drop insertion
+- [x] T006 — Widget tree and selection synchronization
+- [x] T007 — Inspector and property editing
+- [x] T016 — Dart codegen core and serializers (tier-1 widgets)
+- [x] T017 — Code panel, diagnostics, and Dart export
+
+**Checkpoint:** create a screen, add Column + 3 children, edit props, undo, see Dart. Compare canvas against real Flutter output before continuing; record fidelity gaps in `LAYOUT_ENGINE.md`.
+
+## Milestone 3 — Persistence and fidelity
+- [x] T010 — Local project persistence and project management
+- [x] T011 — Import/export project JSON
+- [x] T012 — Layout widget behavior and validation (tier-2 layout widgets; extends T016)
+- [x] T013 — Styling, typography, colors, and theme tokens (extends T016)
+
+## Milestone 4 — Polish and release (MVP)
+- [x] T019 — Keyboard accessibility and shortcuts
+- [x] T020 — Responsive editor panels and UX polish
+- [x] T022 — Release documentation and deployment
+
+## Post-MVP (not required for release)
+- [ ] T014 — Assets and image handling *(needs T010, T012, T017)*
+- [ ] T015 — Reusable components and variants *(needs T008, T013, T016)*
+- [ ] T018 — Flutter Web preview integration
+- [ ] T021 — Performance, large trees, and reliability
+
+## Execution order (summary)
+T001 → T002 → T008 → T003 → T009 → T004 → T005 → T006 → T007 → T016 → T017 → *checkpoint* → T010 → T011 → T012 → T013 → T019 → T020 → T022. Then post-MVP items as needed.

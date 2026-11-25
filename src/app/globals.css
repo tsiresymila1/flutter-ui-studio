@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --studio-bg: #0e0f12;
+  --studio-panel: #16181d;
+  --studio-panel-2: #1c1f26;
+  --studio-border: #2b2e35;
+  --studio-text: #ececf1;
+  --studio-muted: #9297a3;
+  --studio-accent: #8b7cff;
+  --studio-accent-soft: rgba(139, 124, 255, 0.16);
+  --studio-ok: #3fb97e;
+  --studio-danger: #f0616d;
+  --studio-warn: #e5a93d;
+  --studio-font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font-family: var(--studio-font);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 1px;
+}
+
+.studio-canvas-bg {
+  background-color: var(--studio-bg);
+  background-image: radial-gradient(circle, #2a2d35 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.studio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-text);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.studio-btn:hover:not(:disabled) {
+  background: var(--studio-panel-2);
+}
+.studio-btn[aria-pressed="true"] {
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+.studio-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.studio-btn-primary {
+  background: var(--studio-accent);
+  color: #0b0a14;
+  font-weight: 600;
+}
+.studio-btn-primary:hover:not(:disabled) {
+  background: #a094ff;
+}
+.studio-btn-border {
+  border-color: var(--studio-border);
+}
+.studio-icon-btn {
+  width: 28px;
+  padding: 0;
+}
+
+.studio-input {
+  height: 28px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel-2);
+  font-size: 12px;
+}
+.studio-input[aria-invalid="true"] {
+  border-color: var(--studio-danger);
+}
+textarea.studio-input {
+  height: auto;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+.studio-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--studio-muted);
+}
+
+.studio-resize-handle {
+  position: relative;
+  flex: 0 0 1px;
+  background: var(--studio-border);
+}
+.studio-resize-handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+.studio-resize-handle[data-resize-handle-state="hover"],
+.studio-resize-handle[data-resize-handle-state="drag"] {
+  background: var(--studio-accent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #2b2e35;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Locked layers cannot be picked on the canvas (still selectable from Layers). */
+[data-locked="true"],
+[data-locked="true"] * {
+  pointer-events: none;
+}

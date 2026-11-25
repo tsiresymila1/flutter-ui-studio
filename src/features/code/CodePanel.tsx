@@ -1,0 +1,179 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { locateNodeInProject } from "@/core/document";
+import { selectActiveScreen, selectDoc, useEditorStore } from "@/features/editor/store";
+import { basename, downloadTextFile } from "@/shared/download";
+import { useDartExport } from "./useDartExport";
+
+const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
+
+function languageOf(path: string): string {
+  if (path.endsWith(".dart")) return "dart";
+  if (path.endsWith(".json")) return "json";
+  if (path.endsWith(".md")) return "markdown";
+  return "plaintext";
+}
+
+function CodeView({ path, content }: { path: string; content: string }) {
+  const [failed, setFailed] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  // Monaco loads from a CDN; if it never arrives (offline), fall back to a plain read-only view.
+  useEffect(() => {
+    const t = setTimeout(() => !mounted && setFailed(true), 6000);
+    return () => clearTimeout(t);
+  }, [mounted]);
+
+  if (failed) {
+    return (
+      <pre tabIndex={0} aria-label={`Generated code for ${path}`} className="h-full overflow-auto p-3 font-mono text-xs leading-5">
+        {content}
+      </pre>
+    );
+  }
+  return (
+    <MonacoEditor
+      height="100%"
+      language={languageOf(path)}
+      theme="vs-dark"
+      path={path}
+      value={content}
+      loading={<pre className="p-3 font-mono text-xs text-[var(--studio-muted)]">Loading editor…</pre>}
+      onMount={() => setMounted(true)}
+      options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, automaticLayout: true, ariaLabel: `Generated code for ${path}` }}
+    />
+  );
+}
+
+const SEVERITY_ICON = { error: CircleAlert, warning: AlertTriangle, info: Info } as const;
+const SEVERITY_COLOR = { error: "var(--studio-danger)", warning: "var(--studio-warn)", info: "var(--studio-muted)" } as const;
+
+export function BottomPanel() {
+  const doc = useEditorStore(selectDoc);
+  const screen = useEditorStore(selectActiveScreen);
+  const tab = useEditorStore((s) => s.bottomTab);
+  const openBottom = useEditorStore((s) => s.openBottom);
+  const setBottomOpen = useEditorStore((s) => s.setBottomOpen);
+  const select = useEditorStore((s) => s.select);
+  const setActiveScreen = useEditorStore((s) => s.setActiveScreen);
+  const notify = useEditorStore((s) => s.notify);
+
+  const result = useDartExport(doc);
+  const [fileIndex, setFileIndex] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const screenIndex = doc.screens.findIndex((s) => s.id === screen.id);
+  const files = result.files;
+  const index = Math.min(fileIndex ?? Math.max(0, screenIndex), files.length - 1);
+  const file = files[index];
+  const errors = result.allDiagnostics.filter((d) => d.severity === "error").length;
+  const warnings = result.allDiagnostics.filter((d) => d.severity === "warning").length;
+
+  // Follow the active screen unless the user picked a file manually.
+  const [seenScreenId, setSeenScreenId] = useState(screen.id);
+  if (seenScreenId !== screen.id) {
+    setSeenScreenId(screen.id);
+    setFileIndex(null);
+  }
+
+  const options = useMemo(() => files.map((f, i) => ({ f, i })), [files]);
+
+  return (
+    <div className="flex h-full flex-col bg-[var(--studio-panel)]">
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[var(--studio-border)] px-2">
+        <div role="tablist" aria-label="Bottom panel" className="flex gap-1">
+          <button role="tab" type="button" aria-selected={tab === "code"} className="studio-btn" onClick={() => openBottom("code")}>
+            Dart code
+          </button>
+          <button role="tab" type="button" aria-selected={tab === "diagnostics"} className="studio-btn" onClick={() => openBottom("diagnostics")}>
+            Diagnostics
+            {(errors > 0 || warnings > 0) && (
+              <span className="rounded-full px-1.5 text-[10px] font-semibold" style={{ background: errors ? "var(--studio-danger)" : "var(--studio-warn)", color: "#14090a" }}>
+                {errors + warnings}
+              </span>
+            )}
+          </button>
+        </div>
+        <div className="ml-auto flex items-center gap-1">
+          {tab === "code" && file && (
+            <>
+              <select aria-label="Generated file" className="studio-input h-7 w-auto max-w-[260px]" value={index} onChange={(e) => setFileIndex(Number(e.target.value))}>
+                {options.map(({ f, i }) => (
+                  <option key={f.path} value={i}>
+                    {f.path}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="studio-btn studio-btn-border"
+                onClick={() => {
+                  navigator.clipboard
+                    .writeText(file.content)
+                    .then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    })
+                    .catch(() => notify("error", "Clipboard is not available in this browser context."));
+                }}
+              >
+                {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />} {copied ? "Copied" : "Copy"}
+              </button>
+              <button type="button" className="studio-btn studio-btn-border" onClick={() => downloadTextFile(basename(file.path), file.content)}>
+                <Download size={13} aria-hidden /> File
+              </button>
+              <button
+                type="button"
+                className="studio-btn studio-btn-border"
+                onClick={() => files.forEach((f, i) => setTimeout(() => downloadTextFile(basename(f.path), f.content), i * 150))}
+                title="Downloads every generated file (the lib/ folder structure is described in README.md)"
+              >
+                <Download size={13} aria-hidden /> All
+              </button>
+            </>
+          )}
+          <button type="button" className="studio-btn studio-icon-btn" aria-label="Close bottom panel" onClick={() => setBottomOpen(false)}>
+            <X size={14} aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1" role="tabpanel">
+        {tab === "code" ? (
+          file ? <CodeView path={file.path} content={file.content} /> : null
+        ) : result.allDiagnostics.length === 0 ? (
+          <p className="p-4 text-xs text-[var(--studio-muted)]">No problems found. Layout and code generation are clean.</p>
+        ) : (
+          <ul className="h-full overflow-y-auto py-1" aria-label="Diagnostics">
+            {result.allDiagnostics.map((d, i) => {
+              const Icon = SEVERITY_ICON[d.severity];
+              const loc = d.nodeId ? locateNodeInProject(doc, d.nodeId) : null;
+              return (
+                <li key={`${d.code}-${d.nodeId ?? ""}-${i}`}>
+                  <button
+                    type="button"
+                    disabled={!loc}
+                    className="flex w-full items-start gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--studio-panel-2)] disabled:cursor-default"
+                    onClick={() => {
+                      if (d.screenId) setActiveScreen(d.screenId);
+                      if (d.nodeId) select(d.nodeId);
+                    }}
+                  >
+                    <Icon size={14} className="mt-0.5 shrink-0" style={{ color: SEVERITY_COLOR[d.severity] }} aria-label={d.severity} />
+                    <span className="flex-1">
+                      {d.message}
+                      <span className="ml-2 text-[var(--studio-muted)]">{d.code}</span>
+                    </span>
+                    {loc && <span className="shrink-0 text-[var(--studio-accent)]">{loc.node.type === "Unsupported" ? loc.node.originalType : loc.node.type}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

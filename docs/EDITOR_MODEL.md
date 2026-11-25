@@ -1,0 +1,202 @@
+# Editor Document Model
+
+## Requirements
+- JSON serializable and versioned.
+- Stable IDs for screens, nodes, components, assets, and tokens.
+- Supports parent/child hierarchy.
+- Flutter widget semantics, not raw DOM semantics: one node type per Flutter widget (`Expanded`, `Positioned`, `Padding` are widgets, not props of their child).
+- Editor metadata separated from Flutter properties.
+- Props are typed per widget (discriminated union on `type`), never `Record<string, unknown>` in application code.
+- Schema validated at import/load boundaries; no silent coercion or data loss.
+
+## Document shape
+
+```ts
+export type ProjectDocument = {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  createdAt: string; // ISO 8601
+  updatedAt: string;
+  theme: ThemeDefinition;
+  screens: ScreenDocument[];
+  assets: AssetDefinition[];
+  components: ComponentDefinition[];
+};
+
+export type ScreenDocument = {
+  id: string;
+  name: string;
+  width: number;  // logical px, from device preset
+  height: number;
+  root: WidgetNode; // see "Screen root"
+};
+```
+
+### Screen root
+- `root` is an ordinary node (default: `Column`, `crossAxisAlignment: "stretch"`). It cannot be deleted, only replaced or reset (T008).
+- The Scaffold/SafeArea wrapper is a **codegen** concern; it is not part of the document.
+
+## Widget nodes
+
+Every node shares a base; props and child rules depend on `type`.
+
+```ts
+type NodeBase = {
+  id: string;
+  children: WidgetNode[]; // order is meaningful; arity enforced per widget (see table)
+  editor?: { name?: string; locked?: boolean; hidden?: boolean }; // never emitted to Dart
+};
+
+// One member per registry entry. Props types are inferred from the Zod schemas below.
+export type WidgetNode =
+  | (NodeBase & { type: "Text"; props: TextProps })
+  | (NodeBase & { type: "Container"; props: ContainerProps })
+  | (NodeBase & { type: "Row" | "Column"; props: FlexProps })
+  | (NodeBase & { type: "Padding"; props: PaddingProps })
+  // ...one line per widget in the tables below
+  | (NodeBase & { type: "ComponentInstance"; props: ComponentInstanceProps });
+```
+
+Props types are **inferred** from per-widget Zod schemas (`z.infer`), so schema, type, and registry stay in sync.
+
+### Shared value types
+
+| Type | Shape | Notes |
+|---|---|---|
+| `Dimension` | `number \| "infinity"` | logical px; `"infinity"` → `double.infinity`. Finite values must be `>= 0`. |
+| `EdgeInsets` | `{ top, right, bottom, left }` (numbers `>= 0`) | Canonical form. Codegen emits `.all`/`.symmetric`/`.only` when equal. |
+| `ColorValue` | `{ hex: "#RRGGBB" \| "#AARRGGBB" } \| { tokenId: string }` | Token reference resolves against `theme.colors`; a node never copies a token's value. |
+| `Alignment` | `"topLeft" \| "topCenter" \| "topRight" \| "centerLeft" \| "center" \| "centerRight" \| "bottomLeft" \| "bottomCenter" \| "bottomRight"` | |
+| `TextStyleProps` | `{ fontSize?, fontWeight?: 100..900 step 100, fontStyle?, color?: ColorValue, height?, letterSpacing?, tokenId? }` | `tokenId` references `theme.textStyles`; explicit fields override the token. |
+| `BoxDecoration` | `{ color?: ColorValue, border?: { width, color: ColorValue }, borderRadius?: number, boxShadow?: Shadow[] }` | Uniform radius/border only in MVP. |
+| `Shadow` | `{ color: ColorValue, offsetX, offsetY, blurRadius, spreadRadius }` | |
+| `AxisAlignment` | `"start" \| "center" \| "end" \| "spaceBetween" \| "spaceAround" \| "spaceEvenly"` (main); `"start" \| "center" \| "end" \| "stretch"` (cross) | Maps to `MainAxisAlignment`/`CrossAxisAlignment`. |
+
+All prop schemas are `.strict()`: unknown keys on a known widget are a validation error, not silently dropped (see Validation).
+
+### Widget catalog
+
+Implementation status: `Text`, `Icon`, `Button`, `Container`, `Row`, `Column`, `Padding`, `SizedBox`, `Center`, `Align`, `Stack`, `Positioned`, `Expanded`, `Flexible`, `Spacer` are implemented in `src/core/document/`; every other row is specified but currently parses as `Unsupported` until its task adds a schema and registry entry.
+
+Child rule: `none` = leaf, `single` = at most 1 child (emitted as `child:`), `multi` = ordered list (emitted as `children:`). **Tier 1** is implemented by T002; tier 2 is specified here so the schema does not churn, and implemented when needed.
+
+| Widget | Tier | Props (defaults in bold) | Children | Allowed parents |
+|---|---|---|---|---|
+| `Text` | 1 | `text: string` (**"Text"**), `style?: TextStyleProps`, `textAlign?`, `maxLines?: int>=1`, `overflow?: "clip"\|"ellipsis"\|"fade"` | none | any |
+| `Icon` | 1 | `icon: string` (Material icon name from curated set, **"star"**), `size?: number`, `color?: ColorValue` | none | any |
+| `Button` | 1 | `label: string` (**"Button"**), `variant: "elevated"\|"filled"\|"outlined"\|"text"` (**"elevated"**), `enabled: boolean` (**true**) | none | any |
+| `Container` | 1 | `width?`, `height?: Dimension`, `padding?`, `margin?: EdgeInsets`, `alignment?: Alignment`, `decoration?: BoxDecoration` | single | any |
+| `Row` / `Column` | 1 | `mainAxisAlignment` (**start**), `crossAxisAlignment` (**center**; Column root: **stretch**), `mainAxisSize: "min"\|"max"` (**max**), `spacing: number>=0` (**0**) | multi | any |
+| `Padding` | 1 | `padding: EdgeInsets` (**all 8**) | single | any |
+| `SizedBox` | 1 | `width?`, `height?: Dimension` | single | any |
+| `Center` | 2 | — | single | any |
+| `Align` | 2 | `alignment: Alignment` (**center**) | single | any |
+| `Stack` | 2 | `alignment: Alignment` (**topLeft**), `fit: "loose"\|"expand"` (**loose**) | multi | any |
+| `Positioned` | 2 | `left?`, `top?`, `right?`, `bottom?`, `width?`, `height?: number` | single | `Stack` only |
+| `Expanded` | 2 | `flex: int>=1` (**1**) | single | `Row`, `Column` only |
+| `Flexible` | 2 | `flex: int>=1` (**1**), `fit: "loose"\|"tight"` (**loose**) | single | `Row`, `Column` only |
+| `Spacer` | 2 | `flex: int>=1` (**1**) | none | `Row`, `Column` only |
+| `Divider` | 2 | `thickness?`, `color?: ColorValue` | none | any |
+| `IconButton` | 2 | `icon: string`, `size?`, `color?` | none | any |
+| `TextField` | 2 | `hintText?`, `labelText?`, `obscureText: boolean` (**false**) | none | any |
+| `Checkbox` / `Switch` | 2 | `value: boolean` (**false**) | none | any |
+| `Image` | 2 | `source: { kind: "asset", assetId } \| { kind: "network", url }`, `width?`, `height?: Dimension`, `fit?: "cover"\|"contain"\|"fill"\|"fitWidth"\|"fitHeight"\|"none"` | none | any |
+| `ListView` | 2 | `scrollDirection: "vertical"\|"horizontal"` (**vertical**), `padding?: EdgeInsets`, `shrinkWrap: boolean` (**false**), `itemSpacing: number>=0` (**0**) | multi | any |
+| `SingleChildScrollView` | 2 | `scrollDirection`, `padding?` | single | any |
+| `GridView` | 2 | `crossAxisCount: int>=1` (**2**), `mainAxisSpacing`, `crossAxisSpacing: number>=0`, `childAspectRatio: number>0` (**1**), `padding?` | multi | any |
+| `ComponentInstance` | reserved (T015) | `componentId: string`, `overrides: Record<string, JsonValue>` | none | any |
+
+Notes:
+- `Row`/`Column` `spacing` maps to the `spacing:` parameter (Flutter >= 3.27). Codegen may emit `SizedBox` separators when targeting older Flutter (option in codegen, see `DART_CODEGEN.md`).
+- `Positioned`, `Expanded`, `Flexible`, `Spacer` are real nodes so the tree matches the emitted Dart one-to-one. The tree UI may render them as a compact "wrapper" row.
+
+### Unsupported nodes
+A node whose `type` is not in the registry (e.g. produced by a newer version, or hand-edited) is **not** discarded:
+- The parser wraps it as `{ id, type: "Unsupported", originalType, raw: Record<string, unknown>, children }`, where `raw` holds every original key except `id`, `type`, `children`, `editor` (so props and any unknown top-level keys survive). Children are still parsed recursively.
+- The serializer writes it back with its original `type` and props, so import → save → export is lossless.
+- Canvas shows an explicit placeholder; codegen emits a diagnostic and a clearly marked `SizedBox.shrink()` placeholder, never misleading code.
+
+### Component definitions (reserved)
+
+```ts
+export type ComponentDefinition = {
+  id: string;
+  name: string;
+  root: WidgetNode;
+  exposedProps: {
+    key: string;                                 // stable override key
+    label: string;
+    target: { nodeId: string; prop: string };    // node inside `root`, top-level prop name
+  }[];
+};
+```
+- A `ComponentInstance` stores only `componentId` + `overrides` keyed by `exposedProps[].key`. It never copies the definition's subtree.
+- Overrides are validated against the target prop's schema. Circular references (a component containing, directly or transitively, an instance of itself) are validation errors.
+- Fields exist in schema v1 (empty `components: []`) so T015 adds behavior, not a breaking schema change.
+
+### Theme, assets (shape only)
+
+```ts
+export type ThemeDefinition = {
+  colors: { id: string; name: string; value: string /* #RRGGBB | #AARRGGBB */ }[];
+  textStyles: { id: string; name: string; style: Omit<TextStyleProps, "tokenId"> }[];
+};
+
+export type AssetDefinition = {
+  id: string;
+  name: string;
+  mimeType: string;
+  byteSize: number;
+  width?: number;
+  height?: number;
+};
+```
+- Tokens are referenced by `id`, so renaming never breaks references. Deleting a referenced token is rejected by the command layer.
+- Asset **bytes are not in the document**; they live in the persistence layer keyed by `asset.id` (T014 defines export bundling).
+
+## IDs
+- Generated IDs: `${prefix}_${nanoid(10)}` with prefixes `prj`, `scr`, `nod`, `cmp`, `ast`, `tok`.
+- IDs are unique across the whole project (screens, all nodes including component definition subtrees, assets, tokens).
+- Duplicating a subtree regenerates every ID recursively. IDs are never derived from array position.
+- Test fixtures may use readable IDs (`node-column-1`).
+
+## Validation
+
+Three layers, run at every trust boundary (import, load from IndexedDB, migration output):
+
+1. **Structure** — Zod: project/screen/theme/asset shapes, node base (`id`, `type`, `children`, `editor`), `schemaVersion`.
+2. **Props** — per-widget Zod schema looked up in the registry by `type`. Validation is two-phase because a recursive tree cannot be a single `z.discriminatedUnion`: the structural schema accepts `props: unknown`, then each node's props are parsed with its widget schema. Unknown `type` → Unsupported node (not an error).
+3. **Tree invariants** — unique IDs; child arity (`none`/`single`/`multi`); allowed-parent rules; no component cycles; token/asset/component references resolve.
+
+Layers 1–3 failures are **errors** and reject the document with path-addressed messages (e.g. `screens[0].root.children[2].props.padding.top: expected number >= 0`). The command layer (T008) guarantees edits never produce them.
+
+Layout *quality* problems that are valid documents (e.g. `Expanded` child of an unbounded `ListView`, overflow likely) are **diagnostics**, not errors — see `LAYOUT_ENGINE.md`.
+
+## Rules
+- `props` contain only values needed to render/export the widget.
+- `editor` contains authoring metadata and is never emitted to Dart.
+- `children` order is meaningful and defines layout order.
+- Never silently discard, coerce, or "fix" imported data.
+- Application code uses the inferred discriminated union; `unknown` appears only at parse boundaries and in `Unsupported` nodes.
+
+## Example
+
+```json
+{
+  "id": "node-column-1",
+  "type": "Column",
+  "props": { "mainAxisAlignment": "start", "crossAxisAlignment": "stretch", "mainAxisSize": "max", "spacing": 12 },
+  "children": [
+    { "id": "node-text-1", "type": "Text", "props": { "text": "Welcome", "style": { "fontSize": 24, "fontWeight": 700 } }, "children": [] },
+    { "id": "node-pad-1", "type": "Padding", "props": { "padding": { "top": 8, "right": 8, "bottom": 8, "left": 8 } }, "children": [
+      { "id": "node-btn-1", "type": "Button", "props": { "label": "Continue", "variant": "filled", "enabled": true }, "children": [] }
+    ] }
+  ]
+}
+```
+
+## Versioning
+- Increment `schemaVersion` for breaking document changes (renamed/removed prop, changed meaning). Adding an optional prop or a new widget type is **not** breaking.
+- `migrate(raw: unknown): ProjectDocument` reads `schemaVersion` first, applies each step in order, then runs full validation. Versions newer than supported produce a clear "unsupported schema version" error.
+- Keep fixtures for every old version and test migrations deterministically.

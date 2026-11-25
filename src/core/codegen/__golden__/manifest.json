@@ -1,0 +1,20 @@
+{
+  "generator": "Flutter UI Studio",
+  "project": "Sample project",
+  "minFlutterVersion": "3.27",
+  "dependencies": {
+    "flutter": "sdk",
+    "packages": []
+  },
+  "files": [
+    "lib/screens/home_screen.dart",
+    "lib/theme/app_tokens.dart"
+  ],
+  "screens": [
+    {
+      "name": "Home",
+      "class": "HomeScreen",
+      "file": "lib/screens/home_screen.dart"
+    }
+  ]
+}

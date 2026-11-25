@@ -1,0 +1,57 @@
+# Editor UX Specification
+
+## Desktop layout
+- Top toolbar: project name, undo/redo, device preset, zoom, preview, export.
+- Left dock: tabs for Widgets, Screens, Layers, Assets, Components.
+- Center: canvas with background grid, device frame, screen content, selection overlays.
+- Right inspector: contextual properties for selected widget; layout/style/text sections.
+- Bottom panel (collapsible): Dart code, diagnostics, preview logs.
+
+## Core interactions
+- Drag widget from library to canvas or tree.
+- Drop into valid container; show clear insertion indicator.
+- Click canvas node selects it; shift-click may be supported for multi-select later.
+- Select tree row to focus/select corresponding canvas node.
+- Reorder siblings by drag-and-drop.
+- Delete selected node with confirmation only for destructive multi-node actions.
+- Duplicate node with fresh IDs recursively.
+- Rename layers without changing widget type.
+- Lock/hide nodes for editing; these are editor metadata only.
+- Zoom and pan canvas; fit screen to viewport.
+
+## Inspector
+- Show only properties applicable to selected widget.
+- Group controls: Layout, Size, Alignment, Spacing, Decoration, Text, Behavior.
+- Use dropdowns for enums and typed inputs for numbers/strings/colors.
+- Validate values and show inline errors; invalid drafts must not corrupt document.
+
+## Responsive behavior
+- MVP target is desktop >= 1280px wide.
+- At narrower widths, panels may collapse into drawers; canvas remains usable.
+- Never let inspector or widget library cover the canvas without a way to reopen/close.
+
+## Accessibility
+- Keyboard selection, deletion, and undo/redo.
+- Focus visible for all controls.
+- Labels and tooltips for icon-only buttons.
+- Drag-and-drop must have a keyboard-accessible alternative (tree move actions).
+
+## Keyboard map and walkthrough (T019)
+| Action | Keys |
+|---|---|
+| Undo / redo | Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (Ctrl+Y) |
+| Delete / duplicate | Delete or Backspace, Ctrl/⌘+D |
+| Move among siblings | Alt+↑ / Alt+↓ |
+| Move out of / into container | Alt+← / Alt+→ |
+| Select parent / deselect | Shift+Enter / Esc |
+| Zoom in, out, 100%, fit | Ctrl/⌘+=, Ctrl/⌘+−, Ctrl/⌘+0, Ctrl/⌘+1 |
+| Layers tree | ↑ ↓ Home End, ← → expand/collapse, F2 rename |
+| Pan | Space+drag, middle mouse |
+| Help | ? |
+
+Shortcuts do not fire when an input, textarea, select, contenteditable or Monaco has focus (`src/features/editor/shortcuts.ts`, unit-tested).
+
+Manual keyboard walkthrough (no mouse): Tab to the Widgets tab → arrow to a widget → Tab to its **+** button → Enter (adds into/after the selection) → Layers tab → arrows to select → Tab into the Inspector → edit → Alt+↑ to reorder → Ctrl/⌘+Z. The canvas itself is not keyboard-navigable; Layers is the keyboard equivalent.
+
+## Narrow desktops (T020)
+Below ~1100px the inspector starts collapsed and below ~900px the left dock too; toolbar toggles reopen them as resizable panels (no overlap). Not verified in a real narrow viewport.
