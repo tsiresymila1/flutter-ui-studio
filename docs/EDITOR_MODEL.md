@@ -167,6 +167,9 @@ export type AssetDefinition = {
 ## Actions
 `Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
 
+## Scaffold extras, gradients, arguments
+Scaffold gains `endDrawer`, `bottomAppBar` (mutually exclusive with `bottomNav`), `appBar.tabs/tabsScrollable` and docked FAB locations (which require `bottomAppBar`). `gradient.kind` (`linear|radial|sweep`) and `gradient.radius` (radial only); `decoration.borderSides` (exclusive with `border`, `borderRadius` and `shape: circle`, mirroring Flutter's asserts). `call` actions have optional `args: ({type: string|number|boolean, value})[]` (max 4).
+
 ## ListTile, Slider, onTap, routes
 New widgets `ListTile` and `Slider` (Slider refinements mirror Flutter's asserts). `onTap?: Action` on Container, Text, Image, Icon, Card (reference-checked like other screen references). `ScreenDocument.route?` (`ROUTE_PATTERN`: `/` or `/a/b-c_d`, unique; `/` only for the first screen unless it has its own route).
 

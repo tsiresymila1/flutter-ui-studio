@@ -67,7 +67,7 @@ describe("scaffold document", () => {
 describe("scaffold layout", () => {
   it("reserves the app bar and bottom bar heights", () => {
     expect(scaffoldInsets(undefined)).toEqual({ top: 0, bottom: 0 });
-    expect(scaffoldInsets(doc.screens[0].scaffold)).toEqual({ top: 56, bottom: 80 });
+    expect(scaffoldInsets(doc.screens[0].scaffold)).toEqual({ top: 104, bottom: 80 }) // 56 app bar + 48 tab bar;
   });
 
   it("makes a fixed-height child overflow once the chrome takes its room", () => {
@@ -161,5 +161,51 @@ describe("theme color roles", () => {
     const exposed = exposeComponentProp(withRole.doc, "cmp_product", { nodeId: "pc-price", prop: "style.color" });
     expect(exposed.ok).toBe(false);
     expect(!exposed.ok && exposed.error.message).toContain("theme color role");
+  });
+});
+
+describe("tabs, end drawer and bottom app bar", () => {
+  const profile = createShowcaseProject();
+  const showcaseSrc = () => dart(profile).replace(/\s+/g, " ");
+  const profileSrc = () => dart(profile, "lib/screens/profile_screen.dart").replace(/\s+/g, " ");
+
+  it("exports a TabBar under a DefaultTabController, with an indexed onTap", () => {
+    expect(showcaseSrc()).toContain("return DefaultTabController( length: 3, child: Scaffold(");
+    expect(showcaseSrc()).toContain("bottom: TabBar( isScrollable: true, onTap: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.push('/settings/profile'), onHelpTab][index]?.call(),");
+    expect(showcaseSrc()).toContain("Tab(text: 'Home', icon: Icon(Icons.home))");
+  });
+
+  it("exports endDrawer, BottomAppBar with a notch and a docked FAB", () => {
+    expect(showcaseSrc()).toContain("endDrawer: Drawer(");
+    expect(profileSrc()).toContain("bottomNavigationBar: BottomAppBar( shape: CircularNotchedRectangle(), notchMargin: 6,");
+    expect(profileSrc()).toContain("floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked");
+    expect(profileSrc()).toContain("MainAxisAlignment.spaceAround");
+    expect(generateDart(profile).diagnostics).toEqual([]);
+  });
+
+  it("enforces one bottom slot and docked-needs-bottom-app-bar", () => {
+    const id = "scr_profile";
+    const nav = { selectedIndex: 0, items: [{ icon: "home", label: "A" }, { icon: "star", label: "B" }] };
+    expect(setScaffoldPart(profile, id, "bottomNav", nav).ok).toBe(false); // already has a bottom app bar
+    const noBar = setScaffoldPart(profile, id, "bottomAppBar", undefined);
+    expect(noBar.ok).toBe(false); // the docked FAB would be left without a bar
+    const floating = setScaffoldPart(profile, id, "fab", { icon: "add", location: "endFloat" });
+    if (!floating.ok) throw new Error(floating.error.message);
+    expect(setScaffoldPart(floating.doc, id, "bottomAppBar", undefined).ok).toBe(true);
+    expect(setScaffoldPart(profile, "scr_details", "fab", { icon: "edit", location: "endDocked" }).ok).toBe(false);
+  });
+
+  it("requires 2-8 tabs and reserves the tab bar height on the canvas", () => {
+    const base = profile.screens[0].scaffold?.appBar;
+    expect(setScaffoldPart(profile, "scr_showcase", "appBar", { ...base, tabs: [{ label: "Only" }] }).ok).toBe(false);
+    expect(setScaffoldPart(profile, "scr_showcase", "appBar", { ...base, tabs: Array(9).fill({ label: "T" }) }).ok).toBe(false);
+    expect(scaffoldInsets(profile.screens[1].scaffold)).toEqual({ top: 0, bottom: 80 });
+  });
+
+  it("clears navigation from tabs and bottom app bar buttons when a screen is deleted", () => {
+    const result = deleteScreen(profile, "scr_profile");
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.doc.screens[0].scaffold?.appBar?.tabs?.[1].onTap).toBeUndefined();
+    expect(validateInvariants(result.doc)).toEqual([]);
   });
 });

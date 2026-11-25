@@ -915,6 +915,19 @@ function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDo
   if (bar.backgroundColor) args.push(named("backgroundColor", colorExpr(bar.backgroundColor, ctx, screen.id)));
   if (bar.foregroundColor) args.push(named("foregroundColor", colorExpr(bar.foregroundColor, ctx, screen.id)));
   if (bar.elevation !== undefined) args.push(named("elevation", dartNumber(bar.elevation)));
+  if (bar.tabs) {
+    const onTap = indexedCallback(bar.tabs.map((t) => t.onTap), ctx, screen.id);
+    args.push(
+      named(
+        "bottom",
+        call("TabBar", [
+          ...(bar.tabsScrollable ? [named("isScrollable", raw("true"))] : []),
+          ...(onTap ? [named("onTap", raw(onTap))] : []),
+          named("tabs", list(bar.tabs.map((t) => call("Tab", [named("text", dartString(t.label)), ...(t.icon ? [named("icon", iconExpr(t.icon))] : [])])))),
+        ]),
+      ),
+    );
+  }
   if (bar.actions.length > 0) {
     args.push(
       named(
@@ -932,12 +945,29 @@ function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDo
   return call("AppBar", args);
 }
 
+/** `(index) => <VoidCallback?>[...][index]?.call()` for a row of tappable items, or `null` when none has an action. */
+function indexedCallback(actions: (Action | undefined)[], ctx: Ctx, nodeId: string): string | null {
+  const callbacks = actions.map((a) => (a ? actionExpr(a, "", "null", ctx, nodeId) : "null"));
+  return callbacks.some((c) => c !== "null") ? `(index) => <VoidCallback?>[${callbacks.join(", ")}][index]?.call()` : null;
+}
+
+function genBottomAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["bottomAppBar"]>, ctx: Ctx): DartExpr {
+  const args: DartArg[] = [];
+  if (bar.notch) args.push(named("shape", call("CircularNotchedRectangle")), named("notchMargin", dartNumber(6)));
+  if (bar.backgroundColor) args.push(named("color", colorExpr(bar.backgroundColor, ctx, screen.id)));
+  const buttons = bar.items.map((item) => {
+    const b: DartArg[] = [named("onPressed", raw(actionExpr(item.onPressed, "", "() {}", ctx, screen.id))), named("icon", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor }))];
+    if (item.tooltip) b.push(named("tooltip", dartString(item.tooltip)));
+    return call("IconButton", b);
+  });
+  args.push(named("child", call("Row", [named("mainAxisAlignment", raw("MainAxisAlignment.spaceAround")), named("children", list(buttons))])));
+  return call("BottomAppBar", args);
+}
+
 function genBottomNav(screen: ScreenDocument, nav: NonNullable<NonNullable<ScreenDocument["scaffold"]>["bottomNav"]>, ctx: Ctx): DartExpr {
-  const callbacks = nav.items.map((item) => (item.onTap ? actionExpr(item.onTap, "", "null", ctx, screen.id) : "null"));
   const args: DartArg[] = [named("selectedIndex", raw(String(nav.selectedIndex)))];
-  if (callbacks.some((c) => c !== "null")) {
-    args.push(named("onDestinationSelected", raw(`(index) => <VoidCallback?>[${callbacks.join(", ")}][index]?.call()`)));
-  }
+  const onSelected = indexedCallback(nav.items.map((item) => item.onTap), ctx, screen.id);
+  if (onSelected) args.push(named("onDestinationSelected", raw(onSelected)));
   if (nav.backgroundColor) args.push(named("backgroundColor", colorExpr(nav.backgroundColor, ctx, screen.id)));
   args.push(
     named(
@@ -984,13 +1014,17 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   if (sc?.backgroundColor) scaffoldArgs.push(named("backgroundColor", colorExpr(sc.backgroundColor, ctx, screen.id)));
   if (sc?.appBar) scaffoldArgs.push(named("appBar", genAppBar(screen, sc.appBar, ctx)));
   if (sc?.drawer) scaffoldArgs.push(named("drawer", genDrawer(screen, sc.drawer, ctx)));
+  if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", genDrawer(screen, sc.endDrawer, ctx)));
   scaffoldArgs.push(named("body", call("SafeArea", [named("child", genNode(screen.root, ctx))])));
   if (sc?.fab) {
     scaffoldArgs.push(named("floatingActionButton", genFab(screen, sc.fab, ctx)));
-    if (sc.fab.location === "centerFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw("FloatingActionButtonLocation.centerFloat")));
+    if (sc.fab.location !== "endFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw(`FloatingActionButtonLocation.${sc.fab.location}`)));
   }
   if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", genBottomNav(screen, sc.bottomNav, ctx)));
-  const body = call("Scaffold", scaffoldArgs);
+  if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", genBottomAppBar(screen, sc.bottomAppBar, ctx)));
+  const scaffold = call("Scaffold", scaffoldArgs);
+  // A TabBar needs a controller above it.
+  const body = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", dartNumber(sc.appBar.tabs.length)), named("child", scaffold)]) : scaffold;
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
   const content = [

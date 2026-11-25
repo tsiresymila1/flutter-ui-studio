@@ -61,6 +61,10 @@
   ],
   "actions": [
     {
+      "name": "onAddProfile",
+      "signature": "void onAddProfile()"
+    },
+    {
       "name": "onAlertsChanged",
       "signature": "void onAlertsChanged(bool? value)"
     },
@@ -81,8 +85,16 @@
       "signature": "void onEmailSubmitted(String value)"
     },
     {
+      "name": "onHelpTab",
+      "signature": "void onHelpTab()"
+    },
+    {
       "name": "onLike",
       "signature": "void onLike()"
+    },
+    {
+      "name": "onMenu",
+      "signature": "void onMenu()"
     },
     {
       "name": "onOpenSettings",
@@ -99,6 +111,10 @@
     {
       "name": "onSearch",
       "signature": "void onSearch()"
+    },
+    {
+      "name": "onSort",
+      "signature": "void onSort()"
     },
     {
       "name": "onTerms",

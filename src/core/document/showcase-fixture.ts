@@ -118,6 +118,12 @@ export function createShowcaseProject(): ProjectDocument {
             centerTitle: true,
             automaticallyImplyLeading: true,
             elevation: 2,
+            tabs: [
+              { label: "Home", icon: "home", onTap: { type: "navigate", screenId: "scr_showcase", mode: "replace" } },
+              { label: "Profile", onTap: { type: "navigate", screenId: "scr_profile", mode: "push" } },
+              { label: "Help", onTap: { type: "call", name: "onHelpTab" } },
+            ],
+            tabsScrollable: true,
             actions: [
               { icon: "search", color: { tokenId: "tok_primary" }, size: 28, tooltip: "Search", onPressed: { type: "call", name: "onSearch" } },
               { icon: "settings", onPressed: { type: "navigate", screenId: "scr_details", mode: "push" } },
@@ -132,6 +138,7 @@ export function createShowcaseProject(): ProjectDocument {
               { icon: "person", label: "Profile" },
             ],
           },
+          endDrawer: { title: "Filters", items: [{ icon: "filter_list", label: "Newest first", onTap: { type: "call", name: "onSort" } }] },
           bottomNav: {
             selectedIndex: 0,
             items: [
@@ -389,6 +396,10 @@ export function createShowcaseProject(): ProjectDocument {
         route: "/settings/profile",
         width: 393,
         height: 852,
+        scaffold: {
+          bottomAppBar: { notch: true, items: [{ icon: "menu", tooltip: "Menu", onPressed: { type: "call", name: "onMenu" } }, { icon: "search", iconColor: { hex: "#6750A4" }, onPressed: { type: "back" } }] },
+          fab: { icon: "add", location: "centerDocked", onPressed: { type: "call", name: "onAddProfile" } },
+        },
         root: { id: "pf-root", type: "Column", props: column, children: [{ id: "pf-title", type: "Text", props: { text: "Profile" }, children: [] }] },
       },
       {

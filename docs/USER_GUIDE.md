@@ -62,6 +62,9 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 ## 4g. Theme color roles
 Every color property has a **source** list: *Custom color*, your *Tokens*, or **Theme: primary / onPrimary / surface / …** (Material 3 `ColorScheme` roles). A role follows the app theme (seed color, light/dark) on the canvas and exports as `Theme.of(context).colorScheme.<role>`. Roles cannot be used in theme text styles or as a component parameter's default (Dart needs a constant there); use a custom color or token instead.
 
+## Tabs, end drawer, bottom app bar
+In the screen inspector: **App bar → Tabs** (2–8 tabs with label, optional icon, *On tap*; *Scrollable tabs*), **End drawer** (like the drawer, on the right; its icon shows in the app bar), **Bottom app bar** (1–5 icon buttons, optional FAB *notch*; it replaces the bottom navigation) and FAB locations **End/Center, docked** (they need a bottom app bar). Tabs export as `TabBar` inside a `DefaultTabController`; a tab tap runs its action (the screen body is not switched: use tabs for navigation or app logic). Gradients can be **radial** or **sweep**, and containers get **side borders** (one border per side; not combinable with a radius or a circle, like in Flutter). **Call function** actions accept up to 4 literal arguments (text, number, yes/no) passed after the event value.
+
 ## ListTile, Slider, tap actions, routes
 - **ListTile** (leading/trailing icon, title, subtitle, dense, *On tap*) and **Slider** (value, min, max, divisions, *On change*) are in the Basic group. Both need a bounded width: put them in a Column or wrap them in Expanded (a diagnostic says so when they sit in a Row). The Slider follows Flutter's rules (`min <= value <= max`).
 - **On tap** is also available on Container, Text, Image, Icon and Card: the export wraps them in a `GestureDetector`.

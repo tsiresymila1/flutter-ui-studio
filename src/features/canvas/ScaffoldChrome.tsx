@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { APP_BAR_HEIGHT, NAV_BAR_HEIGHT, hexToCss, resolveColorHex, resolveTextStyle, type ColorValue, type ScaffoldConfig, type ThemeDefinition } from "@/core/document";
+import { APP_BAR_HEIGHT, NAV_BAR_HEIGHT, TAB_BAR_HEIGHT, hexToCss, resolveColorHex, resolveTextStyle, type ColorValue, type ScaffoldConfig, type ThemeDefinition } from "@/core/document";
 import type { MaterialScheme } from "@/core/theme";
 import { SAFE_AREA } from "./devices";
 import { PREVIEW_ICONS } from "./preview/icons";
@@ -38,8 +38,10 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
       textDecoration: s.decoration === "lineThrough" ? "line-through" : s.decoration,
     };
   };
-  const { appBar, bottomNav, fab, drawer } = scaffold;
-  const navBottom = bottomNav ? NAV_BAR_HEIGHT + SAFE_AREA.bottom : SAFE_AREA.bottom;
+  const { appBar, bottomNav, bottomAppBar, fab, drawer, endDrawer } = scaffold;
+  const hasBottomBar = Boolean(bottomNav || bottomAppBar);
+  const navBottom = hasBottomBar ? NAV_BAR_HEIGHT + SAFE_AREA.bottom : SAFE_AREA.bottom;
+  const docked = Boolean(fab?.location.endsWith("Docked") && bottomAppBar);
   const parts: ReactNode[] = [];
 
   if (appBar) {
@@ -54,16 +56,17 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
           top: 0,
           left: 0,
           right: 0,
-          height: SAFE_AREA.top + APP_BAR_HEIGHT,
+          height: SAFE_AREA.top + APP_BAR_HEIGHT + (appBar.tabs ? TAB_BAR_HEIGHT : 0),
           background: css(appBar.backgroundColor, scheme.surface),
           color: fg,
           boxShadow: appBar.elevation ? `0 ${Math.min(appBar.elevation, 4)}px ${Math.min(appBar.elevation, 4) * 2}px rgba(0,0,0,.25)` : undefined,
           display: "flex",
-          alignItems: "flex-end",
+          flexDirection: "column",
+          justifyContent: "flex-end",
           fontFamily: FONT,
         }}
       >
-        <div style={{ height: APP_BAR_HEIGHT, width: "100%", display: "flex", alignItems: "center", padding: "0 4px", gap: 4 }}>
+        <div style={{ height: APP_BAR_HEIGHT, width: "100%", display: "flex", alignItems: "center", padding: "0 4px", gap: 4, flexShrink: 0 }}>
           <span style={{ width: 48, height: 48, display: "grid", placeItems: "center", flexShrink: 0 }}>{leading && Icon(leading)}</span>
           <span style={{ flex: 1, textAlign: appBar.centerTitle ? "center" : "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...titleCss(appBar.titleStyle, 22, fg) }}>{appBar.title}</span>
           <span style={{ display: "flex", flexShrink: 0, minWidth: appBar.centerTitle ? 48 : undefined }}>
@@ -72,8 +75,68 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
                 {Icon(a.icon, a.size ?? 24)}
               </span>
             ))}
+            {endDrawer && (
+              <span style={{ width: 48, height: 48, display: "grid", placeItems: "center" }} title="End drawer">
+                {Icon("menu")}
+              </span>
+            )}
           </span>
         </div>
+        {appBar.tabs && (
+          <div style={{ height: TAB_BAR_HEIGHT, display: "flex", flexShrink: 0 }}>
+            {appBar.tabs.map((tab, i) => (
+              <div
+                key={i}
+                style={{
+                  flex: appBar.tabsScrollable ? "0 0 auto" : 1,
+                  minWidth: appBar.tabsScrollable ? 90 : undefined,
+                  padding: "0 16px",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 2,
+                  fontSize: 14,
+                  fontWeight: 500,
+                  opacity: i === 0 ? 1 : 0.7,
+                  borderBottom: i === 0 ? `2px solid ${fg}` : "2px solid transparent",
+                }}
+              >
+                {tab.icon && Icon(tab.icon, 18)}
+                <span>{tab.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>,
+    );
+  }
+
+  if (bottomAppBar) {
+    parts.push(
+      <div
+        key="bottomappbar"
+        data-testid="scaffold-bottomappbar"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: NAV_BAR_HEIGHT + SAFE_AREA.bottom,
+          background: css(bottomAppBar.backgroundColor, scheme.surfaceContainer),
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-around",
+          paddingTop: 12,
+          color: scheme.onSurfaceVariant,
+          fontFamily: FONT,
+        }}
+      >
+        {bottomAppBar.items.map((item, i) => (
+          <span key={i} title={item.tooltip} style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: item.iconColor ? css(item.iconColor, "currentColor") : undefined }}>
+            {Icon(item.icon)}
+          </span>
+        ))}
       </div>,
     );
   }
@@ -129,8 +192,8 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
         data-testid="scaffold-fab"
         style={{
           position: "absolute",
-          bottom: navBottom + 16,
-          ...(fab.location === "centerFloat" ? { left: "50%", transform: "translateX(-50%)" } : { right: 16 }),
+          bottom: docked ? navBottom - 28 : navBottom + 16,
+          ...(fab.location.startsWith("center") ? { left: "50%", transform: "translateX(-50%)" } : { right: 16 }),
           height: 56,
           minWidth: 56,
           padding: fab.label ? "0 20px 0 16px" : 0,

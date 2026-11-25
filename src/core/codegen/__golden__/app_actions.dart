@@ -1,6 +1,10 @@
 // Functions called by widget actions. Implement them here or move the logic into your own code.
 // This file is regenerated on every export: copy your implementations out before exporting again.
 
+void onAddProfile() {
+  // TODO: implement onAddProfile
+}
+
 void onAlertsChanged(bool? value) {
   // TODO: implement onAlertsChanged
 }
@@ -21,8 +25,16 @@ void onEmailSubmitted(String value) {
   // TODO: implement onEmailSubmitted
 }
 
+void onHelpTab() {
+  // TODO: implement onHelpTab
+}
+
 void onLike() {
   // TODO: implement onLike
+}
+
+void onMenu() {
+  // TODO: implement onMenu
 }
 
 void onOpenSettings() {
@@ -39,6 +51,10 @@ void onRead() {
 
 void onSearch() {
   // TODO: implement onSearch
+}
+
+void onSort() {
+  // TODO: implement onSort
 }
 
 void onTerms(String arg1, int arg2, bool arg3) {

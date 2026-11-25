@@ -19,6 +19,9 @@ export const appBarActionSchema = z.strictObject({
   onPressed: actionSchema.optional(),
 });
 
+/** One `TabBar` tab: its taps run an action (the body is not switched; use it for navigation or app logic). */
+export const tabSchema = z.strictObject({ label: z.string().min(1), icon: iconNameSchema.optional(), onTap: actionSchema.optional() });
+
 export const appBarSchema = z.strictObject({
   title: z.string(),
   /** Style of the title `Text` (theme text style and/or explicit fields). */
@@ -30,6 +33,9 @@ export const appBarSchema = z.strictObject({
   foregroundColor: optionalColor,
   elevation: z.number().min(0).optional(),
   actions: z.array(appBarActionSchema).max(4).default([]),
+  /** Shows a `TabBar` under the title (wraps the screen in a `DefaultTabController`). */
+  tabs: z.array(tabSchema).min(2).max(8).optional(),
+  tabsScrollable: z.boolean().optional(),
 });
 
 export const navItemSchema = z.strictObject({
@@ -52,12 +58,20 @@ export const bottomNavSchema = z
   })
   .refine((p) => p.selectedIndex < p.items.length, { message: "selectedIndex must point at an item", path: ["selectedIndex"] });
 
+export const bottomAppBarSchema = z.strictObject({
+  items: z.array(z.strictObject({ icon: iconNameSchema, iconColor: optionalColor, tooltip: z.string().optional(), onPressed: actionSchema.optional() })).min(1).max(5),
+  /** Cuts a notch for a docked floating action button. */
+  notch: z.boolean(),
+  backgroundColor: optionalColor,
+});
+
 export const fabSchema = z.strictObject({
   icon: iconNameSchema,
   iconSize: z.number().positive().optional(),
   /** When set, the button is `FloatingActionButton.extended`. */
   label: z.string().min(1).optional(),
-  location: z.enum(["endFloat", "centerFloat"]),
+  /** `*Docked` sits in the bottom app bar and needs one. */
+  location: z.enum(["endFloat", "centerFloat", "endDocked", "centerDocked"]),
   backgroundColor: optionalColor,
   foregroundColor: optionalColor,
   onPressed: actionSchema.optional(),
@@ -69,17 +83,24 @@ export const drawerSchema = z.strictObject({
   items: z.array(navItemSchema).max(10).default([]),
 });
 
-export const scaffoldSchema = z.strictObject({
-  appBar: appBarSchema.optional(),
-  bottomNav: bottomNavSchema.optional(),
-  fab: fabSchema.optional(),
-  drawer: drawerSchema.optional(),
-  backgroundColor: optionalColor,
-});
+export const scaffoldSchema = z
+  .strictObject({
+    appBar: appBarSchema.optional(),
+    bottomNav: bottomNavSchema.optional(),
+    bottomAppBar: bottomAppBarSchema.optional(),
+    fab: fabSchema.optional(),
+    drawer: drawerSchema.optional(),
+    endDrawer: drawerSchema.optional(),
+    backgroundColor: optionalColor,
+  })
+  // A Scaffold has one bottomNavigationBar slot.
+  .refine((s) => !(s.bottomNav && s.bottomAppBar), { message: "Use either a bottom navigation or a bottom app bar, not both", path: ["bottomAppBar"] })
+  .refine((s) => !(s.fab && s.fab.location.endsWith("Docked")) || Boolean(s.bottomAppBar), { message: "A docked floating button needs a bottom app bar", path: ["fab", "location"] });
 
 export type AppBarConfig = z.infer<typeof appBarSchema>;
 export type BottomNavConfig = z.infer<typeof bottomNavSchema>;
 export type FabConfig = z.infer<typeof fabSchema>;
+export type BottomAppBarConfig = z.infer<typeof bottomAppBarSchema>;
 export type DrawerConfig = z.infer<typeof drawerSchema>;
 export type NavItem = z.infer<typeof navItemSchema>;
 export type BottomNavItem = z.infer<typeof bottomNavItemSchema>;
@@ -89,9 +110,13 @@ export type ScaffoldPart = keyof ScaffoldConfig;
 /** Simulated heights (px) of the chrome, shared by the canvas and the layout validator. */
 export const APP_BAR_HEIGHT = 56;
 export const NAV_BAR_HEIGHT = 80;
+export const TAB_BAR_HEIGHT = 48;
 
 export function scaffoldInsets(scaffold: ScaffoldConfig | undefined): { top: number; bottom: number } {
-  return { top: scaffold?.appBar ? APP_BAR_HEIGHT : 0, bottom: scaffold?.bottomNav ? NAV_BAR_HEIGHT : 0 };
+  return {
+    top: scaffold?.appBar ? APP_BAR_HEIGHT + (scaffold.appBar.tabs ? TAB_BAR_HEIGHT : 0) : 0,
+    bottom: scaffold?.bottomNav || scaffold?.bottomAppBar ? NAV_BAR_HEIGHT : 0,
+  };
 }
 
 /* ------------------------------------------------------------- editing */
@@ -154,6 +179,21 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
       { key: "foregroundColor", label: "Foreground", control: color, optional: true, initial: { hex: "#1C1B1F" } },
       { key: "elevation", label: "Elevation", control: { kind: "number", min: 0, step: 0.5 }, optional: true, initial: 2 },
       {
+        key: "tabs",
+        label: "Tabs",
+        control: {
+          kind: "list",
+          itemLabel: "Tab",
+          initialItem: { label: "Tab" },
+          item: [
+            { key: "label", label: "Label", control: text },
+            { key: "icon", label: "Icon", control: icon(), optional: true, initial: "star" },
+            { key: "onTap", label: "On tap", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+          ],
+        },
+      },
+      { key: "tabsScrollable", label: "Scrollable tabs", control: bool, optional: true, initial: true },
+      {
         key: "actions",
         label: "Actions",
         control: {
@@ -198,6 +238,31 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
     ],
   },
   {
+    key: "bottomAppBar",
+    label: "Bottom app bar",
+    hint: "Bar of icon buttons at the bottom (BottomAppBar), with an optional notch for a docked floating button. Replaces the bottom navigation.",
+    initial: () => ({ notch: true, items: [{ icon: "menu" }, { icon: "search" }] }),
+    fields: [
+      { key: "notch", label: "FAB notch", control: bool },
+      { key: "backgroundColor", label: "Background", control: color, optional: true, initial: { hex: "#F3EDF7" } },
+      {
+        key: "items",
+        label: "Buttons",
+        control: {
+          kind: "list",
+          itemLabel: "Button",
+          initialItem: { icon: "star" },
+          item: [
+            { key: "icon", label: "Icon", control: icon() },
+            { key: "iconColor", label: "Icon color", control: color, optional: true, initial: { hex: "#1C1B1F" } },
+            { key: "tooltip", label: "Tooltip", control: text, optional: true, initial: "" },
+            { key: "onPressed", label: "On press", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+          ],
+        },
+      },
+    ],
+  },
+  {
     key: "fab",
     label: "Floating action button",
     hint: "Round action button floating above the content (FloatingActionButton).",
@@ -209,7 +274,15 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
       {
         key: "location",
         label: "Location",
-        control: { kind: "select", options: [{ value: "endFloat", label: "End" }, { value: "centerFloat", label: "Center" }] },
+        control: {
+          kind: "select",
+          options: [
+            { value: "endFloat", label: "End" },
+            { value: "centerFloat", label: "Center" },
+            { value: "endDocked", label: "End, docked (needs bottom app bar)" },
+            { value: "centerDocked", label: "Center, docked (needs bottom app bar)" },
+          ],
+        },
       },
       { key: "backgroundColor", label: "Background", control: color, optional: true, initial: { hex: "#EADDFF" } },
       { key: "foregroundColor", label: "Foreground", control: color, optional: true, initial: { hex: "#21005D" } },
@@ -221,6 +294,17 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
     label: "Drawer",
     hint: "Side menu opened from the app bar (Drawer).",
     initial: () => ({ title: "Menu", items: [{ icon: "home", label: "Home" }] }),
+    fields: [
+      { key: "title", label: "Title", control: text },
+      { key: "titleStyle", label: "Title style", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 24 } },
+      { key: "items", label: "Items", control: { kind: "list", itemLabel: "Item", initialItem: { icon: "star", label: "Item" }, item: NAV_ITEM_FIELDS } },
+    ],
+  },
+  {
+    key: "endDrawer",
+    label: "End drawer",
+    hint: "Side menu on the right, opened from the app bar (endDrawer).",
+    initial: () => ({ title: "Filters", items: [{ icon: "filter_list", label: "Filter" }] }),
     fields: [
       { key: "title", label: "Title", control: text },
       { key: "titleStyle", label: "Title style", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 24 } },
