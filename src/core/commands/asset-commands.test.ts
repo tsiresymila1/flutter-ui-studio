@@ -95,3 +95,40 @@ describe("Image layout", () => {
     expect(validateLayout(inColumn).filter((d) => d.nodeId === wide.id)).toEqual([]);
   });
 });
+
+describe("project export", () => {
+  const project = (doc = createShowcaseProject()) => generateDart(doc, { project: true });
+  const file = (r: ReturnType<typeof project>, path: string) => r.files.find((f) => f.path === path)?.content ?? "";
+
+  it("adds pubspec.yaml, main.dart and app.dart, with go_router, assets and the SDK floor", () => {
+    const r = project();
+    expect(file(r, "lib/main.dart")).toContain("runApp(const App())");
+    expect(file(r, "test/widget_test.dart")).toContain("package:showcase/app.dart");
+    expect(file(r, "pubspec.yaml")).toContain("flutter_test:");
+    const pubspec = file(r, "pubspec.yaml");
+    expect(pubspec).toContain("name: showcase");
+    expect(pubspec).toContain("go_router: ^14.6.0");
+    expect(pubspec).toContain("- assets/images/");
+    expect(pubspec).toContain('sdk: ">=3.6.0 <4.0.0"');
+    expect(file(r, "README.md")).toContain("flutter create .");
+    expect(JSON.parse(file(r, "flutter_ui_studio_manifest.json")).files).toContain("pubspec.yaml");
+  });
+
+  it("is a superset of the default export and leaves it untouched", () => {
+    const plain = generateDart(createSampleProject());
+    expect(plain.files.some((f) => f.path === "pubspec.yaml" || f.path === "lib/main.dart")).toBe(false);
+    const r = project(createSampleProject());
+    expect(file(r, "lib/app.dart")).toContain("home: const HomeScreen()"); // an app file even without router or theme
+    expect(file(r, "pubspec.yaml")).not.toContain("go_router");
+    expect(file(r, "pubspec.yaml")).not.toContain("assets:");
+  });
+
+  it("derives a valid package name from any project name", async () => {
+    const { dartPackageName } = await import("@/core/codegen/generate");
+    expect(dartPackageName("My Cool App!")).toBe("my_cool_app");
+    expect(dartPackageName("2048 Game")).toMatch(/^app_/);
+    expect(dartPackageName("class")).toBe("class_app");
+    expect(dartPackageName("Éléphant")).toMatch(/^[a-z][a-z0-9_]*$/);
+    expect(dartPackageName("!!!")).toMatch(/^[a-z][a-z0-9_]*$/);
+  });
+});

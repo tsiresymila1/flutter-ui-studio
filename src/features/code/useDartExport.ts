@@ -9,7 +9,7 @@ export type DartExport = GenerateResult & { allDiagnostics: Diagnostic[] };
 const severityRank = { error: 0, warning: 1, info: 2 } as const;
 
 export function buildDartExport(doc: ProjectDocument): DartExport {
-  const result = generateDart(doc);
+  const result = generateDart(doc, { project: true });
   const allDiagnostics = [...validateLayout(doc), ...result.diagnostics].sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
   return { ...result, allDiagnostics };
 }

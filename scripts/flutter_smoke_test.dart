@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:studio_check/app.dart';
+import 'package:showcase/app.dart';
 
 /// The showcase is deliberately taller than a phone and loads a remote image; flutter_test blocks the network.
 bool _allowed(String text) => text.contains('overflowed') || text.contains('HTTP request failed') || text.contains('NetworkImage');

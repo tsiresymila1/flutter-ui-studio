@@ -45,6 +45,9 @@ Widget interactions are data (`Action`, see `docs/EDITOR_MODEL.md`), never code.
 - `call` → a tear-off of a function stub (`onPressed: onLogin`) generated into `lib/actions/app_actions.dart` (`void onLogin() {}` for buttons, `(bool? value)` for Checkbox/Switch, `(String value)` for TextField). One stub per name; the same name with two parameter lists is a `codegen/action-signature` error. The file is regenerated on every export, so copy implementations out.
 A widget without an action keeps the empty handler (`() {}`); a disabled widget keeps `null`. The manifest lists stubs under `actions`.
 
+## Project mode
+`generateDart(doc, { project: true })` (used by the code panel and the zip) adds `pubspec.yaml` (package name from the project name, SDK floor 3.6 or 3.0 with `spacing: sizedBox`, `go_router ^14.6.0` when routing is used, `assets/images/` when images are used, `flutter_test`, `flutter_lints`), `lib/main.dart`, `lib/app.dart` (always) and a lenient `test/widget_test.dart`. `pnpm flutter:check` verifies this with the real SDK: export, `flutter create .`, `pub get`, `analyze`, smoke test.
+
 ## Content slots and variants
 A component with `slotNodeId` gets `final Widget? child` (single-child node: `child: child ?? <default>`) or `final List<Widget> children` (`children: [<own>, ...children]`). Instances emit their own widgets as `child:`/`children:` after the parameters. Each `variants[]` entry becomes `const Name.key({...})` with that variant's values as defaults; an instance with `variant` calls it. `child`, `children`, `key` are reserved parameter names.
 
