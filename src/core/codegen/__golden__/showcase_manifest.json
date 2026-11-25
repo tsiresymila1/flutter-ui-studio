@@ -1,7 +1,7 @@
 {
   "generator": "Flutter UI Studio",
   "project": "Showcase",
-  "minFlutterVersion": "3.27",
+  "minFlutterVersion": "3.32",
   "dependencies": {
     "flutter": "sdk",
     "packages": [
@@ -111,6 +111,10 @@
     {
       "name": "onSearch",
       "signature": "void onSearch()"
+    },
+    {
+      "name": "onSizeChanged",
+      "signature": "void onSizeChanged(String? value)"
     },
     {
       "name": "onSort",

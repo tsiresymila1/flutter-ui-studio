@@ -62,6 +62,8 @@ export function ControlField({ id, label, control, value, theme, onCommit }: Con
       return <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={onCommit} />;
     case "icon":
       return <IconControl id={id} label={label} value={value as IconName | undefined} onCommit={onCommit} />;
+    case "strings":
+      return <StringsControl id={id} label={label} itemLabel={control.itemLabel} initialItem={control.initialItem} value={Array.isArray(value) ? (value as string[]) : []} onCommit={onCommit} />;
     case "dataset":
       return <DatasetControl id={id} label={label} value={isObj(value) ? (value as DataSet) : undefined} onCommit={onCommit} />;
     case "asset":
@@ -526,6 +528,32 @@ function ActionArgs({ id, label, args, onChange }: { id: string; label: string; 
           <Plus size={12} aria-hidden /> Add argument
         </button>
       )}
+    </div>
+  );
+}
+
+/** An ordered list of plain text values (radio options…): one input per entry, add and remove. */
+function StringsControl({ id, label, itemLabel, initialItem, value, onCommit }: { id: string; label: string; itemLabel: string; initialItem: string; value: string[]; onCommit: (value: unknown) => string | null }) {
+  const [error, setError] = useState<string | null>(null);
+  const commit = (next: string[]) => {
+    const err = onCommit(next);
+    setError(err);
+    return err;
+  };
+  return (
+    <div className="grid gap-1">
+      {value.map((entry, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <input id={i === 0 ? id : undefined} className="studio-input min-w-0 flex-1" aria-label={`${label} ${i + 1}`} value={entry} onChange={(e) => commit(value.map((v, j) => (j === i ? e.target.value : v)))} />
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove ${label} ${i + 1}`} onClick={() => commit(value.filter((_, j) => j !== i))}>
+            <Trash2 size={12} aria-hidden />
+          </button>
+        </div>
+      ))}
+      <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${itemLabel.toLowerCase()}`} onClick={() => commit([...value, `${initialItem} ${value.length + 1}`])}>
+        <Plus size={12} aria-hidden /> Add {itemLabel.toLowerCase()}
+      </button>
+      <FieldError id={`${id}-err`} message={error} />
     </div>
   );
 }

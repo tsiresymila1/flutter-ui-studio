@@ -287,6 +287,29 @@ class ShowcaseScreen extends StatelessWidget {
                 ),
                 child: Text('Quote with side borders'),
               ),
+              RadioGroup<String>(
+                groupValue: 'Medium',
+                onChanged: onSizeChanged,
+                child: Column(
+                  children: [
+                    RadioListTile<String>(
+                      value: 'Small',
+                      title: Text('Small'),
+                      activeColor: AppColors.primary,
+                    ),
+                    RadioListTile<String>(
+                      value: 'Medium',
+                      title: Text('Medium'),
+                      activeColor: AppColors.primary,
+                    ),
+                    RadioListTile<String>(
+                      value: 'Large',
+                      title: Text('Large'),
+                      activeColor: AppColors.primary,
+                    ),
+                  ],
+                ),
+              ),
               ListTile(
                 leading: Icon(Icons.person),
                 title: Text('Profile'),

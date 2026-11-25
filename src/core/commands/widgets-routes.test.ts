@@ -131,3 +131,37 @@ describe("gradients and per-side borders", () => {
     expect(linear.ok).toBe(false); // radius only applies to radial
   });
 });
+
+describe("RadioGroup", () => {
+  it("exports RadioGroup + RadioListTile, a typed stub, and raises the Flutter floor to 3.32", () => {
+    const src = file().replace(/\s+/g, " ");
+    expect(src).toContain("RadioGroup<String>( groupValue: 'Medium', onChanged: onSizeChanged, child: Column(");
+    expect(src).toContain("RadioListTile<String>( value: 'Small', title: Text('Small'), activeColor: AppColors.primary, )");
+    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onSizeChanged(String? value) {");
+    expect(JSON.parse(file(doc, "flutter_ui_studio_manifest.json")).minFlutterVersion).toBe("3.32");
+    const project = generateDart(doc, { project: true }).files.find((f) => f.path === "pubspec.yaml")?.content ?? "";
+    expect(project).toContain('sdk: ">=3.8.0 <4.0.0"');
+  });
+
+  it("does not raise the floor for projects without it", () => {
+    const plain = structuredClone(doc);
+    plain.screens[0].root.children = plain.screens[0].root.children.filter((c) => c.id !== "s-radio");
+    expect(JSON.parse(file(plain, "flutter_ui_studio_manifest.json")).minFlutterVersion).toBe("3.27");
+  });
+
+  it("validates: 2-10 unique options, selected in range", () => {
+    expect(setNodeProp(doc, "s-radio", "options", ["Only"]).ok).toBe(false);
+    expect(setNodeProp(doc, "s-radio", "options", ["A", "A"]).ok).toBe(false);
+    expect(setNodeProp(doc, "s-radio", "selected", 3).ok).toBe(false);
+    expect(setNodeProp(doc, "s-radio", "options", ["A", "B", "C", "D"]).ok).toBe(true);
+  });
+
+  it("needs a bounded width like ListTile", () => {
+    const base = structuredClone(doc);
+    base.screens[0].root.children = [];
+    const row = { ...createWidgetNode("Row"), children: [createWidgetNode("RadioGroup")] };
+    const r = insertNode(base, { parentId: base.screens[0].root.id, node: row });
+    if (!r.ok) throw new Error(r.error.message);
+    expect(validateLayout(r.doc).some((d) => d.code === "layout/unbounded-width")).toBe(true);
+  });
+});

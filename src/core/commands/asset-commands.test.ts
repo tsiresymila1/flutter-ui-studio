@@ -109,7 +109,7 @@ describe("project export", () => {
     expect(pubspec).toContain("name: showcase");
     expect(pubspec).toContain("go_router: ^14.6.0");
     expect(pubspec).toContain("- assets/images/");
-    expect(pubspec).toContain('sdk: ">=3.6.0 <4.0.0"');
+    expect(pubspec).toContain('sdk: ">=3.8.0 <4.0.0"'); // the showcase uses RadioGroup (Flutter 3.32)
     expect(file(r, "README.md")).toContain("flutter create .");
     expect(JSON.parse(file(r, "flutter_ui_studio_manifest.json")).files).toContain("pubspec.yaml");
   });

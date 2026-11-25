@@ -20,6 +20,8 @@ export type PropertyControl =
   | { kind: "radius" }
   /** A Material icon from the curated set, chosen from a searchable grid. */
   | { kind: "icon" }
+  /** An ordered list of plain strings (radio options…). */
+  | { kind: "strings"; itemLabel: string; initialItem: string }
   /** Sample rows for a list/grid item template (`DataSet`), edited as a small table. */
   | { kind: "dataset" }
   /** An imported asset, chosen from the project's assets (stored as the asset id). */
@@ -640,6 +642,25 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onSliderChanged" } },
     ],
     codegenKey: "Slider",
+    collectReferences: (p) => ({ colorTokenIds: colorRefs(p.activeColor) }),
+  },
+  RadioGroup: {
+    type: "RadioGroup",
+    displayName: "RadioGroup",
+    category: "basic",
+    description: "A list of radio options where one is selected (RadioGroup + RadioListTile, Flutter 3.32+).",
+    icon: "CircleDot",
+    propsSchema: propsSchemas.RadioGroup,
+    defaultProps: () => ({ options: ["Option A", "Option B"], selected: 0, enabled: true }),
+    childRule: "none",
+    properties: [
+      { path: "options", label: "Options", group: "text", control: { kind: "strings", itemLabel: "Option", initialItem: "Option" } },
+      { path: "selected", label: "Selected", group: "behavior", control: num(0, 1, true) },
+      { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
+      { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onOptionChanged" } },
+    ],
+    codegenKey: "RadioGroup",
     collectReferences: (p) => ({ colorTokenIds: colorRefs(p.activeColor) }),
   },
   Card: {

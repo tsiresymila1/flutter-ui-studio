@@ -53,6 +53,10 @@ void onSearch() {
   // TODO: implement onSearch
 }
 
+void onSizeChanged(String? value) {
+  // TODO: implement onSizeChanged
+}
+
 void onSort() {
   // TODO: implement onSort
 }

@@ -674,6 +674,38 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       );
     }
 
+    case "RadioGroup": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const active = color(p.activeColor, ctx, ctx.scheme.primary);
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", width: fill.w ? "100%" : 240, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
+        >
+          {p.options.map((option, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "0 12px", fontSize: 16, color: ctx.scheme.onSurface }}>
+              <span
+                style={{
+                  width: 20,
+                  height: 20,
+                  flexShrink: 0,
+                  borderRadius: "50%",
+                  border: `2px solid ${i === p.selected ? active : ctx.scheme.onSurfaceVariant}`,
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                {i === p.selected && <span style={{ width: 10, height: 10, borderRadius: "50%", background: active }} />}
+              </span>
+              <span>{fillPlaceholders(option, ctx.item)}</span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     case "Slider": {
       const p = node.props;
       const fill = measureFill(node, c);

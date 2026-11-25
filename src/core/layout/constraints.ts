@@ -88,7 +88,7 @@ export function withFlexTightness(flexNode: WidgetNode, axis: "row" | "column", 
  * Widgets with an intrinsic size that tight constraints do not visibly stretch (text, icons, toggles).
  * Buttons are not here: in Flutter `Expanded`/`SizedBox(width: …)` around a button makes it fill the box.
  */
-const LEAF_TYPES: ReadonlySet<string> = new Set(["Text", "Icon", "Checkbox", "Switch", "Divider", "TextField", "ListTile", "Slider"]);
+const LEAF_TYPES: ReadonlySet<string> = new Set(["Text", "Icon", "Checkbox", "Switch", "Divider", "TextField", "ListTile", "Slider", "RadioGroup"]);
 
 const cache = new WeakMap<WidgetNode, Map<number, Fill>>();
 
@@ -165,6 +165,7 @@ function computeFill(node: WidgetNode, c: Constraints): Fill {
     case "TextField":
     case "ListTile":
     case "Slider":
+    case "RadioGroup":
       return { w: c.boundedW, h: false };
     case "AspectRatio":
       return { w: c.boundedW, h: !c.boundedW && c.boundedH };

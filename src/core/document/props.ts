@@ -202,6 +202,19 @@ export const listTilePropsSchema = z.strictObject({
   onTap: actionSchema.optional(),
 });
 
+export const radioGroupPropsSchema = z
+  .strictObject({
+    options: z.array(z.string().min(1)).min(2).max(10),
+    /** Index of the selected option. */
+    selected: z.number().int().min(0),
+    activeColor: colorValueSchema.optional(),
+    enabled: z.boolean(),
+    onChanged: callActionSchema.optional(),
+  })
+  .refine((p) => p.selected < p.options.length, { message: "selected must point at an option", path: ["selected"] })
+  // `RadioGroup` identifies options by their value, so two equal labels would select both.
+  .refine((p) => new Set(p.options).size === p.options.length, { message: "Options must be different from each other", path: ["options"] });
+
 export const sliderPropsSchema = z
   .strictObject({
     value: z.number(),
@@ -331,6 +344,7 @@ export const propsSchemas = {
   Switch: switchPropsSchema,
   ListTile: listTilePropsSchema,
   Slider: sliderPropsSchema,
+  RadioGroup: radioGroupPropsSchema,
   Card: cardPropsSchema,
   Opacity: opacityPropsSchema,
   AspectRatio: aspectRatioPropsSchema,

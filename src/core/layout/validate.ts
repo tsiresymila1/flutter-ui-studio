@@ -91,7 +91,7 @@ function validateScreen(doc: ProjectDocument, screen: ScreenDocument, out: Diagn
       );
     }
 
-    if ((node.type === "ListTile" || node.type === "Slider") && !c.boundedW) {
+    if ((node.type === "ListTile" || node.type === "Slider" || node.type === "RadioGroup") && !c.boundedW) {
       push(
         "error",
         "layout/unbounded-width",
