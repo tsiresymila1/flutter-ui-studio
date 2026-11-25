@@ -195,7 +195,20 @@ const functionNameSchema = z.string().superRefine((name, ctx) => {
 });
 
 /** What happens when the user acts on a widget. Always data, never code: the export turns it into Dart. */
-export const callActionSchema = z.strictObject({ type: z.literal("call"), name: functionNameSchema });
+/** A literal passed to a called function. */
+export const actionArgSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("string"), value: z.string() }),
+  z.strictObject({ type: z.literal("number"), value: z.number().finite() }),
+  z.strictObject({ type: z.literal("boolean"), value: z.boolean() }),
+]);
+export type ActionArg = z.infer<typeof actionArgSchema>;
+
+export const callActionSchema = z.strictObject({
+  type: z.literal("call"),
+  name: functionNameSchema,
+  /** Literal arguments, passed after the event value (if the widget gives one). */
+  args: z.array(actionArgSchema).max(4).optional(),
+});
 export const actionSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("navigate"), screenId: z.string().min(1), mode: z.enum(["push", "replace"]) }),
   z.strictObject({ type: z.literal("back") }),

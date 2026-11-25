@@ -234,13 +234,13 @@ class ShowcaseScreen extends StatelessWidget {
             ),
             Slider(
               value: 30,
-              onChanged: onVolume,
+              onChanged: (value) => onVolume(value, 'music', 0.5),
               max: 100,
               divisions: 10,
               activeColor: AppColors.primary,
             ),
             GestureDetector(
-              onTap: onTerms,
+              onTap: () => onTerms('terms', 2, true),
               child: Text(
                 'Terms of use',
                 style: TextStyle(decoration: TextDecoration.underline),

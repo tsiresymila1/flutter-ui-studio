@@ -102,11 +102,11 @@
     },
     {
       "name": "onTerms",
-      "signature": "void onTerms()"
+      "signature": "void onTerms(String arg1, int arg2, bool arg3)"
     },
     {
       "name": "onVolume",
-      "signature": "void onVolume(double value)"
+      "signature": "void onVolume(double value, String arg1, double arg2)"
     }
   ],
   "components": [

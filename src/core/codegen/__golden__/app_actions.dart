@@ -41,10 +41,10 @@ void onSearch() {
   // TODO: implement onSearch
 }
 
-void onTerms() {
+void onTerms(String arg1, int arg2, bool arg3) {
   // TODO: implement onTerms
 }
 
-void onVolume(double value) {
+void onVolume(double value, String arg1, double arg2) {
   // TODO: implement onVolume
 }

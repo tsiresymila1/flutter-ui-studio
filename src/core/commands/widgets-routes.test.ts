@@ -18,8 +18,8 @@ describe("Slider", () => {
   });
 
   it("exports Slider with a typed onChanged stub", () => {
-    expect(file().replace(/\s+/g, " ")).toContain("Slider( value: 30, onChanged: onVolume, max: 100, divisions: 10");
-    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onVolume(double value) {");
+    expect(file().replace(/\s+/g, " ")).toContain("Slider( value: 30, onChanged: (value) => onVolume(value, 'music', 0.5), max: 100, divisions: 10");
+    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onVolume(double value, String arg1, double arg2) {");
     expect(generateDart(doc).diagnostics).toEqual([]);
   });
 });
@@ -41,7 +41,7 @@ describe("ListTile and Slider layout", () => {
 
 describe("onTap on Container, Text, Image, Icon, Card", () => {
   it("wraps the widget in a GestureDetector, checks the target screen, and clears it with the screen", () => {
-    expect(file().replace(/\s+/g, " ")).toContain("GestureDetector( onTap: onTerms, child: Text( 'Terms of use'");
+    expect(file().replace(/\s+/g, " ")).toContain("GestureDetector( onTap: () => onTerms('terms', 2, true), child: Text( 'Terms of use'");
     expect(setNodeProp(doc, "s-tap-text", "onTap", { type: "navigate", screenId: "nope", mode: "push" }).ok).toBe(false);
     const nav = setNodeProp(doc, "s-tap-text", "onTap", { type: "navigate", screenId: "scr_details", mode: "push" });
     if (!nav.ok) throw new Error(nav.error.message);
@@ -86,5 +86,30 @@ describe("custom screen routes", () => {
     const malformed = JSON.parse(JSON.stringify(doc));
     malformed.screens[2].route = "no-slash";
     expect(parseProject(malformed).ok).toBe(false);
+  });
+});
+
+describe("action arguments", () => {
+  it("passes literal arguments, typed in the stub, after the event value", () => {
+    expect(file().replace(/\s+/g, " ")).toContain("onTap: () => onTerms('terms', 2, true)");
+    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onTerms(String arg1, int arg2, bool arg3) {");
+  });
+
+  it("validates arguments: at most 4, finite numbers, known types", () => {
+    const call = (args: unknown) => setNodeProp(doc, "s-tap-text", "onTap", { type: "call", name: "onTerms", args });
+    expect(call([{ type: "string", value: "a" }]).ok).toBe(true);
+    expect(call(Array(5).fill({ type: "string", value: "a" })).ok).toBe(false);
+    expect(call([{ type: "number", value: Number.POSITIVE_INFINITY }]).ok).toBe(false);
+    expect(call([{ type: "list", value: [] }]).ok).toBe(false);
+    expect(call([{ type: "string", value: "it's $x" }]).ok).toBe(true);
+  });
+
+  it("escapes string arguments and flags one function used with different parameter lists", () => {
+    const tricky = setNodeProp(doc, "s-tap-text", "onTap", { type: "call", name: "onTerms", args: [{ type: "string", value: "it's ${x}" }] });
+    if (!tricky.ok) throw new Error(tricky.error.message);
+    expect(file(tricky.doc)).toContain("onTerms('it\\'s \\${x}')");
+    const clash = setNodeProp(doc, "s-ib", "onPressed", { type: "call", name: "onTerms" });
+    if (!clash.ok) throw new Error(clash.error.message);
+    expect(generateDart(clash.doc).diagnostics.some((d) => d.code === "codegen/action-signature")).toBe(true);
   });
 });

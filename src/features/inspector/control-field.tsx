@@ -4,6 +4,7 @@ import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type {
   Action,
+  ActionArg,
   ColorValue,
   DataSet,
   Dimension,
@@ -358,7 +359,8 @@ function ActionControl({
       )}
       {current.type === "call" && (
         <>
-          <TextControl id={`${id}-name`} label={`${label} function name`} value={current.name} onCommit={(v) => commit({ type: "call", name: String(v) })} />
+          <TextControl id={`${id}-name`} label={`${label} function name`} value={current.name} onCommit={(v) => commit({ type: "call", name: String(v), ...(current.args?.length ? { args: current.args } : {}) })} />
+          <ActionArgs id={id} label={label} args={current.args ?? []} onChange={(args) => commit({ type: "call", name: current.name, ...(args.length ? { args } : {}) })} />
           <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
             Export creates an empty <code>{current.name || "function"}</code> in <code>lib/actions/app_actions.dart</code>; write its body there.
           </p>
@@ -464,6 +466,66 @@ function DatasetControl({ id, label, value, onCommit }: { id: string; label: str
         <Plus size={12} aria-hidden /> Add row
       </button>
       <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+const ARG_TYPES = [
+  { value: "string", label: "Text" },
+  { value: "number", label: "Number" },
+  { value: "boolean", label: "Yes/No" },
+] as const;
+
+/** Literal arguments passed to the called function (after the event value, if any). */
+function ActionArgs({ id, label, args, onChange }: { id: string; label: string; args: ActionArg[]; onChange: (args: ActionArg[]) => string | null }) {
+  const replace = (i: number, next: ActionArg) => onChange(args.map((a, j) => (j === i ? next : a)));
+  return (
+    <div className="grid gap-1">
+      {args.map((arg, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="w-[74px] shrink-0">
+            <SimpleSelect
+              label={`${label} argument ${i + 1} type`}
+              value={arg.type}
+              options={ARG_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+              onValueChange={(type) => replace(i, type === "number" ? { type: "number", value: 0 } : type === "boolean" ? { type: "boolean", value: true } : { type: "string", value: "" })}
+            />
+          </div>
+          {arg.type === "boolean" ? (
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`${label} argument ${i + 1}`} checked={arg.value} onChange={(e) => replace(i, { type: "boolean", value: e.target.checked })} />
+          ) : arg.type === "number" ? (
+            <input
+              type="number"
+              step="any"
+              className="studio-input min-w-0 flex-1"
+              aria-label={`${label} argument ${i + 1}`}
+              value={arg.value}
+              onChange={(e) => e.target.value !== "" && replace(i, { type: "number", value: Number(e.target.value) })}
+            />
+          ) : (
+            <input className="studio-input min-w-0 flex-1" aria-label={`${label} argument ${i + 1}`} value={arg.value} onChange={(e) => replace(i, { type: "string", value: e.target.value })} />
+          )}
+          <button
+            type="button"
+            className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]"
+            aria-label={`Remove ${label} argument ${i + 1}`}
+            onClick={() => onChange(args.filter((_, j) => j !== i))}
+          >
+            <Trash2 size={12} aria-hidden />
+          </button>
+        </div>
+      ))}
+      {args.length < 4 && (
+        <button
+          id={`${id}-add-arg`}
+          type="button"
+          className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
+          aria-label={`Add ${label} argument`}
+          onClick={() => onChange([...args, { type: "string", value: "" }])}
+        >
+          <Plus size={12} aria-hidden /> Add argument
+        </button>
+      )}
     </div>
   );
 }

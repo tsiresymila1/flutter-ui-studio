@@ -73,7 +73,7 @@ const ACTIONS_IMPORT = "../actions/app_actions.dart";
 const GENERATOR = "Flutter UI Studio";
 
 /** Dart parameter list of a generated action function. */
-type ActionSignature = "" | "bool? value" | "String value" | "double value";
+type ActionSignature = string;
 
 type TokenNames = { colors: Map<string, string>; textStyles: Map<string, string> };
 
@@ -295,20 +295,26 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
       return { call: `context.${action.mode === "replace" ? "pushReplacement" : "push"}(${printExpr(dartString(path), 0, 0)})` };
     }
     case "call": {
+      const args = action.args ?? [];
+      const extra = args.map((a, i) => `${a.type === "string" ? "String" : a.type === "boolean" ? "bool" : Number.isInteger(a.value) ? "int" : "double"} arg${i + 1}`);
+      const full = [signature, ...extra].filter(Boolean).join(", ");
+      const literals = args.map((a) => (a.type === "string" ? printExpr(dartString(a.value), 0, 0) : String(a.value)));
       const known = ctx.actionStubs.get(action.name);
-      if (known !== undefined && known !== signature) {
+      if (known !== undefined && known !== full) {
         diagnose(
           ctx,
           "error",
           "codegen/action-signature",
-          `Function "${action.name}" is used with different parameter lists ("${known || "none"}" and "${signature || "none"}"); give each widget kind its own function name.`,
+          `Function "${action.name}" is used with different parameter lists ("${known || "none"}" and "${full || "none"}"); give each use its own function name.`,
           nodeId,
         );
       } else {
-        ctx.actionStubs.set(action.name, signature);
+        ctx.actionStubs.set(action.name, full);
       }
       ctx.usesActions = true;
-      return { call: `${action.name}(${signature === "" ? "" : "value"})`, tearOff: action.name };
+      const callArgs = [...(signature === "" ? [] : ["value"]), ...literals].join(", ");
+      // Without literal arguments a tear-off is enough; with them, a closure forwards the event value first.
+      return { call: `${action.name}(${callArgs})`, tearOff: args.length === 0 ? action.name : undefined };
     }
   }
 }
@@ -317,7 +323,7 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
 function actionExpr(action: Action | undefined, signature: ActionSignature, fallback: string, ctx: Ctx, nodeId: string): string {
   if (!action) return fallback;
   const resolved = resolveAction(action, signature, ctx, nodeId);
-  return resolved ? (resolved.tearOff ?? `() => ${resolved.call}`) : fallback;
+  return resolved ? (resolved.tearOff ?? `(${signature === "" ? "" : "value"}) => ${resolved.call}`) : fallback;
 }
 
 /** A string that may contain `{{field}}` placeholders: inside an item template they become `${_rows1[index]['field']}`. */
