@@ -31,8 +31,27 @@ export function mergeIntoSingleFile(files: readonly ExportFile[]): string {
   return [...header, "", ...bodies.flatMap((b) => [b, ""]), "void main() => runApp(const App());", ""].join("\n");
 }
 
+/**
+ * DartPad resolves packages offline from its own fixed set (its `go_router` is newer than the one the export pins),
+ * and drops dev dependencies, so the preview pubspec keeps only `dependencies` with unconstrained versions. The SDK floor is
+ * raised to 3.8: DartPad's own `main.dart` wrapper uses `catch (_, _)` (Dart 3.7+) and is compiled with the project's language version.
+ */
+export function previewPubspec(pubspec: string): string {
+  const out: string[] = [];
+  let skipping = false;
+  for (const line of pubspec.split("\n")) {
+    if (/^\S/.test(line)) skipping = /^(dev_dependencies|dependency_overrides):/.test(line);
+    if (/^  sdk: "/.test(line)) out.push('  sdk: ">=3.8.0 <4.0.0"');
+    else if (!skipping) out.push(line.replace(/^(\s+(?!sdk:)[a-z_][a-z0-9_]*:)\s*\^?[0-9][^\s]*$/, "$1 any"));
+  }
+  return out.join("\n");
+}
+
 /** The whole project as one runnable file. `assetData` (asset id → base64) embeds the images that fit the limit. */
-export function buildPreviewSource(doc: ProjectDocument, assetData: Readonly<Record<string, string>> = {}): { source: string; skippedAssets: string[] } {
+export function buildPreviewSource(
+  doc: ProjectDocument,
+  assetData: Readonly<Record<string, string>> = {},
+): { source: string; /** The project as DartPad loads it: `pubspec.yaml` + `lib/**`. */ files: ExportFile[]; skippedAssets: string[] } {
   const usable: Record<string, string> = {};
   const skippedAssets: string[] = [];
   for (const asset of doc.assets) {
@@ -44,5 +63,8 @@ export function buildPreviewSource(doc: ProjectDocument, assetData: Readonly<Rec
   // With no usable bytes, still ask for preview mode so `Image.asset` (which cannot load there) becomes a placeholder.
   const previewAssets = doc.assets.length > 0 && Object.keys(usable).length === 0 ? { __none__: "" } : usable;
   const { files } = generateDart(doc, { project: true, previewAssets });
-  return { source: mergeIntoSingleFile(files), skippedAssets };
+  const project = files
+    .filter((f) => f.path === "pubspec.yaml" || (f.path.startsWith("lib/") && f.path.endsWith(".dart")))
+    .map((f) => (f.path === "pubspec.yaml" ? { ...f, content: previewPubspec(f.content) } : f));
+  return { source: mergeIntoSingleFile(files), files: project, skippedAssets };
 }

@@ -42,6 +42,9 @@ WantedBy=multi-user.target
 ```
 Logs: `journalctl -u flutter-ui-studio -f` (Caddy access logs via its own unit).
 
+### Preview archive route
+`POST/GET /api/preview` keeps the tar archive that DartPad downloads for the Flutter preview in process memory (15 min, 4 MB, 50 entries, CORS `*`). Run a single Node process (the systemd/Docker setups above) and keep `/api/preview` reachable by browsers. No database or env var is needed.
+
 ### Browser-side dependency
 The Monaco code viewer loads its assets from a CDN at runtime. If outbound CDN access is blocked, the code panel falls back to a plain read-only view automatically.
 

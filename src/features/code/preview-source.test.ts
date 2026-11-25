@@ -1,9 +1,40 @@
 import { describe, expect, it } from "vitest";
 import { createSampleProject } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
-import { PREVIEW_ASSET_BYTES_LIMIT, buildPreviewSource, mergeIntoSingleFile } from "./preview-source";
+import { PREVIEW_ASSET_BYTES_LIMIT, buildPreviewSource, mergeIntoSingleFile, previewPubspec } from "./preview-source";
+import { makeTar } from "./tar";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+describe("preview project (DartPad archive)", () => {
+  it("keeps go_router, loosens versions, drops dev dependencies and raises the SDK floor", () => {
+    const { files } = buildPreviewSource(createShowcaseProject(), { asset_logo: PNG });
+    const pubspec = files.find((f) => f.path === "pubspec.yaml")?.content ?? "";
+    expect(pubspec).toContain("  go_router: any");
+    expect(pubspec).toContain('sdk: ">=3.8.0 <4.0.0"');
+    expect(pubspec).not.toMatch(/dev_dependencies|flutter_lints|\^\d/);
+    expect(files.map((f) => f.path)).toContain("lib/main.dart");
+    expect(files.every((f) => f.path === "pubspec.yaml" || f.path.startsWith("lib/"))).toBe(true);
+  });
+
+  it("lowers an older SDK floor (DartPad's wrapper needs Dart 3.7+)", () => {
+    expect(previewPubspec('environment:\n  sdk: ">=3.0.0 <4.0.0"\n\ndependencies:\n  flutter:\n    sdk: flutter\n')).toContain('sdk: ">=3.8.0 <4.0.0"');
+    expect(previewPubspec("dependencies:\n  flutter:\n    sdk: flutter\n")).toContain("    sdk: flutter");
+  });
+
+  it("writes a valid ustar archive", () => {
+    const tar = makeTar([{ path: "lib/main.dart", content: "void main() {}\n" }]);
+    expect(tar.length % 512).toBe(0);
+    expect(new TextDecoder().decode(tar.subarray(0, 13))).toBe("lib/main.dart");
+    expect(new TextDecoder().decode(tar.subarray(257, 262))).toBe("ustar");
+    // checksum: header bytes with the checksum field as spaces
+    const header = tar.slice(0, 512);
+    const stored = parseInt(new TextDecoder().decode(header.subarray(148, 154)), 8);
+    header.fill(0x20, 148, 156);
+    expect(stored).toBe(header.reduce((a, b) => a + b, 0));
+    expect(new TextDecoder().decode(tar.subarray(512, 527))).toBe("void main() {}\n");
+  });
+});
 
 describe("preview source", () => {
   it("merges every file into one: one import block, no relative imports, one main()", () => {

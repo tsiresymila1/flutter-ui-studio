@@ -2,17 +2,21 @@
 
 import { ExternalLink, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ExportFile } from "@/core/codegen";
 import type { ProjectDocument } from "@/core/document";
 import { getAssetStore } from "@/features/projects/asset-service";
 import { blobToBase64 } from "@/shared/base64";
 import { buildPreviewSource } from "./preview-source";
+import { makeTar } from "./tar";
 
 const DARTPAD_ORIGIN = "https://dartpad.dev";
 
-/** Runs the exported app in DartPad (real Flutter on the web). DartPad takes one file, so the project is merged into one. */
+/**
+ * Runs the exported app in DartPad (real Flutter on the web). DartPad loads the project (pubspec + lib/) from a tar archive
+ * hosted by `/api/preview` (`?url=`): its `postMessage` injection only replaces `main.dart`, so `go_router` would be missing.
+ */
 export function PreviewDialog({ doc, open, onClose }: { doc: ProjectDocument; open: boolean; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const frameRef = useRef<HTMLIFrameElement>(null);
   const [assetData, setAssetData] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -39,20 +43,7 @@ export function PreviewDialog({ doc, open, onClose }: { doc: ProjectDocument; op
     };
   }, [open, doc.id, doc.assets]);
 
-  const { source, skippedAssets } = useMemo(() => (open ? buildPreviewSource(doc, assetData) : { source: "", skippedAssets: [] }), [open, doc, assetData]);
-
-  /* DartPad announces `ready`, then accepts the source through postMessage; re-send when the document changes. */
-  useEffect(() => {
-    if (!open) return;
-    const send = () => frameRef.current?.contentWindow?.postMessage({ type: "sourceCode", sourceCode: source }, DARTPAD_ORIGIN);
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin === DARTPAD_ORIGIN && (e.data as { type?: string } | null)?.type === "ready") send();
-    };
-    window.addEventListener("message", onMessage);
-    send();
-    return () => window.removeEventListener("message", onMessage);
-  }, [open, source]);
-
+  const { source, files, skippedAssets } = useMemo(() => (open ? buildPreviewSource(doc, assetData) : { source: "", files: [], skippedAssets: [] }), [open, doc, assetData]);
   return (
     <dialog
       ref={dialogRef}
@@ -89,9 +80,39 @@ export function PreviewDialog({ doc, open, onClose }: { doc: ProjectDocument; op
               </button>
             </div>
           </div>
-          <iframe ref={frameRef} title="DartPad preview" src={`${DARTPAD_ORIGIN}/?embed=true&theme=dark&run=true`} className="min-h-0 flex-1 border-0" allow="clipboard-write" />
+          <PreviewFrame files={files} />
         </div>
       )}
     </dialog>
+  );
+}
+
+/** Uploads the project archive, then embeds DartPad pointing at it. Mounted only while the dialog is open (fresh state per opening). */
+function PreviewFrame({ files }: { files: readonly ExportFile[] }) {
+  const [frame, setFrame] = useState<{ src: string } | { error: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const tar = makeTar(files);
+        const res = await fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/x-tar" }, body: tar.buffer as ArrayBuffer });
+        const body = (await res.json()) as { id?: string; error?: string };
+        if (!res.ok || !body.id) throw new Error(body.error ?? `HTTP ${res.status}`);
+        const archive = `${window.location.origin}/api/preview?id=${body.id}`;
+        if (!cancelled) setFrame({ src: `${DARTPAD_ORIGIN}/?embed=true&theme=dark&url=${encodeURIComponent(archive)}` });
+      } catch (e) {
+        if (!cancelled) setFrame({ error: e instanceof Error ? e.message : "Could not prepare the preview" });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [files]);
+
+  if (frame && "src" in frame) return <iframe title="DartPad preview" src={frame.src} className="min-h-0 flex-1 border-0" allow="clipboard-write" />;
+  return (
+    <p role="status" className="m-auto px-6 text-center text-sm text-[var(--studio-muted)]">
+      {frame ? `Could not prepare the preview: ${frame.error}. Use "Copy source" and paste it into DartPad instead.` : "Preparing preview…"}
+    </p>
   );
 }

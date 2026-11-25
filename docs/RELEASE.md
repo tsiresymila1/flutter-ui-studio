@@ -25,6 +25,7 @@ Not yet implemented (parse as *Unsupported*, preserved on import/export, flagged
 - Interactions are limited to `onPressed`/`onChanged`/`onSubmitted` actions (navigate, back, call a named function; stubs are generated). No state, no arguments to functions, no actions on arbitrary widgets (Container/Text), no action parameters on components.
 - Monaco loads from a CDN; offline, the code panel falls back to a plain read-only `<pre>` after ~6 s.
 - Single-user, single-browser storage. Clearing site data deletes projects; export JSON for backups.
+- The DartPad preview needs the editor served by a single Node process (`next start` / Docker): the archive DartPad downloads is kept in memory by `/api/preview`, which does not work on multi-instance serverless hosts, and DartPad must be able to reach the editor URL (a `localhost` editor works from your own browser).
 - Not built: SVG images, slots inside variants, a preview that needs no internet (the DartPad preview does), automated tests on a real mouse/touch device.
 
 ## Release checklist
