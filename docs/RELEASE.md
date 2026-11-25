@@ -14,6 +14,10 @@ Not yet implemented (parse as *Unsupported*, preserved on import/export, flagged
 ## Verifying the generated Dart
 `pnpm flutter:check` exports the showcase project, creates a throwaway Flutter app (needs the `flutter` SDK and network once for `go_router`), runs `flutter analyze` and a widget smoke test (renders, navigates, loads an `Image.asset`). Newer SDKs print `deprecated_member_use` infos for `package:flutter/material.dart`; only errors/warnings fail the check.
 
+## Performance and accessibility checks
+- `src/core/perf.bench.test.ts` runs every document-wide pass on a 3000-node tree (validate, layout, codegen, parse, commands) with generous bounds; they take a few ms. The Layers rows are memoized, so hovering or selecting re-renders only the affected rows (about 8 ms per hover on 1800 rows in jsdom, ~75x faster than before).
+- `src/features/editor/a11y.test.tsx` renders every panel (and the inspector for 14 widget types) and fails if a control has no accessible name.
+
 ## Known limitations
 - **Canvas is an approximation.** It follows a simplified Flutter constraint model (`src/core/layout`), not Flutter itself; generated code is the authority. Known gaps: icons are Lucide stand-ins, fonts are Roboto/system, `Text` wrapping/metrics differ slightly, Material button visuals are approximate, loose `Flexible` uses a simplified sizing rule.
 - Desktop only (>= 1280px recommended). Below ~1100px the inspector/library start collapsed; this was implemented but not verified in a real narrow viewport.

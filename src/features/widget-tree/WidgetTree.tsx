@@ -1,9 +1,9 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Copy, Eye, EyeOff, Layers, Lock, LockOpen, MoveDown, MoveUp, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { deleteNode, duplicateNode, moveNodeBy, updateNodeEditor } from "@/core/commands";
-import { getNodePath } from "@/core/document";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { deleteNode, duplicateNode, moveNodeBy, updateNodeEditor, type Command } from "@/core/commands";
+import { getNodePath, type WidgetNode } from "@/core/document";
 import { selectDoc, useActiveRoot, useEditorStore } from "@/features/editor/store";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { EmptyState } from "@/shared/ui";
@@ -87,132 +87,202 @@ export function WidgetTree() {
     }
   };
 
+  /* Rows are memoized; their handlers are stable wrappers that call the latest closures, so a hover or a
+     selection change re-renders only the rows whose own state changed (not thousands of rows). */
+  const latest: RowActions = {
+    select: (id) => {
+      select(id);
+      setFocusId(id);
+    },
+    hover,
+    toggle,
+    startRename: (id) => setRenamingId(id),
+    endRename: (id, restoreFocus) => {
+      setRenamingId(null);
+      if (restoreFocus) focusRow(id);
+    },
+    key: onKeyDown,
+    run,
+    register: (id, el) => {
+      if (el) rowRefs.current.set(id, el);
+      else rowRefs.current.delete(id);
+    },
+  };
+  const latestRef = useRef(latest);
+  useLayoutEffect(() => {
+    latestRef.current = latest;
+  });
+  const actions = useMemo<RowActions>(
+    () => ({
+      select: (id) => latestRef.current.select(id),
+      hover: (id) => latestRef.current.hover(id),
+      toggle: (id, expand) => latestRef.current.toggle(id, expand),
+      startRename: (id) => latestRef.current.startRename(id),
+      endRename: (id, restoreFocus) => latestRef.current.endRename(id, restoreFocus),
+      key: (e, id) => latestRef.current.key(e, id),
+      run: (command) => latestRef.current.run(command),
+      register: (id, el) => latestRef.current.register(id, el),
+    }),
+    [],
+  );
+
   if (rows.length === 0) return <EmptyState icon={Layers} title="No layers" />;
 
   return (
     <div {...drag} role="tree" aria-label={`Layers of ${screen.name}`} className="h-full overflow-y-auto py-1" style={{ touchAction: "none" }}>
-      {rows.map(({ node, depth, hasChildren, expanded }) => {
-        const selected = node.id === selectedId;
-        const isRoot = depth === 0;
-        const hint = nodeHint(node);
-        const name = describeNode(node, components);
-        return (
-          <div
-            key={node.id}
-            ref={(el) => {
-              if (el) rowRefs.current.set(node.id, el);
-              else rowRefs.current.delete(node.id);
-            }}
-            role="treeitem"
-            aria-level={depth + 1}
-            aria-selected={selected}
-            aria-expanded={hasChildren ? expanded : undefined}
-            aria-label={`${name}${node.editor?.hidden ? ", hidden" : ""}${node.editor?.locked ? ", locked" : ""}`}
-            tabIndex={node.id === activeFocusId ? 0 : -1}
-            data-testid={`layer-${node.id}`}
-            data-layer-id={node.id}
-            data-locked={node.editor?.locked ? "true" : undefined}
-            className="group relative flex h-7 cursor-default items-center gap-1 pr-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--studio-accent)]"
-            style={{
-              paddingLeft: 6 + depth * 14,
-              background:
-                dropRow?.targetId === node.id && dropRow.placement === "inside"
-                  ? `color-mix(in srgb, ${dropValid ? "var(--studio-ok)" : "var(--studio-danger)"} 22%, transparent)`
-                  : selected
-                    ? "var(--studio-accent-soft)"
-                    : node.id === hoveredId
-                      ? "var(--studio-panel-2)"
-                      : undefined,
-              opacity: node.editor?.hidden ? 0.5 : 1,
-              // Insertion marker for "before"/"after" drops.
-              boxShadow:
-                dropRow?.targetId === node.id && dropRow.placement !== "inside"
-                  ? `inset 0 ${dropRow.placement === "before" ? "2px" : "-2px"} 0 var(--studio-ok)`
-                  : undefined,
-            }}
-            onClick={() => {
-              select(node.id);
-              setFocusId(node.id);
-            }}
-            onDoubleClick={() => setRenamingId(node.id)}
-            onMouseEnter={() => hover(node.id)}
-            onMouseLeave={() => hover(null)}
-            onKeyDown={(e) => {
-              if (e.target === e.currentTarget) onKeyDown(e, node.id);
-            }}
-          >
-            <button
-              type="button"
-              tabIndex={-1}
-              className="grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--studio-muted)] hover:bg-[var(--studio-panel-2)]"
-              aria-label={hasChildren ? (expanded ? `Collapse ${name}` : `Expand ${name}`) : undefined}
-              aria-hidden={!hasChildren}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (hasChildren) toggle(node.id, !expanded);
-              }}
-            >
-              {hasChildren ? expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} /> : null}
-            </button>
-
-            {renamingId === node.id ? (
-              <input
-                autoFocus
-                className="studio-input h-5 flex-1 px-1"
-                defaultValue={node.editor?.name ?? ""}
-                placeholder={node.type === "Unsupported" ? node.originalType : node.type}
-                aria-label={`Rename ${name}`}
-                onClick={(e) => e.stopPropagation()}
-                onBlur={(e) => {
-                  run((doc) => updateNodeEditor(doc, node.id, { name: e.target.value }));
-                  setRenamingId(null);
-                  focusRow(node.id);
-                }}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                  if (e.key === "Escape") {
-                    setRenamingId(null);
-                    focusRow(node.id);
-                  }
-                }}
-              />
-            ) : (
-              <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                <span className="truncate font-medium">{name}</span>
-                {node.id === screen.slotNodeId && <span className="shrink-0 rounded bg-[var(--studio-accent-soft)] px-1 text-[10px] text-[var(--studio-accent)]">slot</span>}
-                {hint && <span className="truncate text-[var(--studio-muted)]">{hint}</span>}
-              </span>
-            )}
-
-            <span className="flex shrink-0 items-center opacity-0 focus-within:opacity-100 group-hover:opacity-100" style={selected ? { opacity: 1 } : undefined}>
-              {selected && !isRoot && (
-                <>
-                  <RowButton label={`Move ${name} up`} icon={MoveUp} onClick={() => run((d) => moveNodeBy(d, node.id, -1))} />
-                  <RowButton label={`Move ${name} down`} icon={MoveDown} onClick={() => run((d) => moveNodeBy(d, node.id, 1))} />
-                  <RowButton label={`Duplicate ${name}`} icon={Copy} onClick={() => run((d) => duplicateNode(d, node.id))} />
-                  <RowButton label={`Delete ${name}`} icon={Trash2} onClick={() => run((d) => deleteNode(d, node.id))} />
-                </>
-              )}
-              <RowButton
-                label={node.editor?.locked ? `Unlock ${name}` : `Lock ${name}`}
-                icon={node.editor?.locked ? Lock : LockOpen}
-                onClick={() => run((d) => updateNodeEditor(d, node.id, { locked: !node.editor?.locked }))}
-                active={node.editor?.locked}
-              />
-              <RowButton
-                label={node.editor?.hidden ? `Show ${name}` : `Hide ${name}`}
-                icon={node.editor?.hidden ? EyeOff : Eye}
-                onClick={() => run((d) => updateNodeEditor(d, node.id, { hidden: !node.editor?.hidden }))}
-                active={node.editor?.hidden}
-              />
-            </span>
-          </div>
-        );
-      })}
+      {rows.map(({ node, depth, hasChildren, expanded }) => (
+        <LayerRow
+          key={node.id}
+          node={node}
+          depth={depth}
+          hasChildren={hasChildren}
+          expanded={expanded}
+          name={describeNode(node, components)}
+          isSlot={node.id === screen.slotNodeId}
+          selected={node.id === selectedId}
+          hovered={node.id === hoveredId}
+          tabbable={node.id === activeFocusId}
+          renaming={renamingId === node.id}
+          dropPlacement={dropRow?.targetId === node.id ? dropRow.placement : null}
+          dropValid={dropValid}
+          actions={actions}
+        />
+      ))}
     </div>
   );
 }
+
+type RowActions = {
+  select: (id: string) => void;
+  hover: (id: string | null) => void;
+  toggle: (id: string, expand: boolean) => void;
+  startRename: (id: string) => void;
+  endRename: (id: string, restoreFocus: boolean) => void;
+  key: (e: KeyboardEvent<HTMLDivElement>, id: string) => void;
+  run: (command: Command) => unknown;
+  register: (id: string, el: HTMLDivElement | null) => void;
+};
+
+type LayerRowProps = {
+  node: WidgetNode;
+  depth: number;
+  hasChildren: boolean;
+  expanded: boolean;
+  name: string;
+  isSlot: boolean;
+  selected: boolean;
+  hovered: boolean;
+  tabbable: boolean;
+  renaming: boolean;
+  dropPlacement: "before" | "inside" | "after" | null;
+  dropValid: boolean;
+  actions: RowActions;
+};
+
+const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, name, isSlot, selected, hovered, tabbable, renaming, dropPlacement, dropValid, actions }: LayerRowProps) {
+  const isRoot = depth === 0;
+  const hint = nodeHint(node);
+  const { run } = actions;
+  return (
+    <div
+      ref={(el) => actions.register(node.id, el)}
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-selected={selected}
+      aria-expanded={hasChildren ? expanded : undefined}
+      aria-label={`${name}${node.editor?.hidden ? ", hidden" : ""}${node.editor?.locked ? ", locked" : ""}`}
+      tabIndex={tabbable ? 0 : -1}
+      data-testid={`layer-${node.id}`}
+      data-layer-id={node.id}
+      data-locked={node.editor?.locked ? "true" : undefined}
+      className="group relative flex h-7 cursor-default items-center gap-1 pr-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--studio-accent)]"
+      style={{
+        paddingLeft: 6 + depth * 14,
+        background:
+          dropPlacement === "inside"
+            ? `color-mix(in srgb, ${dropValid ? "var(--studio-ok)" : "var(--studio-danger)"} 22%, transparent)`
+            : selected
+              ? "var(--studio-accent-soft)"
+              : hovered
+                ? "var(--studio-panel-2)"
+                : undefined,
+        opacity: node.editor?.hidden ? 0.5 : 1,
+        // Insertion marker for "before"/"after" drops.
+        boxShadow: dropPlacement && dropPlacement !== "inside" ? `inset 0 ${dropPlacement === "before" ? "2px" : "-2px"} 0 var(--studio-ok)` : undefined,
+      }}
+      onClick={() => actions.select(node.id)}
+      onDoubleClick={() => actions.startRename(node.id)}
+      onMouseEnter={() => actions.hover(node.id)}
+      onMouseLeave={() => actions.hover(null)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget) actions.key(e, node.id);
+      }}
+    >
+      <button
+        type="button"
+        tabIndex={-1}
+        className="grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--studio-muted)] hover:bg-[var(--studio-panel-2)]"
+        aria-label={hasChildren ? (expanded ? `Collapse ${name}` : `Expand ${name}`) : undefined}
+        aria-hidden={!hasChildren}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (hasChildren) actions.toggle(node.id, !expanded);
+        }}
+      >
+        {hasChildren ? expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} /> : null}
+      </button>
+
+      {renaming ? (
+        <input
+          autoFocus
+          className="studio-input h-5 flex-1 px-1"
+          defaultValue={node.editor?.name ?? ""}
+          placeholder={node.type === "Unsupported" ? node.originalType : node.type}
+          aria-label={`Rename ${name}`}
+          onClick={(e) => e.stopPropagation()}
+          onBlur={(e) => {
+            run((doc) => updateNodeEditor(doc, node.id, { name: e.target.value }));
+            actions.endRename(node.id, true);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") actions.endRename(node.id, true);
+          }}
+        />
+      ) : (
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="truncate font-medium">{name}</span>
+          {isSlot && <span className="shrink-0 rounded bg-[var(--studio-accent-soft)] px-1 text-[10px] text-[var(--studio-accent)]">slot</span>}
+          {hint && <span className="truncate text-[var(--studio-muted)]">{hint}</span>}
+        </span>
+      )}
+
+      <span className="flex shrink-0 items-center opacity-0 focus-within:opacity-100 group-hover:opacity-100" style={selected ? { opacity: 1 } : undefined}>
+        {selected && !isRoot && (
+          <>
+            <RowButton label={`Move ${name} up`} icon={MoveUp} onClick={() => run((d) => moveNodeBy(d, node.id, -1))} />
+            <RowButton label={`Move ${name} down`} icon={MoveDown} onClick={() => run((d) => moveNodeBy(d, node.id, 1))} />
+            <RowButton label={`Duplicate ${name}`} icon={Copy} onClick={() => run((d) => duplicateNode(d, node.id))} />
+            <RowButton label={`Delete ${name}`} icon={Trash2} onClick={() => run((d) => deleteNode(d, node.id))} />
+          </>
+        )}
+        <RowButton
+          label={node.editor?.locked ? `Unlock ${name}` : `Lock ${name}`}
+          icon={node.editor?.locked ? Lock : LockOpen}
+          onClick={() => run((d) => updateNodeEditor(d, node.id, { locked: !node.editor?.locked }))}
+          active={node.editor?.locked}
+        />
+        <RowButton
+          label={node.editor?.hidden ? `Show ${name}` : `Hide ${name}`}
+          icon={node.editor?.hidden ? EyeOff : Eye}
+          onClick={() => run((d) => updateNodeEditor(d, node.id, { hidden: !node.editor?.hidden }))}
+          active={node.editor?.hidden}
+        />
+      </span>
+    </div>
+  );
+});
 
 function RowButton({
   label,
