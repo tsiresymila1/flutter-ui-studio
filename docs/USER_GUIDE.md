@@ -62,6 +62,11 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 ## 4g. Theme color roles
 Every color property has a **source** list: *Custom color*, your *Tokens*, or **Theme: primary / onPrimary / surface / …** (Material 3 `ColorScheme` roles). A role follows the app theme (seed color, light/dark) on the canvas and exports as `Theme.of(context).colorScheme.<role>`. Roles cannot be used in theme text styles or as a component parameter's default (Dart needs a constant there); use a custom color or token instead.
 
+## ListTile, Slider, tap actions, routes
+- **ListTile** (leading/trailing icon, title, subtitle, dense, *On tap*) and **Slider** (value, min, max, divisions, *On change*) are in the Basic group. Both need a bounded width: put them in a Column or wrap them in Expanded (a diagnostic says so when they sit in a Row). The Slider follows Flutter's rules (`min <= value <= max`).
+- **On tap** is also available on Container, Text, Image, Icon and Card: the export wraps them in a `GestureDetector`.
+- **Screen route**: Screens tab → select a screen → *Route* (`/login`, `/settings/profile`). Empty = derived from the name; the first screen is `/` unless you give it a path (then it is the router's `initialLocation`). No path parameters yet.
+
 ## Lists and grids with data
 Select a ListView or GridView → **Data → + Set data**. Name the *fields* (`title, price`), then add rows. The widget's **first child is the item template**: it repeats once per row, and `{{title}}` in a Text, a Button label or an Image URL is replaced by the row's value (on the canvas and in the export). Other children are ignored (a diagnostic says so). Exported as `ListView.builder` (`ListView.separated` when item spacing is set) or `GridView.builder`, with the rows as a file-level constant (`const _rows1 = <Map<String, String>>[...]`). Values are sample data: replace the constant with your real list.
 

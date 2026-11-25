@@ -91,6 +91,15 @@ function validateScreen(doc: ProjectDocument, screen: ScreenDocument, out: Diagn
       );
     }
 
+    if ((node.type === "ListTile" || node.type === "Slider") && !c.boundedW) {
+      push(
+        "error",
+        "layout/unbounded-width",
+        `${node.type} needs a bounded width, but it sits inside a Row (unbounded width). Flutter throws "BoxConstraints forces an infinite width". Wrap it in Expanded or give it a fixed width.`,
+        node.id,
+      );
+    }
+
     if (node.type === "Button" && (node.props.minWidth === "infinity" || node.props.minHeight === "infinity")) {
       const wBad = node.props.minWidth === "infinity" && !c.boundedW;
       const hBad = node.props.minHeight === "infinity" && !c.boundedH;

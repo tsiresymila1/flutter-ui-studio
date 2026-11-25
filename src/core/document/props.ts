@@ -22,6 +22,8 @@ import {
 const nonNegative = z.number().min(0);
 
 export const textPropsSchema = z.strictObject({
+  /** Wraps the widget in a `GestureDetector` that runs this action. */
+  onTap: actionSchema.optional(),
   text: z.string(),
   style: textStyleSchema.optional(),
   textAlign: z.enum(["left", "center", "right", "justify", "start", "end"]).optional(),
@@ -32,6 +34,8 @@ export const textPropsSchema = z.strictObject({
 });
 
 export const iconPropsSchema = z.strictObject({
+  /** Wraps the widget in a `GestureDetector` that runs this action. */
+  onTap: actionSchema.optional(),
   icon: iconNameSchema,
   size: z.number().positive().optional(),
   color: colorValueSchema.optional(),
@@ -71,6 +75,8 @@ export type BoxConstraintsProps = z.infer<typeof boxConstraintsSchema>;
 
 export const containerPropsSchema = z
   .strictObject({
+    /** Wraps the widget in a `GestureDetector` that runs this action. */
+    onTap: actionSchema.optional(),
     width: dimensionSchema.optional(),
     height: dimensionSchema.optional(),
     constraints: boxConstraintsSchema.optional(),
@@ -185,6 +191,31 @@ export const checkboxPropsSchema = z.strictObject({
   /** Called with the new value. */
   onChanged: callActionSchema.optional(),
 });
+export const listTilePropsSchema = z.strictObject({
+  title: z.string(),
+  subtitle: z.string().optional(),
+  leadingIcon: iconNameSchema.optional(),
+  trailingIcon: iconNameSchema.optional(),
+  iconColor: colorValueSchema.optional(),
+  dense: z.boolean(),
+  enabled: z.boolean(),
+  onTap: actionSchema.optional(),
+});
+
+export const sliderPropsSchema = z
+  .strictObject({
+    value: z.number(),
+    min: z.number(),
+    max: z.number(),
+    divisions: z.number().int().min(1).optional(),
+    activeColor: colorValueSchema.optional(),
+    enabled: z.boolean(),
+    onChanged: callActionSchema.optional(),
+  })
+  // Flutter asserts `min <= max` and `min <= value <= max` in the Slider constructor.
+  .refine((p) => p.min <= p.max, { message: "min cannot exceed max", path: ["min"] })
+  .refine((p) => p.value >= p.min && p.value <= p.max, { message: "value must be between min and max", path: ["value"] });
+
 export const switchPropsSchema = z.strictObject({
   value: z.boolean(),
   enabled: z.boolean(),
@@ -194,6 +225,8 @@ export const switchPropsSchema = z.strictObject({
 });
 
 export const cardPropsSchema = z.strictObject({
+  /** Wraps the widget in a `GestureDetector` that runs this action. */
+  onTap: actionSchema.optional(),
   elevation: nonNegative.optional(),
   color: colorValueSchema.optional(),
   margin: edgeInsetsSchema.optional(),
@@ -207,6 +240,7 @@ export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image
 /** `Image.asset` (an imported asset, by id) or `Image.network` (a URL); with neither, the canvas and export use a placeholder. */
 export const imagePropsSchema = z
   .strictObject({
+    onTap: actionSchema.optional(),
     asset: z.string().min(1).optional(),
     url: z.string().regex(/^https?:\/\/\S+$/, "Use an http(s) URL").optional(),
     fit: z.enum(BOX_FITS),
@@ -293,6 +327,8 @@ export const propsSchemas = {
   TextField: textFieldPropsSchema,
   Checkbox: checkboxPropsSchema,
   Switch: switchPropsSchema,
+  ListTile: listTilePropsSchema,
+  Slider: sliderPropsSchema,
   Card: cardPropsSchema,
   Opacity: opacityPropsSchema,
   AspectRatio: aspectRatioPropsSchema,

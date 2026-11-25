@@ -74,6 +74,8 @@ export type ScreenDocument = {
   root: WidgetNode;
   /** App bar, bottom navigation, floating action button, drawer and page background. */
   scaffold?: ScaffoldConfig;
+  /** Explicit go_router path; unset = derived from the screen name (`/` for the first screen). */
+  route?: string;
 };
 
 export const CURRENT_SCHEMA_VERSION = 1 as const;

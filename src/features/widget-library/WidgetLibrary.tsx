@@ -9,6 +9,8 @@ import {
   Columns3,
   Component,
   Crosshair,
+  ListTree,
+  SlidersHorizontal,
   Image as ImageIcon,
   Eclipse,
   Frame,
@@ -43,7 +45,7 @@ import { EmptyState } from "@/shared/ui";
 
 const ICONS: Record<string, LucideIcon> = {
   Type, Star, MousePointerClick, Square, Columns3, Rows3, Frame, RectangleHorizontal,
-  Crosshair, ImageIcon, AlignCenterHorizontal, Layers2, Move, Maximize2, Minimize2, SeparatorHorizontal,
+  Crosshair, ListTree, SlidersHorizontal, ImageIcon, AlignCenterHorizontal, Layers2, Move, Maximize2, Minimize2, SeparatorHorizontal,
   Minus, CircleDot, TextCursorInput, SquareCheck, ToggleLeft, Eclipse, Ratio, WrapText, List, ScrollText, Grid3x3, Component,
 };
 

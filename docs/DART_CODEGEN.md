@@ -45,6 +45,9 @@ Widget interactions are data (`Action`, see `docs/EDITOR_MODEL.md`), never code.
 - `call` → a tear-off of a function stub (`onPressed: onLogin`) generated into `lib/actions/app_actions.dart` (`void onLogin() {}` for buttons, `(bool? value)` for Checkbox/Switch, `(String value)` for TextField). One stub per name; the same name with two parameter lists is a `codegen/action-signature` error. The file is regenerated on every export, so copy implementations out.
 A widget without an action keeps the empty handler (`() {}`); a disabled widget keeps `null`. The manifest lists stubs under `actions`.
 
+## More widgets, tap and routes
+`ListTile(leading:, title:, subtitle:, trailing:, dense:, enabled:, onTap:)`, `Slider(value:, onChanged:, min:, max:, divisions:, activeColor:)` (stub signature `(double value)`). `onTap` on Container/Text/Image/Icon/Card → `GestureDetector(onTap:, child:)`. `screen.route` replaces the derived go_router path; the first screen's path is `initialLocation`.
+
 ## Lists with data
 `ListView`/`GridView` with `props.data` (`{ fields, rows }`) use their first child as the item template: `ListView.builder(itemCount: _rows1.length, itemBuilder: (context, index) => …)`, `ListView.separated` with `itemSpacing`, `GridView.builder(gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(…))`. `{{field}}` in `Text.text`, `Button.label` and `Image.url` becomes `'${_rows1[index]['field']}'`; nested templates use `index2`, `_rows2`… Rows are emitted as a private file-level `const`. Diagnostics: `codegen/unknown-field`, `codegen/extra-template-children`, `codegen/missing-template`.
 

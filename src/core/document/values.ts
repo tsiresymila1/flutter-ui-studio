@@ -241,3 +241,9 @@ export function fillPlaceholders(text: string, row: Readonly<Record<string, stri
 export function dataRow(data: DataSet, index: number): Record<string, string> {
   return Object.fromEntries(data.fields.map((f, i) => [f, data.rows[index]?.[i] ?? ""]));
 }
+
+/* ------------------------------------------------------------------ routes */
+
+/** go_router path of a screen: `/`, `/login`, `/settings/profile` (no parameters or query). */
+export const ROUTE_PATTERN = /^\/$|^(\/[A-Za-z0-9_-]+)+$/;
+export const routeSchema = z.string().regex(ROUTE_PATTERN, "Use a path like /login or /settings/profile (letters, digits, - and _)");

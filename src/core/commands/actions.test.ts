@@ -96,13 +96,14 @@ describe("action codegen", () => {
 
   it("does not emit the actions file or import when nothing calls a function", () => {
     const plain = structuredClone(doc);
-    for (const id of ["s-ib", "s-switch", "s-field"]) {
+    for (const id of ["s-ib", "s-switch", "s-field", "s-slider", "s-tap-text"]) {
       const node = locateNodeInProject(plain, id)?.node;
       if (node && node.type !== "Unsupported") {
         const props = node.props as Record<string, unknown>;
         delete props.onPressed;
         delete props.onChanged;
         delete props.onSubmitted;
+        delete props.onTap;
       }
     }
     plain.components = [];
@@ -128,6 +129,7 @@ describe("action codegen", () => {
     expect(manifest.dependencies.packages).toEqual(["go_router"]);
     expect(manifest.routes).toEqual([
       { path: "/", class: "ShowcaseScreen" },
+      { path: "/settings/profile", class: "ProfileScreen" },
       { path: "/details", class: "DetailsScreen" },
     ]);
   });

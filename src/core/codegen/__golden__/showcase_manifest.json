@@ -10,6 +10,7 @@
   },
   "files": [
     "lib/screens/showcase_screen.dart",
+    "lib/screens/profile_screen.dart",
     "lib/screens/details_screen.dart",
     "lib/widgets/product_card.dart",
     "lib/widgets/info_panel.dart",
@@ -25,6 +26,11 @@
       "name": "Showcase",
       "class": "ShowcaseScreen",
       "file": "lib/screens/showcase_screen.dart"
+    },
+    {
+      "name": "Profile",
+      "class": "ProfileScreen",
+      "file": "lib/screens/profile_screen.dart"
     },
     {
       "name": "Details",
@@ -43,6 +49,10 @@
     {
       "path": "/",
       "class": "ShowcaseScreen"
+    },
+    {
+      "path": "/settings/profile",
+      "class": "ProfileScreen"
     },
     {
       "path": "/details",
@@ -89,6 +99,14 @@
     {
       "name": "onSearch",
       "signature": "void onSearch()"
+    },
+    {
+      "name": "onTerms",
+      "signature": "void onTerms()"
+    },
+    {
+      "name": "onVolume",
+      "signature": "void onVolume(double value)"
     }
   ],
   "components": [

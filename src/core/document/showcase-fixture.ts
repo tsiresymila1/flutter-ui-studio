@@ -278,6 +278,9 @@ export function createShowcaseProject(): ProjectDocument {
                 },
               ],
             },
+            { id: "s-tile", type: "ListTile", props: { title: "Profile", subtitle: "Edit your account", leadingIcon: "person", trailingIcon: "chevron_right", dense: false, enabled: true, onTap: { type: "navigate", screenId: "scr_profile", mode: "push" } }, children: [] },
+            { id: "s-slider", type: "Slider", props: { value: 30, min: 0, max: 100, divisions: 10, enabled: true, activeColor: { tokenId: "tok_primary" }, onChanged: { type: "call", name: "onVolume" } }, children: [] },
+            { id: "s-tap-text", type: "Text", props: { text: "Terms of use", onTap: { type: "call", name: "onTerms" }, style: { decoration: "underline" } }, children: [] },
             {
               id: "s-data-box",
               type: "SizedBox",
@@ -376,6 +379,14 @@ export function createShowcaseProject(): ProjectDocument {
             { id: "s-inst-default", type: "ComponentInstance", props: { componentId: "cmp_product", overrides: {} }, children: [] },
           ],
         },
+      },
+      {
+        id: "scr_profile",
+        name: "Profile",
+        route: "/settings/profile",
+        width: 393,
+        height: 852,
+        root: { id: "pf-root", type: "Column", props: column, children: [{ id: "pf-title", type: "Text", props: { text: "Profile" }, children: [] }] },
       },
       {
         id: "scr_details",

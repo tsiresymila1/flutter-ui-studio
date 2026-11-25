@@ -167,6 +167,9 @@ export type AssetDefinition = {
 ## Actions
 `Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
 
+## ListTile, Slider, onTap, routes
+New widgets `ListTile` and `Slider` (Slider refinements mirror Flutter's asserts). `onTap?: Action` on Container, Text, Image, Icon, Card (reference-checked like other screen references). `ScreenDocument.route?` (`ROUTE_PATTERN`: `/` or `/a/b-c_d`, unique; `/` only for the first screen unless it has its own route).
+
 ## Sample data for lists
 `ListView.data` / `GridView.data` = `{ fields: lowerCamelCase[1..8], rows: string[][≤50] }` (every row has one value per field, validated by `dataSetSchema`). The first child is the item template; `fillPlaceholders`/`dataRow` (values.ts) substitute `{{field}}` for the canvas. Additive and optional.
 

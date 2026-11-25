@@ -225,6 +225,27 @@ class ShowcaseScreen extends StatelessWidget {
                 children: [Text('Item 1'), SizedBox(height: 8), Text('Item 2')],
               ),
             ),
+            ListTile(
+              leading: Icon(Icons.person),
+              title: Text('Profile'),
+              subtitle: Text('Edit your account'),
+              trailing: Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/profile'),
+            ),
+            Slider(
+              value: 30,
+              onChanged: onVolume,
+              max: 100,
+              divisions: 10,
+              activeColor: AppColors.primary,
+            ),
+            GestureDetector(
+              onTap: onTerms,
+              child: Text(
+                'Terms of use',
+                style: TextStyle(decoration: TextDecoration.underline),
+              ),
+            ),
             SizedBox(
               height: 140,
               child: ListView.separated(

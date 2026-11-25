@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { scaffoldSchema } from "./scaffold";
 import { CURRENT_SCHEMA_VERSION } from "./types";
-import { appThemeSchema, hexColorSchema, textStyleSchema } from "./values";
+import { routeSchema, appThemeSchema, hexColorSchema, textStyleSchema } from "./values";
 
 const id = z.string().min(1);
 
@@ -47,6 +47,7 @@ export const projectStructureSchema = z.strictObject({
       height: z.number().positive(),
       root: z.unknown(),
       scaffold: scaffoldSchema.optional(),
+      route: routeSchema.optional(),
     }),
   ),
   assets: z.array(assetSchema),

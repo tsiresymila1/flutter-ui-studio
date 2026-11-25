@@ -40,3 +40,11 @@ void onRead() {
 void onSearch() {
   // TODO: implement onSearch
 }
+
+void onTerms() {
+  // TODO: implement onTerms
+}
+
+void onVolume(double value) {
+  // TODO: implement onVolume
+}

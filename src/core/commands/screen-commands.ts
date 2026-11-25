@@ -6,6 +6,7 @@ import {
   regenerateIds,
   walkNodes,
   withoutNavigationTo,
+  routeSchema,
   scaffoldReferences,
   scaffoldSchema,
   type ProjectDocument,
@@ -125,4 +126,24 @@ export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: Sc
     else target.scaffold = parsed.data;
   });
   return succeed(next, { label: `Edit ${part === "backgroundColor" ? "page background" : part}`, coalesceKey: `scaffold:${screenId}:${part}` });
+}
+
+/** Sets the go_router path of a screen (`undefined` goes back to the derived one). */
+export function setScreenRoute(doc: ProjectDocument, screenId: string, route: string | undefined): CommandResult {
+  if (!doc.screens.some((s) => s.id === screenId)) return fail("not-found", `Screen ${screenId} not found`);
+  const trimmed = route?.trim();
+  if (trimmed) {
+    const parsed = routeSchema.safeParse(trimmed);
+    if (!parsed.success) return fail("invalid-props", parsed.error.issues[0]?.message ?? "Invalid route");
+    if (doc.screens.some((s) => s.id !== screenId && s.route === trimmed)) return fail("invalid-props", `Another screen already uses ${trimmed}`);
+    const index = doc.screens.findIndex((s) => s.id === screenId);
+    if (trimmed === "/" && index !== 0 && !doc.screens[0].route) return fail("invalid-props", "/ is the home route of the first screen");
+  }
+  const next = produce(doc, (d) => {
+    const s = d.screens.find((x) => x.id === screenId);
+    if (!s) return;
+    if (trimmed) s.route = trimmed;
+    else delete s.route;
+  });
+  return succeed(next, { label: "Set screen route", coalesceKey: `screen-route:${screenId}` });
 }

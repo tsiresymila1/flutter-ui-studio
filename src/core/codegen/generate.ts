@@ -73,7 +73,7 @@ const ACTIONS_IMPORT = "../actions/app_actions.dart";
 const GENERATOR = "Flutter UI Studio";
 
 /** Dart parameter list of a generated action function. */
-type ActionSignature = "" | "bool? value" | "String value";
+type ActionSignature = "" | "bool? value" | "String value" | "double value";
 
 type TokenNames = { colors: Map<string, string>; textStyles: Map<string, string> };
 
@@ -367,7 +367,16 @@ function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): DartArg[] | nul
   return [named("itemCount", raw(`${rows}.length`)), named("itemBuilder", raw(`(context, ${index}) => ${printExpr(built, 0, 0)}`))];
 }
 
+/** Widgets that can run an action when tapped (`onTap`): exported inside a `GestureDetector`. */
 function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
+  const expr = genNodeBase(node, ctx);
+  if (node.type !== "Text" && node.type !== "Icon" && node.type !== "Container" && node.type !== "Image" && node.type !== "Card") return expr;
+  if (!node.props.onTap) return expr;
+  const handler = actionExpr(node.props.onTap, "", "null", ctx, node.id);
+  return handler === "null" ? expr : call("GestureDetector", [named("onTap", raw(handler)), named("child", expr)]);
+}
+
+function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
   const bind: Bind = (path) => ctx.bindings?.get(bindKey(node.id, path));
   /** The bound parameter name when `path` is a component parameter, else the literal expression. */
   const v = (path: string, make: () => DartExpr): DartExpr => {
@@ -618,6 +627,29 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
       const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeTrackColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Switch", args);
+    }
+    case "ListTile": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      const iconOf = (name: string) => iconExpr(name, ctx, node.id, { color: p.iconColor });
+      if (p.leadingIcon) args.push(named("leading", iconOf(p.leadingIcon)));
+      args.push(named("title", call("Text", [positional(v("title", () => itemString(p.title, ctx, node.id)))])));
+      if (p.subtitle !== undefined) args.push(named("subtitle", call("Text", [positional(v("subtitle", () => itemString(p.subtitle as string, ctx, node.id)))])));
+      if (p.trailingIcon) args.push(named("trailing", iconOf(p.trailingIcon)));
+      if (p.dense) args.push(named("dense", raw("true")));
+      if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
+      if (p.onTap) args.push(named("onTap", raw(act(p.onTap, "", "null"))));
+      return call("ListTile", args);
+    }
+    case "Slider": {
+      const p = node.props;
+      const args: DartArg[] = [named("value", v("value", () => dartNumber(p.value)))];
+      args.push(named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "double value", "(value) {}"))));
+      if (p.min !== 0) args.push(named("min", v("min", () => dartNumber(p.min))));
+      if (p.max !== 1) args.push(named("max", v("max", () => dartNumber(p.max))));
+      if (p.divisions !== undefined) args.push(named("divisions", dartNumber(p.divisions)));
+      if (p.activeColor) args.push(named("activeColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
+      return call("Slider", args);
     }
     case "Card": {
       const p = node.props;
@@ -1023,8 +1055,14 @@ function assetPaths(doc: ProjectDocument): Map<string, string> {
 /** First screen is the app's home (`/`); the others get `/<file name without _screen>`. */
 function routePaths(doc: ProjectDocument, screenNames: Map<string, string>): Map<string, string> {
   const paths = new Map<string, string>();
-  const taken = new Set<string>(["/"]);
+  // Explicit routes first: they are reserved, so derived ones never collide with them.
+  const taken = new Set<string>(doc.screens.flatMap((s) => (s.route ? [s.route] : [])));
+  if (!doc.screens[0]?.route) taken.add("/");
   doc.screens.forEach((screen, i) => {
+    if (screen.route) {
+      paths.set(screen.id, screen.route);
+      return;
+    }
     if (i === 0) {
       paths.set(screen.id, "/");
       return;
@@ -1052,7 +1090,7 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
     "",
     "/// One route per screen; the first screen is the home route.",
     "final GoRouter appRouter = GoRouter(",
-    "  initialLocation: '/',",
+    `  initialLocation: '${ctx.routes.get(doc.screens[0].id) ?? "/"}',`,
     "  routes: <RouteBase>[",
     ...routes,
     "  ],",

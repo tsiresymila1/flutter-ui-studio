@@ -627,6 +627,58 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       );
     }
 
+    case "ListTile": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const Lead = p.leadingIcon ? PREVIEW_ICONS[p.leadingIcon] : null;
+      const Trail = p.trailingIcon ? PREVIEW_ICONS[p.trailingIcon] : null;
+      const iconColor = color(p.iconColor, ctx, ctx.scheme.onSurfaceVariant);
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{
+            ...BASE,
+            ...hidden,
+            display: node.editor?.hidden ? "none" : "flex",
+            alignItems: "center",
+            gap: 16,
+            width: fill.w ? "100%" : 280,
+            minHeight: p.dense ? (p.subtitle ? 64 : 48) : p.subtitle ? 72 : 56,
+            padding: "8px 16px",
+            fontFamily: "Roboto, system-ui, sans-serif",
+            opacity: p.enabled ? 1 : 0.38,
+          }}
+        >
+          {Lead && <Lead size={24} color={iconColor} aria-hidden />}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: p.dense ? 14 : 16, color: ctx.scheme.onSurface, lineHeight: 1.3 }}>{fillPlaceholders(p.title, ctx.item)}</div>
+            {p.subtitle !== undefined && <div style={{ fontSize: 14, color: ctx.scheme.onSurfaceVariant, lineHeight: 1.3 }}>{fillPlaceholders(p.subtitle, ctx.item)}</div>}
+          </div>
+          {Trail && <Trail size={24} color={iconColor} aria-hidden />}
+        </div>
+      );
+    }
+
+    case "Slider": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const ratio = p.max === p.min ? 0 : (p.value - p.min) / (p.max - p.min);
+      const active = color(p.activeColor, ctx, ctx.scheme.primary);
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", width: fill.w ? "100%" : 200, height: 40, padding: "0 10px", opacity: p.enabled ? 1 : 0.38 }}
+        >
+          <div style={{ position: "relative", flex: 1, height: 4, borderRadius: 2, background: ctx.scheme.surfaceContainerHighest }}>
+            <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${ratio * 100}%`, borderRadius: 2, background: active }} />
+            <div style={{ position: "absolute", left: `${ratio * 100}%`, top: "50%", width: 20, height: 20, marginLeft: -10, marginTop: -10, borderRadius: "50%", background: active }} />
+          </div>
+        </div>
+      );
+    }
+
     case "Card": {
       const p = node.props;
       const fill = measureFill(node, c);

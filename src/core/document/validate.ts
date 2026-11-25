@@ -168,6 +168,17 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     });
   });
 
+  const routeOwners = new Map<string, number>();
+  doc.screens.forEach((s, i) => {
+    if (!s.route) return;
+    const other = routeOwners.get(s.route);
+    if (other !== undefined) issues.push({ path: `screens[${i}].route`, message: `route "${s.route}" is already used by screen ${other + 1}` });
+    else routeOwners.set(s.route, i);
+    if (s.route === "/" && i !== 0 && !doc.screens[0].route) {
+      issues.push({ path: `screens[${i}].route`, message: 'route "/" belongs to the first screen (the app home) unless that screen has its own route' });
+    }
+  });
+
   const owners: Owner[] = [
     ...doc.screens.map((s, i): Owner => ({ path: ["screens", i, "root"], root: s.root })),
     ...doc.components.map((c, i): Owner => ({ path: ["components", i, "root"], root: c.root })),

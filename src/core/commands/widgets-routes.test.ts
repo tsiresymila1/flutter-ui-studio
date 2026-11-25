@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { generateDart } from "@/core/codegen";
+import { createWidgetNode, parseProject, validateInvariants } from "@/core/document";
+import { createShowcaseProject } from "@/core/document/showcase-fixture";
+import { validateLayout } from "@/core/layout";
+import { insertNode, setNodeProp } from "./node-commands";
+import { deleteScreen, setScreenRoute } from "./screen-commands";
+
+const doc = createShowcaseProject();
+const file = (d = doc, path = "lib/screens/showcase_screen.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
+
+describe("Slider", () => {
+  it("mirrors Flutter's assertions (min <= max, value in range)", () => {
+    expect(setNodeProp(doc, "s-slider", "value", 150).ok).toBe(false);
+    expect(setNodeProp(doc, "s-slider", "min", 200).ok).toBe(false);
+    expect(setNodeProp(doc, "s-slider", "value", 50).ok).toBe(true);
+    expect(setNodeProp(doc, "s-slider", "divisions", 0).ok).toBe(false);
+  });
+
+  it("exports Slider with a typed onChanged stub", () => {
+    expect(file().replace(/\s+/g, " ")).toContain("Slider( value: 30, onChanged: onVolume, max: 100, divisions: 10");
+    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onVolume(double value) {");
+    expect(generateDart(doc).diagnostics).toEqual([]);
+  });
+});
+
+describe("ListTile and Slider layout", () => {
+  it("need a bounded width: flagged in a Row, fine in a Column", () => {
+    const base = structuredClone(doc);
+    base.screens[0].root.children = [];
+    const row = { ...createWidgetNode("Row"), children: [createWidgetNode("ListTile"), createWidgetNode("Slider")] };
+    const inRow = insertNode(base, { parentId: base.screens[0].root.id, node: row });
+    if (!inRow.ok) throw new Error(inRow.error.message);
+    const codes = validateLayout(inRow.doc).filter((d) => d.code === "layout/unbounded-width");
+    expect(codes).toHaveLength(2);
+    const inCol = insertNode(base, { parentId: base.screens[0].root.id, node: createWidgetNode("ListTile") });
+    if (!inCol.ok) throw new Error(inCol.error.message);
+    expect(validateLayout(inCol.doc).filter((d) => d.code === "layout/unbounded-width")).toEqual([]);
+  });
+});
+
+describe("onTap on Container, Text, Image, Icon, Card", () => {
+  it("wraps the widget in a GestureDetector, checks the target screen, and clears it with the screen", () => {
+    expect(file().replace(/\s+/g, " ")).toContain("GestureDetector( onTap: onTerms, child: Text( 'Terms of use'");
+    expect(setNodeProp(doc, "s-tap-text", "onTap", { type: "navigate", screenId: "nope", mode: "push" }).ok).toBe(false);
+    const nav = setNodeProp(doc, "s-tap-text", "onTap", { type: "navigate", screenId: "scr_details", mode: "push" });
+    if (!nav.ok) throw new Error(nav.error.message);
+    const removed = deleteScreen(nav.doc, "scr_details");
+    if (!removed.ok) throw new Error(removed.error.message);
+    expect(JSON.stringify(removed.doc.screens[0].root)).not.toContain('"scr_details"');
+    expect(validateInvariants(removed.doc)).toEqual([]);
+  });
+
+  it("a widget without onTap is not wrapped", () => {
+    expect(file().match(/GestureDetector/g)).toHaveLength(1);
+  });
+});
+
+describe("custom screen routes", () => {
+  it("exports explicit paths, keeps derived ones collision-free, and uses the first screen for initialLocation", () => {
+    const router = file(doc, "lib/router/app_router.dart");
+    expect(router).toContain("GoRoute(path: '/settings/profile', builder: (context, state) => const ProfileScreen())");
+    expect(router).toContain("initialLocation: '/'");
+    expect(router).toContain("GoRoute(path: '/details'");
+    const manifest = JSON.parse(file(doc, "flutter_ui_studio_manifest.json"));
+    expect(manifest.routes.map((r: { path: string }) => r.path)).toContain("/settings/profile");
+  });
+
+  it("validates path shape, uniqueness and the home route", () => {
+    const id = doc.screens[1].id; // Profile (has the explicit route)
+    for (const bad of ["login", "/login?x=1", "/a b", "/:id", "//x"]) expect(setScreenRoute(doc, id, bad).ok, bad).toBe(false);
+    expect(setScreenRoute(doc, id, "/settings/profile").ok).toBe(true);
+    expect(setScreenRoute(doc, "scr_details", "/settings/profile").ok).toBe(false); // taken
+    expect(setScreenRoute(doc, "scr_details", "/").ok).toBe(false); // home belongs to the first screen
+    const home = setScreenRoute(doc, doc.screens[0].id, "/home");
+    if (!home.ok) throw new Error(home.error.message);
+    expect(file(home.doc, "lib/router/app_router.dart")).toContain("initialLocation: '/home'");
+    expect(setScreenRoute(home.doc, "scr_details", "/").ok).toBe(true); // allowed once the first screen moved
+    expect(setScreenRoute(doc, id, undefined).ok).toBe(true);
+  });
+
+  it("flags duplicate or malformed routes in imported files", () => {
+    const broken = structuredClone(doc);
+    broken.screens[2].route = "/settings/profile";
+    expect(validateInvariants(broken).some((i) => i.message.includes("already used"))).toBe(true);
+    const malformed = JSON.parse(JSON.stringify(doc));
+    malformed.screens[2].route = "no-slash";
+    expect(parseProject(malformed).ok).toBe(false);
+  });
+});

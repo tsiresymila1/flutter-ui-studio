@@ -2,7 +2,8 @@
 
 import { Copy, Plus, Smartphone, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { addScreen, deleteScreen, duplicateScreen, renameScreen } from "@/core/commands";
+import { addScreen, deleteScreen, duplicateScreen, renameScreen, setScreenRoute } from "@/core/commands";
+import { runInline } from "./actions";
 import { selectDoc, useEditorStore } from "./store";
 import { PanelHeader } from "@/shared/ui";
 
@@ -76,10 +77,47 @@ export function ScreensPanel() {
                   </button>
                 </span>
               </div>
+              {active && (
+                <div className="mt-1 grid grid-cols-[44px_1fr] items-center gap-x-2 px-2">
+                  <label htmlFor={`route-${s.id}`} className="text-[11px] text-[var(--studio-muted)]">
+                    Route
+                  </label>
+                  <RouteInput id={`route-${s.id}`} value={s.route ?? ""} placeholder={`auto${doc.screens[0].id === s.id ? " (/)" : ""}`} onCommit={(v) => runInline((d) => setScreenRoute(d, s.id, v))} />
+                </div>
+              )}
             </li>
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+function RouteInput({ id, value, placeholder, onCommit }: { id: string; value: string; placeholder: string; onCommit: (value: string) => string | null }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div>
+      <input
+        id={id}
+        className="studio-input h-6 font-mono"
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        value={draft ?? value}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(onCommit(e.target.value));
+        }}
+        onBlur={() => {
+          setDraft(null);
+          setError(null);
+        }}
+      />
+      {error && (
+        <p role="alert" className="mt-0.5 text-[11px] text-[var(--studio-danger)]">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
