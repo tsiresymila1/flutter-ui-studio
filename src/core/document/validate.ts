@@ -138,6 +138,9 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
 
   doc.theme.textStyles.forEach((t, i) => {
     const c = t.style.color;
+    if (c && "role" in c) {
+      issues.push({ path: `theme.textStyles[${i}].style.color`, message: "theme text styles are constants and cannot use a theme color role" });
+    }
     if (c && "tokenId" in c && !colorIds.has(c.tokenId)) {
       issues.push({ path: `theme.textStyles[${i}].style.color`, message: `unknown color token "${c.tokenId}"` });
     }

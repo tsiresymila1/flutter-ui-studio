@@ -1,10 +1,14 @@
-import type { TextStyleProps, ColorValue } from "./values";
+import type { TextStyleProps, ColorRole, ColorValue } from "./values";
 import type { ThemeDefinition } from "./types";
 
-/** Resolves a color value (literal or token) to `#RRGGBB`/`#AARRGGBB`, or `undefined` if the token is missing. */
-export function resolveColorHex(color: ColorValue | undefined, theme: ThemeDefinition): string | undefined {
+/**
+ * Resolves a color value (literal, token or scheme role) to `#RRGGBB`/`#AARRGGBB`, or `undefined` if the token is
+ * missing or a role is used without a scheme.
+ */
+export function resolveColorHex(color: ColorValue | undefined, theme: ThemeDefinition, scheme?: Partial<Record<ColorRole, string>>): string | undefined {
   if (!color) return undefined;
   if ("hex" in color) return color.hex;
+  if ("role" in color) return scheme?.[color.role];
   return theme.colors.find((t) => t.id === color.tokenId)?.value;
 }
 

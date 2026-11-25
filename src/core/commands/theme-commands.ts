@@ -77,6 +77,7 @@ export function updateTextStyleToken(
     const parsed = textStyleSchema.omit({ tokenId: true }).safeParse(patch.style);
     if (!parsed.success) return fail("invalid-props", parsed.error.issues[0]?.message ?? "Invalid style");
     const c = parsed.data.color;
+    if (c && "role" in c) return fail("invalid-props", "Theme text styles are constants: use a custom color or a color token, not a theme color role");
     if (c && "tokenId" in c && !doc.theme.colors.some((t) => t.id === c.tokenId)) return fail("invalid-reference", "Unknown color token");
     style = parsed.data;
   }

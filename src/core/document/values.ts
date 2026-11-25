@@ -19,10 +19,49 @@ export const hexColorSchema = z
   .string()
   .regex(/^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/, "expected #RRGGBB or #AARRGGBB");
 
-/** Literal color, or a reference to `theme.colors[].id`. A node never copies a token's value. */
+/** Material 3 `ColorScheme` roles a widget color can follow (`Theme.of(context).colorScheme.<role>` in Dart). */
+export const COLOR_ROLES = [
+  "primary",
+  "onPrimary",
+  "primaryContainer",
+  "onPrimaryContainer",
+  "secondary",
+  "onSecondary",
+  "secondaryContainer",
+  "onSecondaryContainer",
+  "tertiary",
+  "onTertiary",
+  "tertiaryContainer",
+  "onTertiaryContainer",
+  "error",
+  "onError",
+  "errorContainer",
+  "onErrorContainer",
+  "surface",
+  "onSurface",
+  "onSurfaceVariant",
+  "surfaceContainerLowest",
+  "surfaceContainerLow",
+  "surfaceContainer",
+  "surfaceContainerHigh",
+  "surfaceContainerHighest",
+  "outline",
+  "outlineVariant",
+  "inverseSurface",
+  "onInverseSurface",
+  "inversePrimary",
+] as const;
+export const colorRoleSchema = z.enum(COLOR_ROLES);
+export type ColorRole = z.infer<typeof colorRoleSchema>;
+
+/**
+ * Literal color, a reference to `theme.colors[].id`, or a `ColorScheme` role that follows the app theme (seed color,
+ * light/dark). A node never copies a token's or role's value.
+ */
 export const colorValueSchema = z.union([
   z.strictObject({ hex: hexColorSchema }),
   z.strictObject({ tokenId: nonEmpty }),
+  z.strictObject({ role: colorRoleSchema }),
 ]);
 export type ColorValue = z.infer<typeof colorValueSchema>;
 

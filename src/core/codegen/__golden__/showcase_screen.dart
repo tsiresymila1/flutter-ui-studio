@@ -149,8 +149,28 @@ class ShowcaseScreen extends StatelessWidget {
                   onChanged: onAlertsChanged,
                   activeTrackColor: AppColors.primary,
                 ),
-                Checkbox(value: false, onChanged: null),
+                Checkbox(
+                  value: false,
+                  onChanged: null,
+                  activeColor: Theme.of(context).colorScheme.tertiary,
+                ),
               ],
+            ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.asset(
+                'assets/images/brand_logo.png',
+                width: 64,
+                height: 64,
+                fit: BoxFit.contain,
+                semanticLabel: 'Logo',
+              ),
+            ),
+            Image.network(
+              'https://example.com/banner.jpg',
+              width: double.infinity,
+              height: 120,
+              fit: BoxFit.cover,
             ),
             Divider(
               height: 24,
@@ -237,6 +257,8 @@ class ShowcaseScreen extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: onCreate,
+        backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
+        foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
         icon: Icon(Icons.add, size: 20),
         label: Text('New'),
       ),

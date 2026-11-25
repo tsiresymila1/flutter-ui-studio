@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Diagnostic } from "@/core/diagnostics";
 import {
+  BOX_FITS,
   colorValueSchema,
   type Action,
   dimensionSchema,
@@ -50,7 +51,9 @@ export type GenerateOptions = {
 };
 
 export type ExportFile = { path: string; content: string };
-export type GenerateResult = { files: ExportFile[]; diagnostics: Diagnostic[] };
+/** An imported asset the export references: the UI attaches the stored bytes at `path` (the generator never sees them). */
+export type AssetExport = { assetId: string; path: string; mimeType: string };
+export type GenerateResult = { files: ExportFile[]; assets: AssetExport[]; diagnostics: Diagnostic[] };
 
 const MATERIAL_IMPORT = "package:flutter/material.dart";
 const TOKENS_PATH = "lib/theme/app_tokens.dart";
@@ -89,6 +92,8 @@ type Ctx = {
   screenId: string;
   componentId: string | undefined;
   usesTokens: boolean;
+  /** Generating a Dart constant (token file, parameter default): `Theme.of(context)` is not available. */
+  constOnly: boolean;
   usedComponents: Set<string>;
   /** The file being generated navigates with go_router (imports it). */
   usesRouter: boolean;
@@ -96,6 +101,10 @@ type Ctx = {
   routes: Map<string, string>;
   /** Some file uses go_router, so the project needs the package and a router. */
   routerUsed: boolean;
+  /** Asset id → exported path (`assets/images/<name>.<ext>`), for every project asset. */
+  assetPaths: Map<string, string>;
+  /** Some widget uses `Image.asset`, so the manifest/README mention the assets folder. */
+  assetsUsed: Set<string>;
   /** The file being generated calls generated action stubs. */
   usesActions: boolean;
   /** Every named function an action calls, with the Dart parameter type it must accept. Becomes `lib/actions/app_actions.dart`. */
@@ -124,6 +133,13 @@ function buildTokenNames(doc: ProjectDocument): TokenNames {
 
 function colorExpr(c: ColorValue, ctx: Ctx, nodeId: string): DartExpr {
   if ("hex" in c) return dartColorLiteral(c.hex);
+  if ("role" in c) {
+    if (ctx.constOnly) {
+      diagnose(ctx, "error", "codegen/role-in-const", `Theme color role "${c.role}" cannot be used where Dart needs a constant (theme text styles, component parameter defaults).`, nodeId);
+      return raw("Colors.transparent");
+    }
+    return raw(`Theme.of(context).colorScheme.${c.role}`);
+  }
   const name = ctx.tokens.colors.get(c.tokenId);
   if (!name) {
     diagnose(ctx, "error", "codegen/missing-token", `Unknown color token "${c.tokenId}"`, nodeId);
@@ -443,6 +459,41 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "Spacer":
       return call("Spacer", node.props.flex !== 1 || bind("flex") ? [named("flex", v("flex", () => dartNumber(node.props.flex)))] : []);
+    case "Image": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      let ctor: "Image.asset" | "Image.network" | null = null;
+      if (p.asset) {
+        const path = ctx.assetPaths.get(p.asset);
+        if (path) {
+          ctor = "Image.asset";
+          ctx.assetsUsed.add(p.asset);
+          args.push(positional(dartString(path)));
+        } else {
+          diagnose(ctx, "error", "codegen/missing-asset", `Image references asset "${p.asset}", which does not exist; exported as a Placeholder.`, node.id);
+        }
+      } else if (p.url) {
+        ctor = "Image.network";
+        args.push(positional(dartString(p.url)));
+      } else {
+        diagnose(ctx, "warning", "codegen/image-no-source", "Image has no asset or URL yet; exported as a Placeholder.", node.id);
+      }
+      const size = (key: "width" | "height") => {
+        const d = p[key];
+        return d === undefined ? [] : [named(key, v(key, () => dartDimension(d)))];
+      };
+      if (!ctor) {
+        const fallback: DartArg[] = [];
+        if (typeof p.width === "number") fallback.push(named("fallbackWidth", dartNumber(p.width)));
+        if (typeof p.height === "number") fallback.push(named("fallbackHeight", dartNumber(p.height)));
+        return call("Placeholder", fallback);
+      }
+      args.push(...size("width"), ...size("height"));
+      args.push(named("fit", dartEnum("BoxFit", p.fit, BOX_FITS)));
+      if (p.semanticLabel) args.push(named("semanticLabel", dartString(p.semanticLabel)));
+      const image = call(ctor, args);
+      return p.borderRadius === undefined ? image : call("ClipRRect", [named("borderRadius", dartRadius(p.borderRadius)), named("child", image)]);
+    }
     case "Divider": {
       const p = node.props;
       const args: DartArg[] = [];
@@ -811,7 +862,9 @@ function generateComponentFile(component: ComponentDefinition, className: string
   beginFile(ctx, { componentId: component.id });
   ctx.bindings = new Map(specs.map((s) => [bindKey(s.nodeId, s.path), s.name]));
 
+  ctx.constOnly = true;
   const defaults = specs.map((s) => ({ spec: s, expr: paramValueExpr(s, s.current, ctx, s.nodeId) ?? raw("null") }));
+  ctx.constOnly = false;
   const root = printExpr(genNode(component.root, ctx), 4, 4 + "return ".length);
   ctx.bindings = null;
 
@@ -821,7 +874,11 @@ function generateComponentFile(component: ComponentDefinition, className: string
       : [
           `  const ${className}({`,
           "    super.key,",
-          ...defaults.map(({ spec, expr }) => `    this.${spec.name} = ${printExpr(expr, 4, 4 + `this.${spec.name} = `.length)},`),
+          // Default values must be constant expressions; Dart does not infer `const` for constructor calls there.
+          ...defaults.map(({ spec, expr }) => {
+            const printed = printExpr(expr, 4, 4 + `this.${spec.name} = const `.length);
+            return `    this.${spec.name} = ${/^(Color|EdgeInsets)\b/.test(printed) ? "const " : ""}${printed},`;
+          }),
           "  });",
         ];
   const fields = specs.map((s) => `  final ${paramType(s)} ${s.name};`);
@@ -841,6 +898,20 @@ function generateComponentFile(component: ComponentDefinition, className: string
     "",
   ].join("\n");
   return { path: `lib/widgets/${toSnakeCase(className)}.dart`, content };
+}
+
+const IMAGE_EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+
+/** `assets/images/<snake_name>.<ext>`, unique per asset. */
+function assetPaths(doc: ProjectDocument): Map<string, string> {
+  const taken = new Set<string>();
+  const paths = new Map<string, string>();
+  doc.assets.forEach((a, i) => {
+    const ext = IMAGE_EXTENSIONS[a.mimeType] ?? "bin";
+    const base = toSnakeCase(a.name.replace(/\.[A-Za-z0-9]+$/, "")) || `image_${i + 1}`;
+    paths.set(a.id, `assets/images/${uniqueName(base, taken)}.${ext}`);
+  });
+  return paths;
 }
 
 /** First screen is the app's home (`/`); the others get `/<file name without _screen>`. */
@@ -954,6 +1025,7 @@ function generateActionsFile(stubs: Map<string, ActionSignature>): ExportFile {
 }
 
 function generateTokensFile(doc: ProjectDocument, ctx: Ctx): ExportFile {
+  ctx.constOnly = true;
   const lines = [`import '${MATERIAL_IMPORT}';`, ""];
   if (doc.theme.colors.length) {
     lines.push("abstract final class AppColors {");
@@ -971,6 +1043,7 @@ function generateTokensFile(doc: ProjectDocument, ctx: Ctx): ExportFile {
     }
     lines.push("}", "");
   }
+  ctx.constOnly = false;
   return { path: TOKENS_PATH, content: lines.join("\n") };
 }
 
@@ -990,10 +1063,13 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     screenId: "",
     componentId: undefined,
     usesTokens: false,
+    constOnly: false,
     usedComponents: new Set(),
     usesRouter: false,
     routes: routePaths(doc, names.screens),
     routerUsed: false,
+    assetPaths: assetPaths(doc),
+    assetsUsed: new Set(),
     usesActions: false,
     actionStubs: new Map(),
     classNames: names.components,
@@ -1015,6 +1091,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (doc.theme.app) files.push(generateThemeFile(doc.theme.app));
   if (withRouter || doc.theme.app) files.push(generateAppFile(doc, withRouter, names.screens));
 
+  const assets: AssetExport[] = doc.assets.filter((a) => ctx.assetsUsed.has(a.id)).map((a) => ({ assetId: a.id, path: ctx.assetPaths.get(a.id) ?? "", mimeType: a.mimeType }));
   const fileOf = (className: string | undefined, dir: string) => `lib/${dir}/${toSnakeCase(className ?? "")}.dart`;
   const manifest = {
     generator: GENERATOR,
@@ -1023,6 +1100,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     dependencies: { flutter: "sdk", packages: withRouter ? ["go_router"] : [] },
     files: files.map((f) => f.path),
     screens: doc.screens.map((s) => ({ name: s.name, class: names.screens.get(s.id), file: fileOf(names.screens.get(s.id), "screens") })),
+    assets: assets.map((a) => ({ id: a.assetId, path: a.path, mimeType: a.mimeType })),
     routes: withRouter ? doc.screens.map((s) => ({ path: ctx.routes.get(s.id), class: names.screens.get(s.id) })) : [],
     actions: [...ctx.actionStubs].sort(([a], [b]) => a.localeCompare(b)).map(([name, signature]) => ({ name, signature: `void ${name}(${signature})` })),
     components: doc.components.map((c) => ({
@@ -1033,12 +1111,12 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     })),
   };
   files.push({ path: "flutter_ui_studio_manifest.json", content: `${JSON.stringify(manifest, null, 2)}\n` });
-  files.push({ path: "README.md", content: readme(doc, names, manifest.minFlutterVersion, hasTokens, withRouter) });
+  files.push({ path: "README.md", content: readme(doc, names, manifest.minFlutterVersion, hasTokens, withRouter, assets.length > 0) });
 
-  return { files, diagnostics: ctx.diagnostics };
+  return { files, assets, diagnostics: ctx.diagnostics };
 }
 
-function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>, minFlutter: string, hasTokens: boolean, withRouter: boolean): string {
+function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>, minFlutter: string, hasTokens: boolean, withRouter: boolean, hasAssets: boolean): string {
   const screens = doc.screens.map((s) => `- \`${names.screens.get(s.id)}\` — ${s.name}`).join("\n");
   const components = doc.components.map((c) => `- \`${names.components.get(c.id)}\` — ${c.name}`).join("\n");
   return [
@@ -1058,6 +1136,7 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     hasTokens ? "Theme tokens are in `lib/theme/app_tokens.dart`.\n" : "",
     "Every screen is wrapped in `Scaffold` + `SafeArea`. Widgets without an action have empty handlers (`() {}`).",
     withRouter || doc.theme.app ? "Start the app with `runApp(const App());` (`lib/app.dart`)." + (withRouter ? " Navigation uses go_router routes from `lib/router/app_router.dart`: the first screen is `/`." : "") + (doc.theme.app ? " The Material theme (`ColorScheme.fromSeed`) is in `lib/theme/app_theme.dart`." : "") : "",
+    hasAssets ? "Images use `assets/images/` (copy that folder and register it in `pubspec.yaml`: `flutter:` → `assets:` → `- assets/images/`)." : "",
     "Actions that call a named function use stubs in `lib/actions/app_actions.dart` (when present).",
     "",
   ].join("\n");

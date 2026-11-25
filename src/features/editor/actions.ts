@@ -9,6 +9,15 @@ export function addWidget(type: WidgetType, targetNodeId?: string | null, ascend
   return addNode(type, () => createWidgetNode(type), targetNodeId, ascend);
 }
 
+/** Adds an Image widget that shows the given imported asset. */
+export function addImage(assetId: string, targetNodeId?: string | null): CommandResult | null {
+  return addNode("Image", () => {
+    const node = createWidgetNode("Image");
+    node.props.asset = assetId;
+    return node;
+  }, targetNodeId, true);
+}
+
 /** Inserts an instance of a component with the same placement rules as widgets. */
 export function addInstance(componentId: string, targetNodeId?: string | null): CommandResult | null {
   return addNode("ComponentInstance", () => createInstanceNode(componentId), targetNodeId, true);

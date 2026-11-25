@@ -55,6 +55,14 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 - **App bar and drawer titles are `Text`s** with a **Title style**: pick a theme text style and/or set size, weight, italic, color, font, letter spacing, decoration.
 - Drop-downs use shadcn/ui `Select` (Radix) components.
 
+## 4g. Theme color roles
+Every color property has a **source** list: *Custom color*, your *Tokens*, or **Theme: primary / onPrimary / surface / …** (Material 3 `ColorScheme` roles). A role follows the app theme (seed color, light/dark) on the canvas and exports as `Theme.of(context).colorScheme.<role>`. Roles cannot be used in theme text styles or as a component parameter's default (Dart needs a constant there); use a custom color or token instead.
+
+## 4h. Images and assets
+- **Assets tab → Import** (or drop files): PNG, JPEG, WebP or GIF up to 8 MB. Images stay in this browser (IndexedDB) and survive reloads; they are embedded in the project JSON export and restored on import.
+- **Image widget**: pick an *Asset* or give a *URL*; set fit (cover, contain, fill, fitWidth, fitHeight, none, scaleDown), width/height (∞ fills the parent), radius and a description. With no source the canvas shows a crossed placeholder and the export a `Placeholder()` plus a diagnostic. Use **+** on an asset row, or drag the row onto the canvas / a layer row.
+- An asset used by an Image cannot be deleted. Export → **Flutter files + images (.zip)** writes the Dart files and `assets/images/<name>.<ext>`; register the folder in `pubspec.yaml` (`flutter: assets: - assets/images/`) as the README says.
+
 ## 5. Undo / redo
 Ctrl/⌘+Z and Ctrl/⌘+Shift+Z, or the toolbar buttons (tooltips name the action). Press `?` for all shortcuts.
 

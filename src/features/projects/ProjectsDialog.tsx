@@ -147,7 +147,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
                 disabled={busy}
                 onClick={() =>
                   void guard(async () => {
-                    await importProjectDocument(pending.doc.value);
+                    await importProjectDocument(pending.doc.value, pending.doc.assetFiles);
                     onClose();
                   })
                 }

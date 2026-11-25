@@ -4,6 +4,7 @@ import { Component, Image as ImageIcon, Palette, Shapes, Smartphone, type Lucide
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { Canvas } from "@/features/canvas/Canvas";
+import { AssetsPanel } from "@/features/assets/AssetsPanel";
 import { ComponentsPanel } from "@/features/components/ComponentsPanel";
 import { BottomPanel } from "@/features/code/CodePanel";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
@@ -13,7 +14,7 @@ import { ProjectsDialog } from "@/features/projects/ProjectsDialog";
 import { EditorDndProvider } from "@/features/widget-library/DndProvider";
 import { WidgetLibrary } from "@/features/widget-library/WidgetLibrary";
 import { WidgetTree } from "@/features/widget-tree/WidgetTree";
-import { EmptyState, PanelHeader } from "@/shared/ui";
+import { PanelHeader } from "@/shared/ui";
 import { NoticeToast } from "./NoticeToast";
 import { ScreensPanel } from "./ScreensPanel";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -79,14 +80,7 @@ function LeftDock() {
         )}
         {tab === "screens" && <ScreensPanel />}
         {tab === "theme" && <ThemePanel />}
-        {tab === "assets" && (
-          <div className="flex h-full flex-col">
-            <PanelHeader title="Assets" />
-            <EmptyState icon={ImageIcon} title="Assets — coming soon">
-              Image import and the Image widget are planned after the MVP. Nothing here is functional yet.
-            </EmptyState>
-          </div>
-        )}
+        {tab === "assets" && <AssetsPanel />}
         {tab === "components" && <ComponentsPanel />}
       </div>
     </div>

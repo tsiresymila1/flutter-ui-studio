@@ -1,5 +1,7 @@
 import { createProject, type ProjectDocument } from "@/core/document";
-import { prepareImport, type ProjectMeta } from "@/core/persistence";
+import { prepareImport, type AssetFiles, type ProjectMeta } from "@/core/persistence";
+import { base64ToBlob } from "@/shared/base64";
+import { getAssetStore } from "./asset-service";
 import { useEditorStore } from "@/features/editor/store";
 import { saveNow } from "./autosave";
 import { getStorage } from "./storage";
@@ -74,6 +76,7 @@ export async function openProjectById(id: string): Promise<{ ok: true } | { ok: 
 export async function deleteProjectById(id: string): Promise<void> {
   const current = useEditorStore.getState().history.present.id;
   await getStorage().delete(id);
+  await getAssetStore().deleteProject(id).catch(() => undefined);
   if (id !== current) return;
   const rest = await getStorage().list();
   for (const meta of rest) {
@@ -83,10 +86,15 @@ export async function deleteProjectById(id: string): Promise<void> {
 }
 
 /** Imports an already-validated document as a *new* project and opens it. */
-export async function importProjectDocument(doc: ProjectDocument): Promise<ProjectDocument> {
+export async function importProjectDocument(doc: ProjectDocument, assetFiles: AssetFiles = {}): Promise<ProjectDocument> {
   await saveNow();
   const storage = getStorage();
   const prepared = prepareImport(doc, await storage.list());
+  // Embedded images go to the asset store under the (possibly new) project id before the project opens.
+  for (const asset of prepared.assets) {
+    const data = assetFiles[asset.id];
+    if (data) await getAssetStore().put(prepared.id, asset.id, base64ToBlob(data, asset.mimeType));
+  }
   await storage.save(prepared);
   useEditorStore.getState().loadProject(prepared);
   remember(prepared.id);

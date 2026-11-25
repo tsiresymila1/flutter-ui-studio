@@ -1,6 +1,6 @@
 # T014 — Assets and image handling
 
-**Status:** todo  
+**Status:** done  
 **Priority:** P2 (post-MVP)  
 **Depends on:** T010, T012, T017  
 **Estimate:** medium

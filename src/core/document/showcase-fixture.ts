@@ -21,7 +21,7 @@ export function createShowcaseProject(): ProjectDocument {
       ],
       textStyles: [{ id: "tok_title", name: "title", style: { fontSize: 22, fontWeight: 700 } }],
     },
-    assets: [],
+    assets: [{ id: "asset_logo", name: "Brand Logo.png", mimeType: "image/png", byteSize: 2048, width: 64, height: 64 }],
     components: [
       {
         id: "cmp_product",
@@ -95,7 +95,7 @@ export function createShowcaseProject(): ProjectDocument {
               { icon: "person", iconColor: { hex: "#B3261E" }, iconSize: 28, label: "Profile", onTap: { type: "call", name: "onProfileTab" } },
             ],
           },
-          fab: { icon: "add", iconSize: 20, label: "New", location: "endFloat", onPressed: { type: "call", name: "onCreate" } },
+          fab: { icon: "add", iconSize: 20, backgroundColor: { role: "tertiaryContainer" }, foregroundColor: { role: "onTertiaryContainer" }, label: "New", location: "endFloat", onPressed: { type: "call", name: "onCreate" } },
         },
         root: {
           id: "s-root",
@@ -162,9 +162,11 @@ export function createShowcaseProject(): ProjectDocument {
               children: [
                 { id: "s-ib", type: "IconButton", props: { icon: "favorite", variant: "filledTonal", enabled: true, tooltip: "Like", onPressed: { type: "call", name: "onLike" } }, children: [] },
                 { id: "s-switch", type: "Switch", props: { value: true, enabled: true, activeColor: { tokenId: "tok_primary" }, onChanged: { type: "call", name: "onAlertsChanged" } }, children: [] },
-                { id: "s-check", type: "Checkbox", props: { value: false, enabled: false }, children: [] },
+                { id: "s-check", type: "Checkbox", props: { value: false, enabled: false, activeColor: { role: "tertiary" } }, children: [] },
               ],
             },
+            { id: "s-img", type: "Image", props: { asset: "asset_logo", fit: "contain", width: 64, height: 64, borderRadius: 12, semanticLabel: "Logo" }, children: [] },
+            { id: "s-img-net", type: "Image", props: { url: "https://example.com/banner.jpg", fit: "cover", width: "infinity", height: 120 }, children: [] },
             { id: "s-div", type: "Divider", props: { thickness: 2, height: 24, indent: 16, endIndent: 16, color: { hex: "#CAC4D0" } }, children: [] },
             {
               id: "s-field",

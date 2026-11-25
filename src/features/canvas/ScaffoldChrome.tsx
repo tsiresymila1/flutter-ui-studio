@@ -17,7 +17,7 @@ const FONT = "Roboto, system-ui, sans-serif";
 /** App bar, bottom navigation and floating action button painted around the screen content (canvas approximation of Scaffold). */
 export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
   const css = (c: ColorValue | undefined, fallback: string): string => {
-    const hex = resolveColorHex(c, theme);
+    const hex = resolveColorHex(c, theme, scheme);
     return hex ? hexToCss(hex) : fallback;
   };
   const Icon = (name: string, size = 24, style?: CSSProperties) => {

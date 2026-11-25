@@ -20,11 +20,12 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { renameProject, setScreenSize } from "@/core/commands";
-import { exportProjectFile } from "@/core/persistence";
+import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
+import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
 import { buildDartExport } from "@/features/code/useDartExport";
 import { saveNow } from "@/features/projects/autosave";
-import { downloadTextFile, basename } from "@/shared/download";
+import { downloadBytes, downloadTextFile, basename } from "@/shared/download";
 import { IconButton } from "@/shared/ui";
 import { SimpleSelect } from "@/components/ui/select";
 import {
@@ -97,6 +98,22 @@ function ExportMenu() {
             className={item}
             onClick={() => {
               setOpen(false);
+              void buildFlutterZip(doc).then(({ bytes, export: result, missingAssets }) => {
+                downloadBytes(`${slugify(doc.name)}-flutter.zip`, bytes as Uint8Array<ArrayBuffer>, "application/zip");
+                const errors = result.allDiagnostics.filter((d) => d.severity === "error").length;
+                if (missingAssets.length) notify("error", `Exported without ${missingAssets.join(", ")}: the image data is no longer in this browser.`);
+                else if (errors) notify("error", `Exported with ${errors} error${errors === 1 ? "" : "s"}. Open Diagnostics to review.`);
+              });
+            }}
+          >
+            Flutter files + images (.zip)
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            onClick={() => {
+              setOpen(false);
               const { files, allDiagnostics } = buildDartExport(doc);
               files.forEach((f, i) => setTimeout(() => downloadTextFile(basename(f.path), f.content), i * 150));
               const errors = allDiagnostics.filter((d) => d.severity === "error").length;
@@ -114,8 +131,10 @@ function ExportMenu() {
             className={item}
             onClick={() => {
               setOpen(false);
-              const { filename, content } = exportProjectFile(doc);
-              downloadTextFile(filename, content, "application/json");
+              void collectAssetFiles(doc).then((assetFiles) => {
+                const { filename, content } = exportProjectFile(doc, assetFiles);
+                downloadTextFile(filename, content, "application/json");
+              });
             }}
           >
             Project JSON (.flutter-ui-studio.json)

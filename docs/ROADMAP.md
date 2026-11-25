@@ -40,7 +40,7 @@ Ordering rules:
 - [x] T022 — Release documentation and deployment
 
 ## Post-MVP (not required for release)
-- [ ] T014 — Assets and image handling *(needs T010, T012, T017)*
+- [x] T014 — Assets and image handling *(needs T010, T012, T017)*
 - [x] T015 — Reusable components and parameters *(needs T008, T013, T016; variants not built)*
 - [x] T023 — Widget property enrichment (Flutter API coverage) and new widgets
 - [x] T024 — Actions (navigation, back, named function calls) and drag-to-move

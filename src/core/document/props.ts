@@ -200,6 +200,22 @@ export const cardPropsSchema = z.strictObject({
   clipBehavior: clipBehaviorSchema.optional(),
 });
 export const opacityPropsSchema = z.strictObject({ opacity: z.number().min(0).max(1) });
+export const BOX_FITS = ["cover", "contain", "fill", "fitWidth", "fitHeight", "none", "scaleDown"] as const;
+export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+
+/** `Image.asset` (an imported asset, by id) or `Image.network` (a URL); with neither, the canvas and export use a placeholder. */
+export const imagePropsSchema = z
+  .strictObject({
+    asset: z.string().min(1).optional(),
+    url: z.string().regex(/^https?:\/\/\S+$/, "Use an http(s) URL").optional(),
+    fit: z.enum(BOX_FITS),
+    width: dimensionSchema.optional(),
+    height: dimensionSchema.optional(),
+    borderRadius: radiusSchema.optional(),
+    semanticLabel: z.string().optional(),
+  })
+  .refine((p) => !(p.asset && p.url), { message: "Choose an asset or a URL, not both", path: ["url"] });
+
 export const aspectRatioPropsSchema = z.strictObject({ aspectRatio: z.number().positive() });
 
 const wrapAlignment = z.enum(["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"]);
@@ -265,6 +281,7 @@ export const propsSchemas = {
   Flexible: flexiblePropsSchema,
   Spacer: spacerPropsSchema,
   Divider: dividerPropsSchema,
+  Image: imagePropsSchema,
   IconButton: iconButtonPropsSchema,
   TextField: textFieldPropsSchema,
   Checkbox: checkboxPropsSchema,

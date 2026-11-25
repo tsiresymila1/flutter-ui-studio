@@ -9,6 +9,7 @@ import { SAFE_AREA } from "./devices";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { canvasScheme } from "@/core/theme";
 import { ScaffoldChrome } from "./ScaffoldChrome";
+import { useAssetUrls } from "./useAssetUrls";
 import { renderNode } from "./preview/render-node";
 
 const PAD = 72;
@@ -65,15 +66,16 @@ export function Canvas() {
   const components = doc.components;
   const isComponent = active.kind === "component";
   const scheme = useMemo(() => canvasScheme(theme.app), [theme.app]);
+  const assetUrls = useAssetUrls(doc.id, doc.assets);
   const scaffold = !isComponent ? active.scaffold : undefined;
   const chrome = scaffoldInsets(scaffold);
   const pageBackground = useMemo(() => {
-    const hex = resolveColorHex(scaffold?.backgroundColor, theme);
+    const hex = resolveColorHex(scaffold?.backgroundColor, theme, scheme);
     return hex ? hexToCss(hex) : scheme.surface;
   }, [scaffold?.backgroundColor, theme, scheme]);
   const preview = useMemo(
-    () => renderNode(expandInstances({ components }, active.root), isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS, { theme, scheme }),
-    [active.root, components, isComponent, theme, scheme],
+    () => renderNode(expandInstances({ components }, active.root), isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS, { theme, scheme, assetUrls, assets: doc.assets }),
+    [active.root, components, isComponent, theme, scheme, assetUrls, doc.assets],
   );
 
   /* Components are as tall as their content: measure it so the scroll area and fit-to-screen know the height. */

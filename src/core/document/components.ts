@@ -63,7 +63,9 @@ export function exposablePropError(node: WidgetNode, path: string): string | nul
   const descriptor = findProperty(node.type as WidgetType, path);
   if (!descriptor) return `"${path}" is not an editable property of ${node.type}`;
   if (!isExposableControl(descriptor.control)) return `${descriptor.label} cannot be a parameter (only text, number, boolean, color, size and spacing properties can)`;
-  if (getPathValue(propsOf(node), path) === undefined) return `Set ${descriptor.label.toLowerCase()} on the widget before exposing it`;
+  const current = getPathValue(propsOf(node), path);
+  if (current === undefined) return `Set ${descriptor.label.toLowerCase()} on the widget before exposing it`;
+  if (typeof current === "object" && current !== null && "role" in current) return `${descriptor.label} follows a theme color role; parameter defaults must be constant, so use a custom color or token`;
   return null;
 }
 

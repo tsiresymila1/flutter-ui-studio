@@ -30,6 +30,13 @@
       "file": "lib/screens/details_screen.dart"
     }
   ],
+  "assets": [
+    {
+      "id": "asset_logo",
+      "path": "assets/images/brand_logo.png",
+      "mimeType": "image/png"
+    }
+  ],
   "routes": [
     {
       "path": "/",

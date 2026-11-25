@@ -167,6 +167,9 @@ export type AssetDefinition = {
 ## Actions
 `Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
 
+## Color roles and assets
+`ColorValue` is `{ hex } | { tokenId } | { role }`; `role` is one of `COLOR_ROLES` (Material 3 `ColorScheme` fields) and resolves through the canvas scheme (`resolveColorHex(color, theme, scheme)`). Assets are metadata in `document.assets` (`addAsset`/`renameAsset`/`deleteAsset`); bytes live in the `AssetStore` (IndexedDB database `flutter-ui-studio-assets`, key `projectId/assetId`). `Image` props: `asset` xor `url`, `fit`, `width`, `height`, `borderRadius`, `semanticLabel`; `asset` is a reference checked like tokens.
+
 ## Screen scaffold
 `ScreenDocument.scaffold` is optional and additive: `{ appBar?, bottomNav?, fab?, drawer?, backgroundColor? }` (`src/core/document/scaffold.ts`). They are structured data, not widget trees. Constraints mirror Flutter: a `NavigationBar` needs 2–5 items and a valid `selectedIndex`; an app bar has at most 4 actions. Colors may be tokens, actions use the shared `Action` value; both are reference-checked (`scaffoldReferences`) on edit and import. Edited with `setScaffoldPart` (one part at a time, coalesced). `scaffoldInsets` gives the chrome heights (56 / 80 px) that the canvas and the layout validator subtract from the screen.
 

@@ -5,6 +5,7 @@ import {
   resolveTextStyle,
   selectableNodeId,
   type Alignment,
+  type AssetDefinition,
   type BoxDecoration,
   type ColorValue,
   type Dimension,
@@ -17,10 +18,16 @@ import { childConstraints, measureFill, withFlexTightness, type Constraints } fr
 import type { MaterialScheme } from "@/core/theme";
 import { PREVIEW_ICONS } from "./icons";
 
-export type RenderContext = { theme: ThemeDefinition; scheme: MaterialScheme };
+export type RenderContext = {
+  theme: ThemeDefinition;
+  scheme: MaterialScheme;
+  /** Browser URLs of the imported images, by asset id (filled in asynchronously by the canvas). */
+  assetUrls?: Readonly<Record<string, string>>;
+  assets?: readonly AssetDefinition[];
+};
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
-  const hex = resolveColorHex(c, ctx.theme);
+  const hex = resolveColorHex(c, ctx.theme, ctx.scheme);
   return hex ? hexToCss(hex) : fallback;
 };
 
@@ -411,6 +418,43 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
 
     case "Spacer":
       return <div key={node.id} {...attrs} style={{ ...BASE, flex: `${node.props.flex} 1 0%`, minWidth: 0, minHeight: 0, ...hidden }} />;
+
+    case "Image": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const src = p.asset ? ctx.assetUrls?.[p.asset] : p.url;
+      const natural = p.asset ? ctx.assets?.find((a) => a.id === p.asset) : undefined;
+      const dim = (value: typeof p.width, fillAxis: boolean, naturalPx: number | undefined) =>
+        fillAxis ? "100%" : typeof value === "number" ? px(value) : naturalPx !== undefined ? px(naturalPx) : "auto";
+      const width = dim(p.width, fill.w, p.height === undefined ? natural?.width : undefined);
+      const height = dim(p.height, fill.h, p.width === undefined ? natural?.height : undefined);
+      const base: CSSProperties = {
+        ...BASE,
+        ...hidden,
+        display: node.editor?.hidden ? "none" : "block",
+        width,
+        height,
+        maxWidth: "100%",
+        borderRadius: p.borderRadius !== undefined ? radiusCss(p.borderRadius) : undefined,
+        overflow: "hidden",
+      };
+      if (!src) {
+        // Like Flutter's Placeholder: a crossed box (missing asset, no source yet, or still loading).
+        return (
+          <div key={node.id} {...attrs} role="img" aria-label={p.semanticLabel ?? "Image placeholder"} style={{ ...base, width: width === "auto" ? 100 : width, height: height === "auto" ? 100 : height, border: `1px solid ${ctx.scheme.outline}`, color: ctx.scheme.outline }}>
+            <svg width="100%" height="100%" preserveAspectRatio="none" aria-hidden>
+              <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" />
+              <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" />
+            </svg>
+          </div>
+        );
+      }
+      const FIT: Record<string, CSSProperties["objectFit"]> = { cover: "cover", contain: "contain", fill: "fill", fitWidth: "cover", fitHeight: "cover", none: "none", scaleDown: "scale-down" };
+      return (
+        // eslint-disable-next-line @next/next/no-img-element -- canvas preview of user images (blob/remote URLs), not a page asset
+        <img key={node.id} {...attrs} src={src} alt={p.semanticLabel ?? ""} draggable={false} referrerPolicy="no-referrer" style={{ ...base, objectFit: FIT[p.fit] }} />
+      );
+    }
 
     case "Divider": {
       const p = node.props;

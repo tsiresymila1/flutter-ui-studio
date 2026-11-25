@@ -60,6 +60,8 @@ export function ControlField({ id, label, control, value, theme, onCommit }: Con
       return <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={onCommit} />;
     case "icon":
       return <IconControl id={id} label={label} value={value as IconName | undefined} onCommit={onCommit} />;
+    case "asset":
+      return <AssetControl id={id} label={label} value={typeof value === "string" ? value : undefined} onCommit={onCommit} />;
     case "radius":
       return <RadiusControl id={id} label={label} value={value as Radius | undefined} onCommit={onCommit} />;
     case "object":
@@ -359,6 +361,26 @@ function ActionControl({
           </p>
         </>
       )}
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+/** Picks one of the project's imported images; imports are managed in the Assets tab. */
+function AssetControl({ id, label, value, onCommit }: { id: string; label: string; value: string | undefined; onCommit: (value: unknown) => string | null }) {
+  const assets = useEditorStore(selectDoc).assets;
+  const [error, setError] = useState<string | null>(null);
+  const missing = value !== undefined && !assets.some((a) => a.id === value);
+  return (
+    <div className="grid gap-1">
+      <SimpleSelect
+        id={id}
+        label={label}
+        value={value ?? ""}
+        options={[{ value: "", label: assets.length === 0 ? "No images imported" : "None" }, ...assets.map((a) => ({ value: a.id, label: a.name })), ...(missing ? [{ value, label: "Missing asset" }] : [])]}
+        onValueChange={(v) => setError(onCommit(v === "" ? undefined : v))}
+      />
+      {assets.length === 0 && <p className="text-[11px] text-[var(--studio-muted)]">Import images in the Assets tab, or use a URL.</p>}
       <FieldError id={`${id}-err`} message={error} />
     </div>
   );

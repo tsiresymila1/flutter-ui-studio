@@ -12,19 +12,36 @@ export function slugify(name: string): string {
   return slug || "project";
 }
 
-export function exportProjectFile(doc: ProjectDocument): { filename: string; content: string } {
-  return { filename: `${slugify(doc.name)}${PROJECT_FILE_EXTENSION}`, content: `${JSON.stringify(serializeProject(doc), null, 2)}\n` };
+/** Image bytes embedded in a project file, as base64 by asset id (the document itself only holds metadata). */
+export type AssetFiles = Record<string, string>;
+
+export function exportProjectFile(doc: ProjectDocument, assetFiles: AssetFiles = {}): { filename: string; content: string } {
+  const body = serializeProject(doc) as Record<string, unknown>;
+  const withAssets = Object.keys(assetFiles).length > 0 ? { ...body, assetFiles } : body;
+  return { filename: `${slugify(doc.name)}${PROJECT_FILE_EXTENSION}`, content: `${JSON.stringify(withAssets, null, 2)}\n` };
 }
 
+export type ParsedProjectFile = ParseResult & { assetFiles?: AssetFiles };
+
 /** Treats the file as untrusted: invalid JSON, wrong shape, and unsupported versions all return readable errors. */
-export function parseProjectFile(text: string): ParseResult {
+export function parseProjectFile(text: string): ParsedProjectFile {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (error) {
     return { ok: false, errors: [{ path: "", message: `Invalid JSON: ${error instanceof Error ? error.message : "unreadable file"}` }] };
   }
-  return parseProject(raw);
+  // `assetFiles` sits beside the document, not inside its schema: peel it off before validating the document.
+  let assetFiles: AssetFiles | undefined;
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw) && "assetFiles" in raw) {
+    const { assetFiles: embedded, ...rest } = raw as Record<string, unknown>;
+    raw = rest;
+    if (typeof embedded === "object" && embedded !== null && !Array.isArray(embedded)) {
+      assetFiles = Object.fromEntries(Object.entries(embedded).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    }
+  }
+  const parsed = parseProject(raw);
+  return parsed.ok && assetFiles ? { ...parsed, assetFiles } : parsed;
 }
 
 /** "Name", "Name (2)", "Name (3)"… so an import never collides with an existing project name. */

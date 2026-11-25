@@ -1,8 +1,9 @@
 "use client";
 
 import { Infinity as InfinityIcon, Link2, Unlink2, X } from "lucide-react";
-import { useId, useState } from "react";
-import type { ColorValue, Dimension, EdgeInsets, PropertyControl, ThemeDefinition } from "@/core/document";
+import { useId, useMemo, useState } from "react";
+import { COLOR_ROLES, type ColorValue, type Dimension, type EdgeInsets, type PropertyControl, type ThemeDefinition } from "@/core/document";
+import { canvasScheme } from "@/core/theme";
 import { SimpleSelect } from "@/components/ui/select";
 
 export type ControlProps<V> = {
@@ -162,24 +163,33 @@ export function ColorControl({
 }: ControlProps<ColorValue | undefined> & { theme: ThemeDefinition }) {
   const hex = value && "hex" in value ? value.hex : undefined;
   const tokenId = value && "tokenId" in value ? value.tokenId : "";
+  const role = value && "role" in value ? value.role : undefined;
   const { value: draft, setDraft, reset } = useDraft(hex ?? "");
   const [error, setError] = useState<string | null>(null);
   const customValue = "__custom__";
 
+  const scheme = useMemo(() => canvasScheme(theme.app), [theme.app]);
   const tokenValue = theme.colors.find((t) => t.id === tokenId);
-  const swatch = hex ?? tokenValue?.value ?? "#000000";
+  const swatch = hex ?? tokenValue?.value ?? (role ? scheme[role] : undefined) ?? "#000000";
+  const source = role ? `role:${role}` : tokenId ? `token:${tokenId}` : customValue;
 
   return (
     <div className="grid gap-1">
-      {theme.colors.length > 0 && (
-        <SimpleSelect
-          label={`${label} source`}
-          value={tokenId || customValue}
-          options={[{ value: customValue, label: "Custom color" }, ...theme.colors.map((t) => ({ value: t.id, label: `Token: ${t.name}` }))]}
-          onValueChange={(v) => setError(onCommit(v === customValue ? { hex: tokenValue?.value ?? "#000000" } : { tokenId: v }))}
-        />
-      )}
-      {!tokenId && (
+      <SimpleSelect
+        label={`${label} source`}
+        value={source}
+        options={[
+          { value: customValue, label: "Custom color" },
+          ...theme.colors.map((t) => ({ value: `token:${t.id}`, label: `Token: ${t.name}` })),
+          ...COLOR_ROLES.map((r) => ({ value: `role:${r}`, label: `Theme: ${r}` })),
+        ]}
+        onValueChange={(v) => {
+          if (v === customValue) setError(onCommit({ hex: swatch.length === 7 || swatch.length === 9 ? swatch.toUpperCase() : "#000000" }));
+          else if (v.startsWith("role:")) setError(onCommit({ role: v.slice(5) }));
+          else setError(onCommit({ tokenId: v.slice(6) }));
+        }}
+      />
+      {!tokenId && !role && (
         <div className="flex items-center gap-1.5">
           <input
             type="color"
@@ -214,6 +224,12 @@ export function ColorControl({
         <div className="flex items-center gap-2 text-xs text-[var(--studio-muted)]">
           <span className="inline-block h-4 w-4 rounded border border-[var(--studio-border)]" style={{ background: tokenValue?.value.slice(0, 7) }} aria-hidden />
           {tokenValue ? tokenValue.value : "Missing token"}
+        </div>
+      )}
+      {role && (
+        <div className="flex items-center gap-2 text-xs text-[var(--studio-muted)]">
+          <span className="inline-block h-4 w-4 rounded border border-[var(--studio-border)]" style={{ background: scheme[role] }} aria-hidden />
+          colorScheme.{role} · follows the app theme
         </div>
       )}
       <FieldError id={`${id}-err`} message={error} />

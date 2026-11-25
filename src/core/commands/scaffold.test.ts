@@ -131,3 +131,35 @@ describe("scaffold codegen", () => {
     expect(dart(sample, "lib/screens/home_screen.dart")).toMatch(/Scaffold\(\s*body:/);
   });
 });
+
+describe("theme color roles", () => {
+  it("exports a role as Theme.of(context).colorScheme.<role>", () => {
+    const src = dart();
+    expect(src).toContain("backgroundColor: Theme.of(context).colorScheme.tertiaryContainer");
+    expect(src).toContain("activeColor: Theme.of(context).colorScheme.tertiary");
+  });
+
+  it("resolves a role through the scheme, which follows the seed", async () => {
+    const { resolveColorHex } = await import("@/core/document");
+    const { schemeFromSeed } = await import("@/core/theme");
+    const role = { role: "primary" } as const;
+    expect(resolveColorHex(role, doc.theme, undefined)).toBeUndefined();
+    const purple = resolveColorHex(role, doc.theme, schemeFromSeed("#6750A4", false));
+    const teal = resolveColorHex(role, doc.theme, schemeFromSeed("#00796B", false));
+    expect(purple).toBe("#65558F");
+    expect(teal).not.toBe(purple);
+  });
+
+  it("rejects roles where Dart needs a constant: theme text styles and component parameter defaults", async () => {
+    const { updateTextStyleToken, setNodeProp, exposeComponentProp } = await import("./index");
+    expect(updateTextStyleToken(doc, "tok_title", { style: { color: { role: "primary" } } }).ok).toBe(false);
+    const bad = structuredClone(doc);
+    bad.theme.textStyles[0].style.color = { role: "primary" };
+    expect(validateInvariants(bad).some((i) => i.message.includes("color role"))).toBe(true);
+    const withRole = setNodeProp(doc, "pc-price", "style.color", { role: "primary" });
+    if (!withRole.ok) throw new Error(withRole.error.message);
+    const exposed = exposeComponentProp(withRole.doc, "cmp_product", { nodeId: "pc-price", prop: "style.color" });
+    expect(exposed.ok).toBe(false);
+    expect(!exposed.ok && exposed.error.message).toContain("theme color role");
+  });
+});

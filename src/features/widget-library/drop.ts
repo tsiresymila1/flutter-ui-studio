@@ -3,7 +3,8 @@ import { createWidgetNode, locateNodeInProject, type ProjectDocument, type Widge
 
 /** What is being dragged: a new widget, a new component instance, or an existing node. */
 export type DragSubject =
-  | { kind: "widget"; type: WidgetType }
+  /** `props` are merged over the widget's defaults (e.g. an Image created from an asset). */
+  | { kind: "widget"; type: WidgetType; props?: Record<string, unknown> }
   | { kind: "component"; componentId: string }
   | { kind: "node"; nodeId: string };
 
@@ -22,7 +23,8 @@ type Candidate = { parentId: string; index: number; placement: DropPlacement };
 export function dropCommand(subject: DragSubject, parentId: string, index: number): (doc: ProjectDocument) => CommandResult {
   return (doc) => {
     if (subject.kind === "node") return moveNode(doc, { nodeId: subject.nodeId, newParentId: parentId, index });
-    const node = subject.kind === "widget" ? createWidgetNode(subject.type) : createInstanceNode(subject.componentId);
+    const created = subject.kind === "widget" ? createWidgetNode(subject.type) : createInstanceNode(subject.componentId);
+    const node = subject.kind === "widget" && subject.props && created.type !== "Unsupported" ? ({ ...created, props: { ...created.props, ...subject.props } } as typeof created) : created;
     return insertNode(doc, { parentId, node, index });
   };
 }

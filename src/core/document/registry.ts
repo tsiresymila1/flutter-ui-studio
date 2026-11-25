@@ -1,5 +1,5 @@
 import type { ZodType } from "zod";
-import { KEYBOARD_TYPES, propsSchemas, WIDGET_TYPES, type PropsMap, type WidgetType } from "./props";
+import { BOX_FITS, KEYBOARD_TYPES, propsSchemas, WIDGET_TYPES, type PropsMap, type WidgetType } from "./props";
 import { ALIGNMENTS } from "./values";
 import type { Action, BoxDecoration, ColorValue, TextStyleProps } from "./values";
 
@@ -20,6 +20,8 @@ export type PropertyControl =
   | { kind: "radius" }
   /** A Material icon from the curated set, chosen from a searchable grid. */
   | { kind: "icon" }
+  /** An imported asset, chosen from the project's assets (stored as the asset id). */
+  | { kind: "asset" }
   /** What happens on an interaction: go to a screen, go back, or call a named function. `call` limits it to functions. */
   | { kind: "action"; allow: "any" | "call" }
   | { kind: "textStyleToken" }
@@ -456,6 +458,27 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     ],
     codegenKey: "Divider",
     collectReferences: (p) => ({ colorTokenIds: colorRefs(p.color) }),
+  },
+  Image: {
+    type: "Image",
+    displayName: "Image",
+    category: "basic",
+    description: "A picture from an imported asset or a URL, with fit, size and rounded corners.",
+    icon: "ImageIcon",
+    propsSchema: propsSchemas.Image,
+    defaultProps: () => ({ fit: "cover" as const, width: 120, height: 120 }),
+    childRule: "none",
+    properties: [
+      { path: "asset", label: "Asset", group: "style", control: { kind: "asset" } },
+      { path: "url", label: "URL", group: "style", control: { kind: "text" }, optional: true, initial: "https://example.com/image.png" },
+      { path: "fit", label: "Fit", group: "style", control: { kind: "select", options: opt(BOX_FITS) } },
+      { path: "width", label: "Width", group: "size", control: { kind: "dimension" }, optional: true, initial: 120 },
+      { path: "height", label: "Height", group: "size", control: { kind: "dimension" }, optional: true, initial: 120 },
+      { path: "borderRadius", label: "Radius", group: "style", control: { kind: "radius" }, optional: true, initial: 12 },
+      { path: "semanticLabel", label: "Description", group: "behavior", control: { kind: "text" }, optional: true, initial: "" },
+    ],
+    codegenKey: "Image",
+    collectReferences: (p) => ({ assetIds: p.asset ? [p.asset] : [] }),
   },
   IconButton: {
     type: "IconButton",

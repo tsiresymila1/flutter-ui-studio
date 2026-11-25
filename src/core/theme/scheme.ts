@@ -1,25 +1,8 @@
 import { Hct, MaterialDynamicColors, SchemeTonalSpot, argbFromHex, hexFromArgb } from "@material/material-color-utilities";
-import type { AppTheme } from "@/core/document";
+import { COLOR_ROLES, type AppTheme, type ColorRole } from "@/core/document";
 
-/** The Material 3 color roles the canvas preview paints with (`#RRGGBB`). */
-export type MaterialScheme = {
-  isDark: boolean;
-  primary: string;
-  onPrimary: string;
-  primaryContainer: string;
-  onPrimaryContainer: string;
-  secondaryContainer: string;
-  onSecondaryContainer: string;
-  surface: string;
-  onSurface: string;
-  onSurfaceVariant: string;
-  outline: string;
-  outlineVariant: string;
-  surfaceContainerLow: string;
-  surfaceContainer: string;
-  surfaceContainerHighest: string;
-  error: string;
-};
+/** One `#RRGGBB` color per Material 3 role (`ColorScheme` field of the same name). */
+export type MaterialScheme = Record<ColorRole, string> & { isDark: boolean };
 
 /** What the canvas used before app themes existed (Material 3 baseline); kept for projects without `theme.app`. */
 export const BASELINE_SCHEME: MaterialScheme = {
@@ -28,36 +11,32 @@ export const BASELINE_SCHEME: MaterialScheme = {
   onPrimary: "#FFFFFF",
   primaryContainer: "#EADDFF",
   onPrimaryContainer: "#21005D",
+  secondary: "#625B71",
+  onSecondary: "#FFFFFF",
   secondaryContainer: "#E8DEF8",
   onSecondaryContainer: "#1D192B",
+  tertiary: "#7D5260",
+  onTertiary: "#FFFFFF",
+  tertiaryContainer: "#FFD8E4",
+  onTertiaryContainer: "#31111D",
+  error: "#B3261E",
+  onError: "#FFFFFF",
+  errorContainer: "#F9DEDC",
+  onErrorContainer: "#410E0B",
   surface: "#FFFFFF",
   onSurface: "#1C1B1F",
   onSurfaceVariant: "#49454F",
-  outline: "#79747E",
-  outlineVariant: "#CAC4D0",
+  surfaceContainerLowest: "#FFFFFF",
   surfaceContainerLow: "#F7F2FA",
   surfaceContainer: "#F3EDF7",
+  surfaceContainerHigh: "#ECE6F0",
   surfaceContainerHighest: "#E6E0E9",
-  error: "#B3261E",
+  outline: "#79747E",
+  outlineVariant: "#CAC4D0",
+  inverseSurface: "#313033",
+  onInverseSurface: "#F4EFF4",
+  inversePrimary: "#D0BCFF",
 };
-
-const ROLES = [
-  "primary",
-  "onPrimary",
-  "primaryContainer",
-  "onPrimaryContainer",
-  "secondaryContainer",
-  "onSecondaryContainer",
-  "surface",
-  "onSurface",
-  "onSurfaceVariant",
-  "outline",
-  "outlineVariant",
-  "surfaceContainerLow",
-  "surfaceContainer",
-  "surfaceContainerHighest",
-  "error",
-] as const;
 
 const cache = new Map<string, MaterialScheme>();
 
@@ -72,7 +51,11 @@ export function schemeFromSeed(seedHex: string, dark: boolean): MaterialScheme {
   const seed = argbFromHex(`#${seedHex.slice(-6)}`);
   const dynamic = new SchemeTonalSpot(Hct.fromInt(seed), dark, 0);
   const out = { isDark: dark } as MaterialScheme;
-  for (const role of ROLES) out[role] = hexFromArgb(MaterialDynamicColors[role].getArgb(dynamic)).toUpperCase();
+  for (const role of COLOR_ROLES) {
+    // Material Color Utilities names this role `inverseOnSurface`; Flutter's ColorScheme calls it `onInverseSurface`.
+    const dynamicColor = MaterialDynamicColors[role === "onInverseSurface" ? "inverseOnSurface" : role];
+    out[role] = hexFromArgb(dynamicColor.getArgb(dynamic)).toUpperCase();
+  }
   cache.set(key, out);
   return out;
 }

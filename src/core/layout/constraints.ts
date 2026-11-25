@@ -159,6 +159,8 @@ function computeFill(node: WidgetNode, c: Constraints): Fill {
       const { minWidth, minHeight } = node.props;
       return { w: minWidth === "infinity" && c.boundedW, h: minHeight === "infinity" && c.boundedH };
     }
+    case "Image":
+      return { w: node.props.width === "infinity" && c.boundedW, h: node.props.height === "infinity" && c.boundedH };
     case "Divider":
     case "TextField":
       return { w: c.boundedW, h: false };

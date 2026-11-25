@@ -137,6 +137,11 @@ export function setNodeProps(doc: ProjectDocument, nodeId: string, props: unknow
       (e) => e.target.nodeId === nodeId && getPathValue(parsed.data, e.target.prop) === undefined,
     );
     if (orphaned) return fail("exposed-prop", `"${orphaned.label}" is a component parameter; remove the parameter before clearing this property`);
+    const roleValued = component?.exposedProps.find((e) => {
+      const v = e.target.nodeId === nodeId ? getPathValue(parsed.data, e.target.prop) : undefined;
+      return typeof v === "object" && v !== null && "role" in v;
+    });
+    if (roleValued) return fail("exposed-prop", `"${roleValued.label}" is a component parameter and its default must be a constant color; use a custom color or token instead of a theme role`);
   }
 
   const next = produce(doc, (draft) => {
