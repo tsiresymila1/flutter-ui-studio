@@ -172,7 +172,8 @@ export function Toolbar({
         <span className="hidden shrink-0 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-accent)] xl:inline">Flutter UI Studio</span>
         <input
           aria-label="Project name"
-          className="studio-input h-7 w-36 shrink-0 border-transparent bg-transparent font-medium hover:border-[var(--studio-border)]"
+          // `.studio-input` sets width:100% outside Tailwind's cascade layer, so the width needs `!` to win.
+          className="studio-input h-7 w-40! max-w-40! shrink-0 truncate border-transparent bg-transparent font-medium hover:border-[var(--studio-border)]"
           value={nameDraft}
           onChange={(e) => setNameEdit(e.target.value)}
           onBlur={() => {
