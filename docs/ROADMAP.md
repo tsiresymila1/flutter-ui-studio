@@ -44,7 +44,7 @@ Ordering rules:
 - [x] T015 — Reusable components and parameters *(needs T008, T013, T016; includes content slots and variants)*
 - [x] T023 — Widget property enrichment (Flutter API coverage) and new widgets
 - [x] T024 — Actions (navigation, back, named function calls) and drag-to-move
-- [ ] T018 — Flutter Web preview integration
+- [x] T018 — Flutter Web preview integration
 - [ ] T021 — Performance, large trees, and reliability
 
 ## Execution order (summary)

@@ -66,6 +66,9 @@ Every color property has a **source** list: *Custom color*, your *Tokens*, or **
 ## Actions as component parameters
 In a component, select a widget that has an action (Button *On press*, Switch *On change*, ListTile *On tap*, …) and press ◆ next to it: the action becomes a parameter. Each instance can then set its own action (go to screen, go back, call a function) in the Inspector; if it sets none, the component's own action runs. Exported as a nullable callback (`final VoidCallback? onBuy;`, `ValueChanged<double>?` for sliders…) used as `onPressed: onBuy ?? (<component action>)`. A parameter whose name equals an action function gets a numeric suffix so it never shadows that function. Variants cannot set action parameters (Dart needs a constant there).
 
+## Preview with real Flutter
+Toolbar → **Preview** opens DartPad (dartpad.dev) inside the editor with your whole app merged into one file; press **Run** there. Stored images up to 256 KB are embedded (larger ones show as placeholders and are listed). It needs internet and runs the *exported* code, so it shows exactly what Flutter renders, unlike the approximate canvas. **Copy source** copies the merged file if you prefer to paste it into DartPad yourself.
+
 ## Route parameters and nested routes
 - A screen route may contain `:param` segments: `/product/:id`. The screen receives them as required `String` fields; use **`{{id}}`** in a Text, Button label, ListTile, RadioGroup option or Image URL of that screen (the canvas shows `‹id›`). The first screen (the app's start page) cannot have parameters.
 - A **Go to screen** action to such a screen shows one input per parameter; values are percent-encoded at run time and may use `{{field}}` inside a list item (e.g. `id = {{name}}`). A missing value is a diagnostic.

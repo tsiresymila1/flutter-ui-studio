@@ -60,6 +60,8 @@ export type GenerateOptions = {
   spacing?: "parameter" | "sizedBox";
   /** Also emit what a runnable project needs: `pubspec.yaml`, `lib/main.dart` and `lib/app.dart` (always). */
   project?: boolean;
+  /** Preview only: asset id → base64 bytes. Images are then embedded (`Image.memory`) instead of read from `assets/`. */
+  previewAssets?: Readonly<Record<string, string>>;
 };
 
 export type ExportFile = { path: string; content: string };
@@ -116,6 +118,8 @@ type Ctx = {
   rowDepth: number;
   /** Route parameters of the screen being generated (`/product/:id` → `id`): available as `{{id}}`. */
   screenParams: ReadonlySet<string>;
+  /** The file uses `base64Decode` (embedded preview images). */
+  usesConvert: boolean;
   /** Highest Flutter version a generated feature needs (3.32 for RadioGroup); raises the manifest and pubspec floors. */
   needsFlutter: number;
   /** While generating a component body: the node that receives the instance's `child`/`children`. */
@@ -605,8 +609,15 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     case "Image": {
       const p = node.props;
       const args: DartArg[] = [];
-      let ctor: "Image.asset" | "Image.network" | null = null;
-      if (p.asset) {
+      let ctor: "Image.asset" | "Image.network" | "Image.memory" | null = null;
+      if (p.asset && ctx.options.previewAssets[p.asset]) {
+        // Preview: the bytes travel inside the source (DartPad has no assets folder).
+        ctor = "Image.memory";
+        ctx.usesConvert = true;
+        args.push(positional(raw(`base64Decode('${ctx.options.previewAssets[p.asset]}')`)));
+      } else if (p.asset && Object.keys(ctx.options.previewAssets).length > 0) {
+        // Preview without the bytes of this asset: a placeholder is more honest than a failing Image.asset.
+      } else if (p.asset) {
         const path = ctx.assetPaths.get(p.asset);
         if (path) {
           ctor = "Image.asset";
@@ -990,7 +1001,7 @@ function importBlock(ctx: Ctx, fromDir: "screens" | "widgets"): string[] {
   }
   if (ctx.usesActions) relative.push(ACTIONS_IMPORT);
   relative.sort();
-  const lines = [`import '${MATERIAL_IMPORT}';`];
+  const lines = [...(ctx.usesConvert ? ["import 'dart:convert';"] : []), `import '${MATERIAL_IMPORT}';`];
   if (ctx.usesRouter) lines.push(`import '${GO_ROUTER_IMPORT}';`);
   if (relative.length) lines.push("", ...relative.map((r) => `import '${r}';`));
   return lines;
@@ -1006,6 +1017,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string })
   ctx.rowScope = null;
   ctx.rowDepth = 0;
   ctx.screenParams = new Set();
+  ctx.usesConvert = false;
   ctx.usesActions = false;
 }
 
@@ -1472,7 +1484,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const stubNames = callNames(doc);
   const ctx: Ctx = {
     doc,
-    options: { spacing: options.spacing ?? "parameter", project: options.project ?? false },
+    options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {} },
     tokens: buildTokenNames(doc),
     diagnostics,
     screenId: "",
@@ -1484,6 +1496,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     rowDepth: 0,
     screenParams: new Set(),
     needsFlutter: 0,
+    usesConvert: false,
     slots: new Map(),
     usedComponents: new Set(),
     usesRouter: false,

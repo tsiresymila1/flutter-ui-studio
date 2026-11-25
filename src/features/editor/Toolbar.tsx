@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
+import { PreviewDialog } from "@/features/code/PreviewDialog";
 import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
 import { buildDartExport } from "@/features/code/useDartExport";
 import { saveNow } from "@/features/projects/autosave";
@@ -164,6 +165,7 @@ export function Toolbar({
 
   const deviceId = matchDevice(screen.width, screen.height);
   const [nameEdit, setNameEdit] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const nameDraft = nameEdit ?? doc.name;
 
   return (
@@ -223,10 +225,10 @@ export function Toolbar({
         <IconButton label="Toggle code panel" icon={PanelBottom} pressed={bottomOpen} onClick={() => (bottomOpen ? setBottomOpen(false) : openBottom("code"))} />
         <IconButton label="Toggle inspector" icon={PanelRight} pressed={panels.right} onClick={panels.toggleRight} />
         <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
-        <button type="button" className="studio-btn hidden xl:inline-flex" disabled title="Flutter Web preview — coming soon" aria-label="Preview (coming soon)">
+        <button type="button" className="studio-btn hidden xl:inline-flex" title="Run the app with real Flutter in DartPad" onClick={() => setPreviewOpen(true)}>
           <Play size={13} aria-hidden /> Preview
-          <span className="rounded bg-[var(--studio-panel-2)] px-1 text-[10px] text-[var(--studio-muted)]">soon</span>
         </button>
+        <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />
         <ExportMenu />
       </div>
     </header>

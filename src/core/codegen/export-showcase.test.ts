@@ -13,3 +13,11 @@ it("writes the showcase export to $DUMP_DIR (used by scripts/flutter-check.sh; n
     writeFileSync(p, f.content);
   }
 });
+
+it("writes the single-file preview source to $PREVIEW_FILE (used to compile-check it with Flutter; no-op otherwise)", async () => {
+  const out = process.env.PREVIEW_FILE;
+  if (!out) return;
+  const { buildPreviewSource } = await import("@/features/code/preview-source");
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  writeFileSync(out, buildPreviewSource(createShowcaseProject(), { asset_logo: png }).source);
+});
