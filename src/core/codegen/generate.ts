@@ -673,8 +673,8 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.hintText !== undefined) d.push(named("hintText", v("hintText", () => dartString(p.hintText as string))));
       if (p.helperText !== undefined) d.push(named("helperText", v("helperText", () => dartString(p.helperText as string))));
       if (p.errorText !== undefined) d.push(named("errorText", v("errorText", () => dartString(p.errorText as string))));
-      if (p.prefixIcon) d.push(named("prefixIcon", iconExpr(p.prefixIcon, ctx, node.id, { color: p.prefixIconColor })));
-      if (p.suffixIcon) d.push(named("suffixIcon", iconExpr(p.suffixIcon, ctx, node.id, { color: p.suffixIconColor })));
+      if (p.prefixIcon) d.push(named("prefixIcon", iconExpr(p.prefixIcon, ctx, node.id, { color: p.prefixIconColor, size: p.prefixIconSize })));
+      if (p.suffixIcon) d.push(named("suffixIcon", iconExpr(p.suffixIcon, ctx, node.id, { color: p.suffixIconColor, size: p.suffixIconSize })));
       if (p.border === "outline") d.push(named("border", call("OutlineInputBorder")));
       if (p.border === "none") d.push(named("border", raw("InputBorder.none")));
       if (p.filled) d.push(named("filled", raw("true")));

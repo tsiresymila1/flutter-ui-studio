@@ -21,6 +21,21 @@ describe("constraints", () => {
     expect(childConstraints(col, child, SCREEN_CONSTRAINTS)).toEqual({ boundedW: true, boundedH: false });
   });
 
+  it("hands `stretch` children a tight cross axis", () => {
+    const stretch = (type: "Column" | "Row") => {
+      const n = createWidgetNode(type);
+      n.props.crossAxisAlignment = "stretch";
+      return n;
+    };
+    const box = createWidgetNode("Container");
+    expect(childConstraints(stretch("Column"), box, SCREEN_CONSTRAINTS)).toMatchObject({ tightW: true });
+    expect(childConstraints(stretch("Row"), box, SCREEN_CONSTRAINTS)).toMatchObject({ tightH: true });
+    expect(childConstraints(createWidgetNode("Column"), box, SCREEN_CONSTRAINTS).tightW).toBeUndefined();
+    // A Container without a size fills the stretched axis; with `start` it wraps its content.
+    expect(measureFill(box, childConstraints(stretch("Column"), box, SCREEN_CONSTRAINTS)).w).toBe(true);
+    expect(measureFill(box, childConstraints(createWidgetNode("Column"), box, SCREEN_CONSTRAINTS)).w).toBe(false);
+  });
+
   it("gives Expanded children the bounded main axis", () => {
     const col = createWidgetNode("Column");
     expect(childConstraints(col, createWidgetNode("Expanded"), SCREEN_CONSTRAINTS)).toMatchObject({ boundedH: true });

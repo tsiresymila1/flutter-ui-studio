@@ -2,7 +2,7 @@
 
 import { Infinity as InfinityIcon, Link2, Unlink2, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import { COLOR_ROLES, type ColorValue, type Dimension, type EdgeInsets, type PropertyControl, type ThemeDefinition } from "@/core/document";
+import { COLOR_ROLES, hexOpacity, hexWithOpacity, type ColorValue, type Dimension, type EdgeInsets, type PropertyControl, type ThemeDefinition } from "@/core/document";
 import { canvasScheme } from "@/core/theme";
 import { SimpleSelect } from "@/components/ui/select";
 
@@ -152,6 +152,18 @@ export function BooleanControl({ id, label, value, onCommit }: ControlProps<bool
   );
 }
 
+/** Opacity slider (0–100 %) for a color; the native color input has no alpha channel. */
+export function OpacityControl({ label, hex, onChange }: { label: string; hex: string; onChange: (hex: string) => void }) {
+  const pct = hexOpacity(hex);
+  return (
+    <div className="flex items-center gap-1.5 text-xs text-[var(--studio-muted)]">
+      <span aria-hidden>Opacity</span>
+      <input type="range" min={0} max={100} step={1} aria-label={`${label} opacity`} className="min-w-0 flex-1 accent-[var(--studio-accent)]" value={pct} onChange={(e) => onChange(hexWithOpacity(hex, Number(e.target.value)))} />
+      <span className="w-9 text-right tabular-nums">{pct}%</span>
+    </div>
+  );
+}
+
 const HEX_RE = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 
 export function ColorControl({
@@ -196,7 +208,7 @@ export function ColorControl({
             aria-label={`${label} picker`}
             className="h-7 w-8 shrink-0 cursor-pointer rounded border border-[var(--studio-border)] bg-transparent p-0.5"
             value={swatch.slice(0, 1) + swatch.slice(-6)}
-            onChange={(e) => setError(onCommit({ hex: e.target.value.toUpperCase() }))}
+            onChange={(e) => setError(onCommit({ hex: hexWithOpacity(e.target.value, hexOpacity(swatch)) }))}
           />
           <input
             id={id}
@@ -220,6 +232,7 @@ export function ColorControl({
           />
         </div>
       )}
+      {!tokenId && !role && hex && <OpacityControl label={label} hex={hex} onChange={(next) => setError(onCommit({ hex: next }))} />}
       {tokenId && (
         <div className="flex items-center gap-2 text-xs text-[var(--studio-muted)]">
           <span className="inline-block h-4 w-4 rounded border border-[var(--studio-border)]" style={{ background: tokenValue?.value.slice(0, 7) }} aria-hidden />

@@ -6,6 +6,8 @@ import {
   createWidgetNode,
   getNodePath,
   getWidgetDefinition,
+  hexOpacity,
+  hexWithOpacity,
   listLibraryDefinitions,
   propsSchemas,
   locateNode,
@@ -14,6 +16,17 @@ import {
   serializeProject,
   type ProjectDocument,
 } from "./index";
+
+describe("color opacity", () => {
+  it("converts between percent and #AARRGGBB", () => {
+    expect(hexOpacity("#FF0000")).toBe(100);
+    expect(hexOpacity("#80FF0000")).toBe(50);
+    expect(hexWithOpacity("#FF0000", 50)).toBe("#80FF0000");
+    expect(hexWithOpacity("#80FF0000", 100)).toBe("#FF0000");
+    expect(hexWithOpacity("#80FF0000", 0)).toBe("#00FF0000");
+    expect(hexWithOpacity("#ff0000", 200)).toBe("#FF0000");
+  });
+});
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 

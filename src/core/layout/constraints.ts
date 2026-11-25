@@ -21,9 +21,10 @@ export function childConstraints(parent: WidgetNode, child: WidgetNode, c: Const
   switch (parent.type) {
     case "Column":
       // Flex children share the bounded height; everything else is measured with an unbounded main axis.
-      return { boundedW: c.boundedW, boundedH: isFlexChild(child) ? c.boundedH : false };
+      // `stretch` hands every child a *tight* cross axis.
+      return { boundedW: c.boundedW, boundedH: isFlexChild(child) ? c.boundedH : false, ...(parent.props.crossAxisAlignment === "stretch" && c.boundedW && { tightW: true }) };
     case "Row":
-      return { boundedW: isFlexChild(child) ? c.boundedW : false, boundedH: c.boundedH };
+      return { boundedW: isFlexChild(child) ? c.boundedW : false, boundedH: c.boundedH, ...(parent.props.crossAxisAlignment === "stretch" && c.boundedH && { tightH: true }) };
     case "Container":
     case "SizedBox": {
       // A fixed (or infinite, when bounded) size is a *tight* constraint for the child: `SizedBox(width: 200, child: Button)`

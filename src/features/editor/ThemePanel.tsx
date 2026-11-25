@@ -11,6 +11,8 @@ import {
   updateColorToken,
   updateTextStyleToken,
 } from "@/core/commands";
+import { hexOpacity, hexWithOpacity } from "@/core/document";
+import { OpacityControl } from "@/features/inspector/controls";
 import { selectDoc, useEditorStore } from "./store";
 import { PanelHeader } from "@/shared/ui";
 import { SimpleSelect } from "@/components/ui/select";
@@ -106,13 +108,16 @@ export function ThemePanel() {
           {theme.colors.length === 0 && <p className="text-xs text-[var(--studio-muted)]">No colors yet. Tokens let you restyle every widget that uses them at once.</p>}
           <ul className="grid gap-1.5">
             {theme.colors.map((t) => (
-              <li key={t.id} className="flex items-center gap-1.5">
-                <input type="color" aria-label={`${t.name} color`} className="h-7 w-8 shrink-0 rounded border border-[var(--studio-border)] bg-transparent p-0.5" value={`#${t.value.slice(-6)}`} onChange={(e) => run((d) => updateColorToken(d, t.id, { value: t.value.length === 9 ? `#${t.value.slice(1, 3)}${e.target.value.slice(1)}` : e.target.value }))} />
+              <li key={t.id} className="grid gap-1">
+                <div className="flex items-center gap-1.5">
+                <input type="color" aria-label={`${t.name} color`} className="h-7 w-8 shrink-0 rounded border border-[var(--studio-border)] bg-transparent p-0.5" value={`#${t.value.slice(-6)}`} onChange={(e) => run((d) => updateColorToken(d, t.id, { value: hexWithOpacity(e.target.value, hexOpacity(t.value)) }))} />
                 <input className="studio-input flex-1" aria-label={`Name of color token ${t.name}`} value={t.name} onChange={(e) => run((d) => updateColorToken(d, t.id, { name: e.target.value }))} />
                 <code className="w-[72px] shrink-0 truncate text-[11px] text-[var(--studio-muted)]">{t.value}</code>
                 <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label={`Delete color token ${t.name}`} onClick={() => run((d) => deleteColorToken(d, t.id))}>
                   <Trash2 size={12} aria-hidden />
                 </button>
+                </div>
+                <OpacityControl label={`${t.name} color`} hex={t.value} onChange={(value) => run((d) => updateColorToken(d, t.id, { value }))} />
               </li>
             ))}
           </ul>

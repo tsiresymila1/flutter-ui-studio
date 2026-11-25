@@ -95,6 +95,17 @@ describe("generateDart", () => {
     expect(home).toContain("Text('\\'); evil(); //\\${danger}')");
   });
 
+  it("exports TextField icon size and color on the decoration icons", () => {
+    const doc = createProject("Icons");
+    const field = createWidgetNode("TextField");
+    Object.assign(field.props, { prefixIcon: "search", prefixIconSize: 18, prefixIconColor: { hex: "#80FF0000" }, suffixIcon: "visibility", suffixIconSize: 32 });
+    const res = insertNode(doc, { parentId: doc.screens[0].root.id, node: field });
+    if (!res.ok) throw new Error(res.error.message);
+    const home = generateDart(res.doc).files.find((f) => f.path.endsWith("home_screen.dart"))?.content ?? "";
+    expect(home).toMatch(/prefixIcon: Icon\(\s*Icons\.search,\s*size: 18,\s*color: Color\(0x80FF0000\)/);
+    expect(home).toMatch(/suffixIcon: Icon\(\s*Icons\.visibility,\s*size: 32/);
+  });
+
   it("emits a diagnostic and a placeholder for unsupported widgets", () => {
     const doc = createSampleProject() as unknown as { screens: { root: { children: unknown[] } }[] };
     doc.screens[0].root.children.push({ id: "u1", type: "Unsupported", originalType: "HoloGrid", raw: {}, children: [] });

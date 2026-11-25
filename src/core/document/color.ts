@@ -22,6 +22,19 @@ export function hexToCss(hex: string): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.round(a * 1000) / 1000})`;
 }
 
+/** Opacity of a `#RRGGBB`/`#AARRGGBB` hex, 0–100 (`#RRGGBB` is opaque). */
+export function hexOpacity(hex: string): number {
+  return hex.length === 9 ? Math.round((parseInt(hex.slice(1, 3), 16) / 255) * 100) : 100;
+}
+
+/** Sets the opacity (0–100) of a hex: `#RRGGBB` when opaque, else Flutter's `#AARRGGBB`. Keeps the RGB part. */
+export function hexWithOpacity(hex: string, percent: number): string {
+  const rgb = hex.slice(-6).toUpperCase();
+  const pct = Math.min(100, Math.max(0, Math.round(percent)));
+  if (pct === 100) return `#${rgb}`;
+  return `#${Math.round((pct / 100) * 255).toString(16).padStart(2, "0").toUpperCase()}${rgb}`;
+}
+
 /** Normalizes to Flutter's `0xAARRGGBB` literal digits (uppercase). */
 export function hexToFlutterArgb(hex: string): string {
   const digits = hex.slice(1).toUpperCase();

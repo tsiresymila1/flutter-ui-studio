@@ -560,25 +560,30 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", gap: 4, width: fill.w ? "100%" : 200, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", gap: 4, width: fill.w ? "100%" : 200, maxHeight: "100%", minHeight: 0, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
         >
           <div
             style={{
+              boxSizing: "border-box",
               display: "flex",
               alignItems: lines > 1 ? "flex-start" : "center",
               gap: 12,
-              minHeight: 56 + (lines - 1) * 24,
+              // Flutter sizes the field box to min(content, available height): a smaller `SizedBox` shrinks it, a taller one does not grow it.
+              height: 56 + (lines - 1) * 24,
+              flexShrink: 1,
+              minHeight: 0,
+              overflow: "hidden",
               padding: "8px 16px",
               background: p.filled ? color(p.fillColor, ctx, ctx.scheme.surfaceContainerHighest) : undefined,
               ...border,
             }}
           >
-            {Prefix && <Prefix size={20} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
+            {Prefix && <Prefix size={p.prefixIconSize ?? 24} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", textAlign: p.textAlign === "center" ? "center" : p.textAlign === "right" || p.textAlign === "end" ? "right" : "left" }}>
               {p.labelText && <span style={{ fontSize: 12, color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.labelText}</span>}
               <span style={{ fontSize: 16, color: ctx.scheme.outline, minHeight: 24, lineHeight: "24px" }}>{p.obscureText ? "••••••••" : (p.hintText ?? "")}</span>
             </div>
-            {Suffix && <Suffix size={20} color={color(p.suffixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
+            {Suffix && <Suffix size={p.suffixIconSize ?? 24} color={color(p.suffixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
           </div>
           {(p.errorText || p.helperText) && (
             <span style={{ fontSize: 12, padding: "0 16px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.errorText ?? p.helperText}</span>
@@ -794,6 +799,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
     case "Wrap": {
       const p = node.props;
       const horizontal = p.direction === "horizontal";
+      const fill = measureFill(node, c); // tight constraints (stretch, SizedBox, Expanded) make a Wrap fill that axis
       const style: CSSProperties = {
         ...BASE,
         display: "flex",
@@ -804,9 +810,9 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
         alignItems: CROSS[p.crossAxisAlignment],
         columnGap: horizontal ? p.spacing : p.runSpacing,
         rowGap: horizontal ? p.runSpacing : p.spacing,
-        width: "fit-content",
+        width: fill.w ? "100%" : "fit-content",
         maxWidth: horizontal && c.boundedW ? "100%" : undefined,
-        height: horizontal ? "auto" : "fit-content",
+        height: fill.h ? "100%" : horizontal ? "auto" : "fit-content",
         maxHeight: !horizontal && c.boundedH ? "100%" : undefined,
         ...hidden,
       };
