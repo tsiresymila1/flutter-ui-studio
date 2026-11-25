@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Diagnostic } from "@/core/diagnostics";
 import {
   BOX_FITS,
+  actionSchema,
   PLACEHOLDER_PATTERN,
   type DataSet,
   colorValueSchema,
@@ -88,6 +89,8 @@ type ParamSpec = {
   path: string;
   /** Value stored in the definition; becomes the constructor default. */
   current: unknown;
+  /** Actions only: parameter list of the callback (see `ACTION_SIGNATURE`). */
+  signature?: ActionSignature;
 };
 
 type Ctx = {
@@ -397,7 +400,9 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
   const expr = genNodeBase(node, ctx);
   if (node.type !== "Text" && node.type !== "Icon" && node.type !== "Container" && node.type !== "Image" && node.type !== "Card") return expr;
   if (!node.props.onTap) return expr;
-  const handler = actionExpr(node.props.onTap, "", "null", ctx, node.id);
+  const own = actionExpr(node.props.onTap, "", "null", ctx, node.id);
+  const param = ctx.bindings?.get(bindKey(node.id, "onTap")); // exposed as a component parameter
+  const handler = param ? (own === "null" ? param : `${param} ?? (${own})`) : own;
   return handler === "null" ? expr : call("GestureDetector", [named("onTap", raw(handler)), named("child", expr)]);
 }
 
@@ -415,7 +420,12 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     return raw(name ? `${name} ? ${closure} : null` : value ? closure : "null");
   };
   /** The Dart callback for an action, or `fallback` (an empty closure) when the widget has none. */
-  const act = (action: Action | undefined, signature: ActionSignature, fallback: string): string => actionExpr(action, signature, fallback, ctx, node.id);
+  /** `path` is the action property: when the component exposes it as a parameter, the parameter (or the default action) is used. */
+  const act = (path: string, action: Action | undefined, signature: ActionSignature, fallback: string): string => {
+    const own = actionExpr(action, signature, fallback, ctx, node.id);
+    const param = bind(path);
+    return param ? (own === "null" || own === fallback ? param : `${param} ?? (${own})`) : own;
+  };
 
   switch (node.type) {
     case "Text": {
@@ -462,7 +472,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
         style.push(named("shape", call("RoundedRectangleBorder", [named("borderRadius", call("BorderRadius.circular", [positional(v("borderRadius", () => dartNumber(p.borderRadius as number)))]))])));
       }
       const label = call("Text", [positional(v("label", () => itemString(p.label, ctx, node.id)))]);
-      const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act(p.onPressed, "", "() {}")))];
+      const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act("onPressed", p.onPressed, "", "() {}")))];
       if (style.length) args.push(named("style", call(`${cls}.styleFrom`, style)));
       if (p.icon) {
         args.push(named("icon", iconExpr(p.icon, ctx, node.id, { color: p.iconColor, size: p.iconSize })), named("label", label));
@@ -610,7 +620,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "IconButton": {
       const p = node.props;
-      const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act(p.onPressed, "", "() {}"))), named("icon", call("Icon", [positional(dartIcon(p.icon))]))];
+      const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act("onPressed", p.onPressed, "", "() {}"))), named("icon", call("Icon", [positional(dartIcon(p.icon))]))];
       if (p.size !== undefined) args.push(named("iconSize", v("size", () => dartNumber(p.size as number))));
       if (p.color) args.push(named("color", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
       if (p.tooltip !== undefined) args.push(named("tooltip", v("tooltip", () => dartString(p.tooltip as string))));
@@ -637,19 +647,19 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.minLines !== undefined) args.push(named("minLines", v("minLines", () => dartNumber(p.minLines as number))));
       if (p.maxLines !== undefined) args.push(named("maxLines", v("maxLines", () => dartNumber(p.maxLines as number))));
       if (p.textAlign) args.push(named("textAlign", dartEnum("TextAlign", p.textAlign, TEXT_FIELD_ALIGN)));
-      if (p.onChanged) args.push(named("onChanged", raw(act(p.onChanged, "String value", "null"))));
-      if (p.onSubmitted) args.push(named("onSubmitted", raw(act(p.onSubmitted, "String value", "null"))));
+      if (p.onChanged) args.push(named("onChanged", raw(act("onChanged", p.onChanged, "String value", "null"))));
+      if (p.onSubmitted) args.push(named("onSubmitted", raw(act("onSubmitted", p.onSubmitted, "String value", "null"))));
       return call("TextField", args);
     }
     case "Checkbox": {
       const p = node.props;
-      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "bool? value", "(value) {}")))];
+      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Checkbox", args);
     }
     case "Switch": {
       const p = node.props;
-      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "bool? value", "(value) {}")))];
+      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeTrackColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Switch", args);
     }
@@ -663,13 +673,13 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.trailingIcon) args.push(named("trailing", iconOf(p.trailingIcon)));
       if (p.dense) args.push(named("dense", raw("true")));
       if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
-      if (p.onTap) args.push(named("onTap", raw(act(p.onTap, "", "null"))));
+      if (p.onTap) args.push(named("onTap", raw(act("onTap", p.onTap, "", "null"))));
       return call("ListTile", args);
     }
     case "Slider": {
       const p = node.props;
       const args: DartArg[] = [named("value", v("value", () => dartNumber(p.value)))];
-      args.push(named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "double value", "(value) {}"))));
+      args.push(named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "double value", "(value) {}"))));
       if (p.min !== 0) args.push(named("min", v("min", () => dartNumber(p.min))));
       if (p.max !== 1) args.push(named("max", v("max", () => dartNumber(p.max))));
       if (p.divisions !== undefined) args.push(named("divisions", dartNumber(p.divisions)));
@@ -760,6 +770,7 @@ const PARAM_SCHEMAS: Record<ExposableControlKind, z.ZodType> = {
   color: colorValueSchema,
   dimension: dimensionSchema,
   edgeInsets: edgeInsetsSchema,
+  action: actionSchema,
 };
 
 const PARAM_TYPE: Record<ExposableControlKind, string> = {
@@ -769,9 +780,35 @@ const PARAM_TYPE: Record<ExposableControlKind, string> = {
   color: "Color",
   dimension: "double",
   edgeInsets: "EdgeInsets",
+  action: "VoidCallback?", // refined by the callback signature (see `paramType`)
+};
+
+/** Parameter list of the callback each action property receives, as `ActionSignature` strings. */
+const ACTION_SIGNATURE: Record<string, ActionSignature> = {
+  "Button.onPressed": "",
+  "IconButton.onPressed": "",
+  "ListTile.onTap": "",
+  "Text.onTap": "",
+  "Icon.onTap": "",
+  "Container.onTap": "",
+  "Image.onTap": "",
+  "Card.onTap": "",
+  "TextField.onChanged": "String value",
+  "TextField.onSubmitted": "String value",
+  "Checkbox.onChanged": "bool? value",
+  "Switch.onChanged": "bool? value",
+  "Slider.onChanged": "double value",
+};
+
+const CALLBACK_TYPE: Record<string, string> = {
+  "": "VoidCallback?",
+  "bool? value": "ValueChanged<bool?>?",
+  "String value": "ValueChanged<String>?",
+  "double value": "ValueChanged<double>?",
 };
 
 function paramType(spec: ParamSpec): string {
+  if (spec.kind === "action") return CALLBACK_TYPE[spec.signature ?? ""] ?? "VoidCallback?";
   return spec.kind === "number" && spec.integer ? "int" : PARAM_TYPE[spec.kind];
 }
 
@@ -796,19 +833,40 @@ function paramValueExpr(spec: ParamSpec, value: unknown, ctx: Ctx, nodeId: strin
       return dartDimension(data);
     case "edgeInsets":
       return dartEdgeInsets(data);
+    case "action": {
+      // Needs `context` (navigation), so this is only valid at call sites, never as a constructor default.
+      const expr = actionExpr(data as Action, spec.signature ?? "", "null", ctx, nodeId);
+      return raw(expr);
+    }
   }
 }
 
 const RESERVED_MEMBERS = ["key", "build", "createElement", "hashCode", "runtimeType", "toString", "toStringShort", "noSuchMethod", "debugFillProperties"];
 
-function buildParams(component: ComponentDefinition): ParamSpec[] {
-  const taken = new Set(RESERVED_MEMBERS);
+/** Names of every function a `call` action uses anywhere in the project (they become top-level stubs). */
+function callNames(doc: ProjectDocument): Set<string> {
+  const names = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) return value.forEach(walk);
+    if (typeof value !== "object" || value === null) return;
+    const record = value as Record<string, unknown>;
+    if (record.type === "call" && typeof record.name === "string") names.add(record.name);
+    Object.values(record).forEach(walk);
+  };
+  walk(doc.screens);
+  walk(doc.components);
+  return names;
+}
+
+function buildParams(component: ComponentDefinition, stubNames: ReadonlySet<string>): ParamSpec[] {
+  // A parameter named like an action stub would shadow the top-level function inside the class.
+  const taken = new Set([...RESERVED_MEMBERS, ...stubNames]);
   const out: ParamSpec[] = [];
   for (const exposed of component.exposedProps) {
     const res = resolveExposure(component, exposed);
     if (!res.ok) continue;
     const control = res.descriptor.control;
-    if (control.kind === "text" || control.kind === "number" || control.kind === "boolean" || control.kind === "color" || control.kind === "dimension" || control.kind === "edgeInsets") {
+    if (control.kind === "text" || control.kind === "number" || control.kind === "boolean" || control.kind === "color" || control.kind === "dimension" || control.kind === "edgeInsets" || control.kind === "action") {
       out.push({
         key: exposed.key,
         name: uniqueName(toCamelCase(exposed.key, "value"), taken),
@@ -817,6 +875,7 @@ function buildParams(component: ComponentDefinition): ParamSpec[] {
         nodeId: exposed.target.nodeId,
         path: exposed.target.prop,
         current: res.current,
+        signature: control.kind === "action" ? (ACTION_SIGNATURE[`${res.node.type}.${exposed.target.prop}`] ?? "") : undefined,
       });
     }
   }
@@ -1055,13 +1114,15 @@ function generateComponentFile(component: ComponentDefinition, className: string
   const constructors = [{ name: className, values: {} as Record<string, unknown> }, ...(component.variants ?? []).map((v) => ({ name: `${className}.${v.key}`, values: v.values }))];
   ctx.constOnly = true;
   const ctor = constructors.map(({ name, values }) => {
-    const defaults = specs.map((s) => ({ spec: s, expr: paramValueExpr(s, s.key in values ? values[s.key] : s.current, ctx, s.nodeId) ?? raw("null") }));
+    // Action parameters are nullable callbacks without a default (a default would need `context`).
+    const defaults = specs.map((s) => ({ spec: s, expr: s.kind === "action" ? null : (paramValueExpr(s, s.key in values ? values[s.key] : s.current, ctx, s.nodeId) ?? raw("null")) }));
     if (specs.length === 0 && !slotParam) return [`  const ${name}({super.key});`];
     return [
       `  const ${name}({`,
       "    super.key,",
       // Default values must be constant expressions; Dart does not infer `const` for constructor calls there.
       ...defaults.map(({ spec, expr }) => {
+        if (!expr) return `    this.${spec.name},`;
         const printed = printExpr(expr, 4, 4 + `this.${spec.name} = const `.length);
         return `    this.${spec.name} = ${/^(Color|EdgeInsets)\b/.test(printed) ? "const " : ""}${printed},`;
       }),
@@ -1298,6 +1359,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     message: `${i.path}: ${i.message}`,
   }));
   const names = uniqueClassNames(doc);
+  const stubNames = callNames(doc);
   const ctx: Ctx = {
     doc,
     options: { spacing: options.spacing ?? "parameter", project: options.project ?? false },
@@ -1320,7 +1382,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     usesActions: false,
     actionStubs: new Map(),
     classNames: names.components,
-    params: new Map(doc.components.map((c) => [c.id, buildParams(c)])),
+    params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),
     bindings: null,
   };
 

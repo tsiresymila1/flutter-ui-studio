@@ -14,6 +14,7 @@ class ProductCard extends StatelessWidget {
     this.buyEnabled = true,
     this.maxLines = 2,
     this.width = 220,
+    this.onBuy2,
   });
 
   const ProductCard.danger({
@@ -26,6 +27,7 @@ class ProductCard extends StatelessWidget {
     this.buyEnabled = false,
     this.maxLines = 2,
     this.width = 220,
+    this.onBuy2,
   });
 
   const ProductCard.compact({
@@ -38,6 +40,7 @@ class ProductCard extends StatelessWidget {
     this.buyEnabled = true,
     this.maxLines = 2,
     this.width = 160,
+    this.onBuy2,
   });
 
   final String title;
@@ -48,6 +51,7 @@ class ProductCard extends StatelessWidget {
   final bool buyEnabled;
   final int maxLines;
   final double width;
+  final VoidCallback? onBuy2;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +81,7 @@ class ProductCard extends StatelessWidget {
             style: TextStyle(fontSize: priceSize, color: AppColors.primary),
           ),
           FilledButton.icon(
-            onPressed: buyEnabled ? onBuy : null,
+            onPressed: buyEnabled ? onBuy2 ?? (onBuy) : null,
             icon: Icon(Icons.shopping_cart),
             label: Text('Buy'),
           ),

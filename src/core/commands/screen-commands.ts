@@ -43,6 +43,8 @@ export function deleteScreen(doc: ProjectDocument, screenId: string): CommandRes
     const clear = (root: Parameters<typeof walkNodes>[0]) =>
       walkNodes(root, (n) => {
         if (n.type === "Unsupported") return;
+        // Action parameters of component instances live one level down, in `overrides`.
+        if (n.type === "ComponentInstance") n.props.overrides = withoutNavigationTo(n.props.overrides, screenId);
         const props = n.props as Record<string, unknown>;
         for (const [key, value] of Object.entries(props)) {
           if (typeof value === "object" && value !== null && (value as { type?: unknown; screenId?: unknown }).type === "navigate" && (value as { screenId?: unknown }).screenId === screenId) {

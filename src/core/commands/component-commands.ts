@@ -10,6 +10,7 @@ import {
   listInstances,
   locateNodeInProject,
   getVariant,
+  isActionValue,
   isRoleValue,
   materializeInstance,
   overrideColorRefs,
@@ -386,6 +387,7 @@ export function setVariantValue(doc: ProjectDocument, componentId: string, varia
     if (!target) return fail("not-found", "The parameter's target widget no longer exists");
     const error = overrideValueError(target, exposed.target.prop, value);
     if (error) return fail("invalid-props", error);
+    if (isActionValue(value)) return fail("invalid-props", "Action parameters have no constant default, so a variant cannot set them; set the action on the instance instead");
     if (isRoleValue(value)) return fail("invalid-props", "Variant values become constant defaults in Dart; use a custom color or token instead of a theme color role");
     const refs = overrideColorRefs({ value });
     const known = new Set(doc.theme.colors.map((t) => t.id));

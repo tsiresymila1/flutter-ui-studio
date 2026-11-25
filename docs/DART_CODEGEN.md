@@ -45,6 +45,9 @@ Widget interactions are data (`Action`, see `docs/EDITOR_MODEL.md`), never code.
 - `call` → a tear-off of a function stub (`onPressed: onLogin`) generated into `lib/actions/app_actions.dart` (`void onLogin() {}` for buttons, `(bool? value)` for Checkbox/Switch, `(String value)` for TextField). One stub per name; the same name with two parameter lists is a `codegen/action-signature` error. The file is regenerated on every export, so copy implementations out.
 A widget without an action keeps the empty handler (`() {}`); a disabled widget keeps `null`. The manifest lists stubs under `actions`.
 
+## Action parameters
+`action` is an exposable control: the parameter is a nullable callback typed from the widget (`ACTION_SIGNATURE`: `VoidCallback?`, `ValueChanged<bool?>?`, `ValueChanged<String>?`, `ValueChanged<double>?`) without default; the body uses `param ?? (<definition action>)`; instances pass a closure/tear-off built from the override. Parameter names never collide with action stub names.
+
 ## Scaffold extras, gradients, arguments
 `appBar.tabs` → `AppBar(bottom: TabBar(tabs: [Tab(text:, icon:)], isScrollable:, onTap: (index) => …))` inside `DefaultTabController(length:, child: Scaffold(…))`. `endDrawer` → `Scaffold(endDrawer:)`. `bottomAppBar` → `BottomAppBar(shape: CircularNotchedRectangle(), notchMargin: 6, child: Row(spaceAround, IconButtons))` in `bottomNavigationBar` (never together with `bottomNav`); FAB `*Docked` → `FloatingActionButtonLocation.centerDocked/endDocked`. Gradients: `kind: radial` → `RadialGradient(center:, radius:)`, `sweep` → `SweepGradient(center:)`; `borderSides` → `Border(top:, right:, bottom:, left:)`. A `call` action with `args` becomes a closure `(value) => name(value, 'a', 2, true)` and a typed stub (`void name(double value, String arg1, int arg2, bool arg3)`).
 

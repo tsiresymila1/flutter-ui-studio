@@ -12,6 +12,7 @@ import {
   resolveExposure,
   slotCandidateError,
   getVariant,
+  isActionValue,
   isRoleValue,
   slotChildError,
   variantKeyError,
@@ -311,6 +312,7 @@ function validateComponent(component: ComponentDefinition, where: string, issues
       }
       const error = overrideValueError(target, exposed.target.prop, value);
       if (error) issues.push({ path: `${at}.values.${paramKey}`, message: error });
+      if (isActionValue(value)) issues.push({ path: `${at}.values.${paramKey}`, message: "variants cannot set action parameters (they have no constant default)" });
       if (isRoleValue(value)) issues.push({ path: `${at}.values.${paramKey}`, message: "variant values become constant defaults in Dart and cannot use a theme color role" });
     }
   });

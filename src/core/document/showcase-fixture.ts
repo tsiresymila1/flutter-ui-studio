@@ -35,6 +35,7 @@ export function createShowcaseProject(): ProjectDocument {
           { key: "buyEnabled", label: "Buy enabled", target: { nodeId: "pc-buy", prop: "enabled" } },
           { key: "maxLines", label: "Max lines", target: { nodeId: "pc-title", prop: "maxLines" } },
           { key: "width", label: "Width", target: { nodeId: "pc-root", prop: "width" } },
+          { key: "onBuy", label: "On buy", target: { nodeId: "pc-buy", prop: "onPressed" } },
         ],
         variants: [
           { key: "danger", name: "Danger", values: { background: { hex: "#F9DEDC" }, title: "Danger zone", buyEnabled: false } },
@@ -385,7 +386,7 @@ export function createShowcaseProject(): ProjectDocument {
             },
             { id: "s-frame", type: "ComponentInstance", props: { componentId: "cmp_frame", overrides: {} }, children: [{ id: "s-frame-t", type: "Text", props: { text: "Framed" }, children: [] }] },
             { id: "s-frame-empty", type: "ComponentInstance", props: { componentId: "cmp_frame", overrides: {} }, children: [] },
-            { id: "s-inst-danger", type: "ComponentInstance", props: { componentId: "cmp_product", variant: "danger", overrides: { price: "$0.00" } }, children: [] },
+            { id: "s-inst-danger", type: "ComponentInstance", props: { componentId: "cmp_product", variant: "danger", overrides: { price: "$0.00", onBuy: { type: "navigate", screenId: "scr_details", mode: "push" } } }, children: [] },
             { id: "s-inst-default", type: "ComponentInstance", props: { componentId: "cmp_product", overrides: {} }, children: [] },
           ],
         },

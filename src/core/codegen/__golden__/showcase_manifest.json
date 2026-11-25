@@ -170,6 +170,11 @@
           "key": "width",
           "name": "width",
           "type": "double"
+        },
+        {
+          "key": "onBuy",
+          "name": "onBuy2",
+          "type": "VoidCallback?"
         }
       ],
       "variants": [

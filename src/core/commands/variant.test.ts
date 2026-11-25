@@ -109,7 +109,7 @@ describe("variant codegen", () => {
     expect(card).toContain("const ProductCard.compact({");
     expect(card).toContain("this.title = 'Danger zone'");
     expect(card).toContain("this.width = 160");
-    expect(src("lib/screens/showcase_screen.dart").replace(/\s+/g, " ")).toContain("ProductCard.danger(price: '\\$0.00')");
+    expect(src("lib/screens/showcase_screen.dart").replace(/\s+/g, " ")).toContain("ProductCard.danger( price: '\\$0.00', onBuy2: () => context.push('/details'), )");
     expect(files.diagnostics).toEqual([]);
     const manifest = JSON.parse(src("flutter_ui_studio_manifest.json"));
     expect(manifest.components[0].variants).toEqual([{ key: "danger", name: "Danger" }, { key: "compact", name: "Compact" }]);

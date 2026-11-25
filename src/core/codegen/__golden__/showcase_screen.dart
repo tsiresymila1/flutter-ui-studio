@@ -376,7 +376,10 @@ class ShowcaseScreen extends StatelessWidget {
               ),
               Frame(child: Text('Framed')),
               Frame(),
-              ProductCard.danger(price: '\$0.00'),
+              ProductCard.danger(
+                price: '\$0.00',
+                onBuy2: () => context.push('/details'),
+              ),
               ProductCard(),
             ],
           ),

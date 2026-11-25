@@ -36,7 +36,7 @@ export type PropertyControl =
 export type ObjectField = { key: string; label: string; control: PropertyControl; optional?: boolean; initial?: unknown };
 
 /** Control kinds a component author can turn into a parameter (Dart type in parentheses). */
-export const EXPOSABLE_CONTROLS = ["text", "number", "boolean", "color", "dimension", "edgeInsets"] as const;
+export const EXPOSABLE_CONTROLS = ["text", "number", "boolean", "color", "dimension", "edgeInsets", "action"] as const;
 export type ExposableControlKind = (typeof EXPOSABLE_CONTROLS)[number];
 export const isExposableControl = (c: PropertyControl): c is Extract<PropertyControl, { kind: ExposableControlKind }> =>
   (EXPOSABLE_CONTROLS as readonly string[]).includes(c.kind);
@@ -101,6 +101,15 @@ function decorationRefs(d: BoxDecoration | undefined): string[] {
     ...Object.values(d.borderSides ?? {}).flatMap((side) => colorRefs(side?.color)),
     ...(d.boxShadow ?? []).flatMap((s) => colorRefs(s.color)),
   ];
+}
+
+/** Screen ids targeted by `navigate` actions stored inside component-instance overrides (action parameters). */
+export function overrideScreenRefs(overrides: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const v of Object.values(overrides)) {
+    if (typeof v === "object" && v !== null && (v as { type?: unknown }).type === "navigate" && typeof (v as { screenId?: unknown }).screenId === "string") out.push((v as { screenId: string }).screenId);
+  }
+  return out;
 }
 
 /** Color token ids stored inside component-instance overrides (`{ tokenId }` objects). */
@@ -776,7 +785,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     childRule: "multi",
     properties: [],
     codegenKey: "ComponentInstance",
-    collectReferences: (p) => ({ colorTokenIds: overrideColorRefs(p.overrides) }),
+    collectReferences: (p) => ({ colorTokenIds: overrideColorRefs(p.overrides), screenIds: overrideScreenRefs(p.overrides) }),
   },
 };
 

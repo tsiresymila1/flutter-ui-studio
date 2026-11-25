@@ -31,10 +31,10 @@ describe("action schema", () => {
     expect(actionSchema.safeParse({ type: "back", extra: 1 }).success).toBe(false);
   });
 
-  it("is not a component-exposable control", () => {
+  it("is a component-exposable control (as a callback parameter)", () => {
     const control = getWidgetDefinition("Button").properties.find((p) => p.path === "onPressed")?.control;
     expect(control?.kind).toBe("action");
-    expect(control && isExposableControl(control)).toBe(false);
+    expect(control && isExposableControl(control)).toBe(true);
   });
 });
 
