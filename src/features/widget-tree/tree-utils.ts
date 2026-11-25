@@ -50,6 +50,7 @@ export function navigateTree(rows: TreeRow[], currentId: string, key: string): T
 
 export function describeNode(node: WidgetNode, components: readonly ComponentDefinition[] = []): string {
   if (node.editor?.name) return node.editor.name;
+  if (node.type === "SlotContent") return `Slot · ${node.props.slot}`;
   if (node.type === "ComponentInstance") return components.find((c) => c.id === node.props.componentId)?.name ?? "Missing component";
   return node.type === "Unsupported" ? node.originalType : node.type;
 }

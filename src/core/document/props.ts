@@ -293,6 +293,8 @@ export const gridViewPropsSchema = z.strictObject({
  * `Draft<ProjectDocument>` explode. Runtime validation is still `z.json()`.
  */
 export const jsonValueSchema = z.json() as unknown as z.ZodType<unknown>;
+/** Direct child of a component instance: the widgets it contains go into the component's named slot `slot`. */
+export const slotContentPropsSchema = z.strictObject({ slot: z.string().min(1) });
 export const componentInstancePropsSchema = z.strictObject({
   componentId: z.string().min(1),
   /** Keyed by `ComponentDefinition.exposedProps[].key`. Validated against the target prop at layer 3. */
@@ -337,6 +339,7 @@ export const propsSchemas = {
   SingleChildScrollView: singleChildScrollViewPropsSchema,
   GridView: gridViewPropsSchema,
   ComponentInstance: componentInstancePropsSchema,
+  SlotContent: slotContentPropsSchema,
 } as const;
 
 export type WidgetType = keyof typeof propsSchemas;

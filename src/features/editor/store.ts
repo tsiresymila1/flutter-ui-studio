@@ -222,11 +222,12 @@ export type ActiveRoot = {
   screenIndex?: number;
   /** Components only: the node that receives each instance's children. */
   slotNodeId?: string;
+  slots?: { key: string; nodeId: string }[];
 };
 
 export function deriveActiveRoot(doc: ProjectDocument, screenId: string, componentId: string | null): ActiveRoot {
   const component = componentId ? getComponent(doc, componentId) : null;
-  if (component) return { kind: "component", id: component.id, name: component.name, root: component.root, width: COMPONENT_PREVIEW_WIDTH, height: null, slotNodeId: component.slotNodeId };
+  if (component) return { kind: "component", id: component.id, name: component.name, root: component.root, width: COMPONENT_PREVIEW_WIDTH, height: null, slotNodeId: component.slotNodeId, slots: component.slots };
   const screen = getScreen(doc, screenId) ?? doc.screens[0];
   return {
     kind: "screen",

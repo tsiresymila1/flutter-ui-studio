@@ -3,7 +3,7 @@ import { generateDart } from "@/core/codegen";
 import { createWidgetNode, expandInstances, findNode, locateNodeInProject, parseProject, selectableNodeId, validateInvariants, type ProjectDocument } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { validateLayout } from "@/core/layout";
-import { detachInstance, exposeComponentProp, setComponentSlot } from "./component-commands";
+import { addComponentSlot, addSlotContent, detachInstance, exposeComponentProp, removeComponentSlot, setComponentSlot } from "./component-commands";
 import { deleteNode, insertNode, moveNode } from "./node-commands";
 
 const doc = createShowcaseProject();
@@ -122,7 +122,7 @@ describe("slot codegen", () => {
     expect(src("lib/widgets/info_panel.dart")).toContain("children: [Text('Always shown'), ...children]");
     expect(src("lib/widgets/frame.dart")).toContain("child: child ?? Text('Default content')");
     const screen = src("lib/screens/showcase_screen.dart").replace(/\s+/g, " ");
-    expect(screen).toContain("InfoPanel( heading: 'News', children: [");
+    expect(screen).toContain("InfoPanel( heading: 'News', footer:");
     expect(screen).toContain("Frame(child: Text('Framed'))");
     expect(screen).toContain("Frame(),");
   });
@@ -132,5 +132,115 @@ describe("slot codegen", () => {
     const inst = findNode(broken.screens[0].root, "s-inst-default");
     if (inst) inst.children = [{ id: "stray", type: "Text", props: { text: "x" }, children: [] }];
     expect(generateDart(broken).diagnostics.some((d) => d.code === "codegen/missing-slot")).toBe(true);
+  });
+});
+
+describe("named slots", () => {
+  const named = createShowcaseProject();
+  const slotsOf = (d: ProjectDocument) => d.components.find((c) => c.id === "cmp_panel")?.slots ?? [];
+
+  it("the showcase with named slots is valid and round-trips", () => {
+    expect(validateInvariants(named)).toEqual([]);
+    expect(parseProject(JSON.parse(JSON.stringify(named))).ok).toBe(true);
+  });
+
+  it("expands each content block into its slot node, keeping real ids and dropping the wrapper", () => {
+    const panel = findNode(named.screens[0].root, "s-panel");
+    if (!panel) throw new Error("missing instance");
+    const tree = expandInstances(named, panel);
+    expect(findNode(tree, "s-panel::pn-footer")?.children.map((c) => c.id)).toEqual(["s-panel-footer-t"]); // single slot: replaces the default content
+    expect(findNode(tree, "s-panel::pn-actions")?.children.map((c) => c.id)).toEqual(["s-panel-ok", "s-panel-cancel"]);
+    expect(findNode(tree, "s-panel-footer")).toBeNull(); // the SlotContent wrapper is not rendered
+    const slot = findNode(tree, "s-panel::pn-slot");
+    expect(slot?.children.map((c) => c.id)).toEqual(["s-panel::pn-default", "s-panel-t1", "s-panel-btn"]); // default slot unaffected
+  });
+
+  it("an instance without a block keeps the slot's default content", () => {
+    const d = structuredClone(named);
+    const panel = findNode(d.screens[0].root, "s-panel");
+    if (panel) panel.children = panel.children.filter((c) => c.id !== "s-panel-footer");
+    const footer = findNode(expandInstances(d, panel ?? d.screens[0].root), "s-panel::pn-footer");
+    expect(footer?.children.map((c) => c.id)).toEqual(["s-panel::pn-footer-default"]);
+  });
+
+  it("adds and removes named slots with name, candidate and uniqueness rules", () => {
+    const base = createShowcaseProject();
+    expect(addComponentSlot(base, "cmp_product", "Header", "pc-col").ok).toBe(false); // lowerCamelCase
+    expect(addComponentSlot(base, "cmp_product", "children", "pc-col").ok).toBe(false); // reserved
+    expect(addComponentSlot(base, "cmp_product", "title", "pc-col").ok).toBe(false); // an existing parameter
+    expect(addComponentSlot(base, "cmp_product", "header", "pc-title").ok).toBe(false); // Text cannot hold widgets
+    const added = ok(addComponentSlot(base, "cmp_product", "header", "pc-col"));
+    expect(addComponentSlot(added, "cmp_product", "header", "pc-root").ok).toBe(false); // name taken
+    expect(addComponentSlot(added, "cmp_product", "other", "pc-col").ok).toBe(false); // node already a slot
+    const refused = removeComponentSlot(named, "cmp_panel", "actions");
+    expect(!refused.ok && refused.error.code).toBe("in-use");
+    expect(ok(removeComponentSlot(added, "cmp_product", "header")).components.find((c) => c.id === "cmp_product")?.slots).toBeUndefined();
+  });
+
+  it("a parameter cannot take a slot's name", () => {
+    expect(exposeComponentProp(named, "cmp_panel", { nodeId: "pn-title", prop: "text", key: "footer" }).ok).toBe(false);
+  });
+
+  it("creates content blocks, and accepts widgets in them according to the slot's rules", () => {
+    const base = createShowcaseProject();
+    const inst = base.screens[0].root.children.find((c) => c.id === "s-panel");
+    if (inst) inst.children = inst.children.filter((c) => c.type !== "SlotContent");
+    const withBlock = ok(addSlotContent(base, "s-panel", "footer"));
+    const block = locateNodeInProject(withBlock, "s-panel")?.node.children.find((c) => c.type === "SlotContent");
+    if (!block) throw new Error("no block");
+    expect(addSlotContent(withBlock, "s-panel", "footer").ok).toBe(false); // one block per slot
+    expect(addSlotContent(withBlock, "s-panel", "nope").ok).toBe(false);
+    const first = ok(insertNode(withBlock, { parentId: block.id, node: text("one") }));
+    const second = insertNode(first, { parentId: block.id, node: text("two") });
+    expect(!second.ok && second.error.message).toContain("already has a child"); // the footer slot is a single-child Padding
+    expect(validateInvariants(first)).toEqual([]);
+  });
+
+  it("refuses to delete a slot node that instances fill, and removes the slot when nobody does", () => {
+    const refused = deleteNode(named, "pn-actions");
+    expect(!refused.ok && refused.error.code).toBe("in-use");
+    let emptied = named;
+    emptied = ok(deleteNode(emptied, "s-panel-ok"));
+    emptied = ok(deleteNode(emptied, "s-panel-cancel"));
+    const cleared = ok(deleteNode(emptied, "pn-actions"));
+    expect(slotsOf(cleared).map((s) => s.key)).toEqual(["footer"]);
+    const panel = locateNodeInProject(cleared, "s-panel")?.node;
+    expect(panel?.children.some((c) => c.type === "SlotContent" && c.props.slot === "actions")).toBe(false);
+    expect(validateInvariants(cleared)).toEqual([]);
+  });
+
+  it("detaches an instance with all its slot content in place", () => {
+    const detached = ok(detachInstance(named, "s-panel"));
+    const json = JSON.stringify(detached.screens[0].root);
+    for (const t of ["Updated today", "OK", "Cancel", "First item"]) expect(json).toContain(t);
+    expect(json).not.toContain("SlotContent");
+    expect(validateInvariants(detached)).toEqual([]);
+  });
+
+  it("is checked on import: unknown slot, duplicate block, content in a missing slot", () => {
+    const bad = structuredClone(named);
+    const panel = findNode(bad.screens[0].root, "s-panel");
+    panel?.children.push({ id: "dup", type: "SlotContent", props: { slot: "footer" }, children: [] }, { id: "ghost", type: "SlotContent", props: { slot: "ghost" }, children: [] });
+    const messages = validateInvariants(bad).map((i) => i.message).join("|");
+    expect(messages).toContain("two content blocks");
+    expect(messages).toContain('no slot named "ghost"');
+  });
+
+  it("exports one parameter per slot and passes the blocks by name", () => {
+    const files = generateDart(named);
+    const panelSrc = files.files.find((f) => f.path === "lib/widgets/info_panel.dart")?.content ?? "";
+    expect(panelSrc).toContain("this.footer,");
+    expect(panelSrc).toContain("this.actions = const [],");
+    expect(panelSrc).toContain("child: footer ?? Text('No footer'");
+    expect(panelSrc).toContain("children: actions,");
+    const screen = (files.files.find((f) => f.path === "lib/screens/showcase_screen.dart")?.content ?? "").replace(/\s+/g, " ");
+    expect(screen).toContain("footer: Text('Updated today'), actions: [");
+    expect(files.diagnostics).toEqual([]);
+  });
+
+  it("flags content for a slot that no longer exists instead of dropping it silently", () => {
+    const bad = structuredClone(named);
+    bad.components[1].slots = [{ key: "footer", nodeId: "pn-footer" }];
+    expect(generateDart(bad).diagnostics.some((d) => d.code === "codegen/missing-slot")).toBe(true);
   });
 });

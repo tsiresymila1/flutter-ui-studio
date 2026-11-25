@@ -58,6 +58,7 @@ export const projectStructureSchema = z.strictObject({
       root: z.unknown(),
       exposedProps: z.array(exposedPropSchema),
       slotNodeId: id.optional(),
+      slots: z.array(z.strictObject({ key: z.string().min(1), nodeId: id })).optional(),
       variants: z.array(z.strictObject({ key: z.string().min(1), name: z.string().min(1), values: z.record(z.string(), z.unknown()) })).optional(),
     }),
   ),

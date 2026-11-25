@@ -11,7 +11,10 @@ import {
   overrideValueError,
   resolveExposure,
   slotCandidateError,
+  defaultSlotChildren,
   getVariant,
+  namedSlotTarget,
+  RESERVED_SLOT_KEYS,
   isActionValue,
   isRoleValue,
   slotChildError,
@@ -259,21 +262,36 @@ export function validateInstance(
   if (node.props.variant !== undefined && !getVariant(component, node.props.variant)) {
     issues.push({ path: `${where}.props.variant`, message: `component "${component.name}" has no variant "${node.props.variant}"` });
   }
-  if (node.children.length > 0) {
-    const slot = slotChildError(component, "", 0);
-    if (slot && slotTarget(component) === null) issues.push({ path: `${where}.children`, message: slot });
+  const own = defaultSlotChildren(node);
+  if (own.length > 0) {
+    const target = slotTarget(component);
+    if (!target) issues.push({ path: `${where}.children`, message: slotChildError(component, "", 0) ?? "no content slot" });
     else {
-      const target = slotTarget(component);
-      if (target && !slotTakesList(target) && node.children.length > 1) {
-        issues.push({ path: `${where}.children`, message: `the slot of "${component.name}" holds a single widget` });
-      }
-      node.children.forEach((child, i) => {
+      if (!slotTakesList(target) && own.length > 1) issues.push({ path: `${where}.children`, message: `the slot of "${component.name}" holds a single widget` });
+      own.forEach((child) => {
         const type = child.type === "Unsupported" ? child.originalType : child.type;
-        const err = target ? getPlacementError({ ...target, children: [] }, type, 0) : null;
-        if (err) issues.push({ path: `${where}.children[${i}]`, message: err });
+        const err = getPlacementError({ ...target, children: [] }, type, 0);
+        if (err) issues.push({ path: `${where}.children[${node.children.indexOf(child)}]`, message: err });
       });
     }
   }
+  const seenSlots = new Set<string>();
+  node.children.forEach((child, i) => {
+    if (child.type !== "SlotContent") return;
+    const at = `${where}.children[${i}]`;
+    const target = namedSlotTarget(component, child.props.slot);
+    if (!target) issues.push({ path: `${at}.props.slot`, message: `component "${component.name}" has no slot named "${child.props.slot}"` });
+    else {
+      if (!slotTakesList(target) && child.children.length > 1) issues.push({ path: at, message: `the "${child.props.slot}" slot holds a single widget` });
+      child.children.forEach((grand, g) => {
+        const type = grand.type === "Unsupported" ? grand.originalType : grand.type;
+        const err = getPlacementError({ ...target, children: [] }, type, 0);
+        if (err) issues.push({ path: `${at}.children[${g}]`, message: err });
+      });
+    }
+    if (seenSlots.has(child.props.slot)) issues.push({ path: `${at}.props.slot`, message: `slot "${child.props.slot}" has two content blocks; merge them` });
+    seenSlots.add(child.props.slot);
+  });
   for (const [key, value] of Object.entries(node.props.overrides)) {
     const exposed = component.exposedProps.find((e) => e.key === key);
     if (!exposed) {
@@ -296,6 +314,23 @@ function validateComponent(component: ComponentDefinition, where: string, issues
       if (problem) issues.push({ path: `${where}.slotNodeId`, message: problem });
     }
   }
+  const slotKeys = new Set<string>();
+  const slotNodes = new Set<string>(component.slotNodeId ? [component.slotNodeId] : []);
+  (component.slots ?? []).forEach((slot, i) => {
+    const at = `${where}.slots[${i}]`;
+    if (!/^[a-z][A-Za-z0-9]*$/.test(slot.key) || RESERVED_SLOT_KEYS.has(slot.key)) issues.push({ path: `${at}.key`, message: `slot name "${slot.key}" is not a valid parameter name` });
+    if (slotKeys.has(slot.key)) issues.push({ path: `${at}.key`, message: `duplicate slot "${slot.key}"` });
+    if (component.exposedProps.some((p) => p.key === slot.key)) issues.push({ path: `${at}.key`, message: `slot "${slot.key}" has the same name as a parameter` });
+    slotKeys.add(slot.key);
+    const target = findNode(component.root, slot.nodeId);
+    if (!target) issues.push({ path: `${at}.nodeId`, message: `slot node "${slot.nodeId}" does not exist in component "${component.name}"` });
+    else {
+      const problem = slotCandidateError(target);
+      if (problem) issues.push({ path: `${at}.nodeId`, message: problem });
+    }
+    if (slotNodes.has(slot.nodeId)) issues.push({ path: `${at}.nodeId`, message: "two slots cannot use the same widget" });
+    slotNodes.add(slot.nodeId);
+  });
   const variantKeys = new Set<string>();
   (component.variants ?? []).forEach((variant, i) => {
     const at = `${where}.variants[${i}]`;

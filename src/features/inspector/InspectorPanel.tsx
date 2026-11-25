@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Diamond, LayoutPanelTop, PanelTop, Pencil, RotateCcw, TriangleAlert, Unlink } from "lucide-react";
+import { Component, Diamond, LayoutPanelTop, Pencil, RotateCcw, TriangleAlert, Unlink } from "lucide-react";
 import {
   baseParamValue,
   exposablePropError,
@@ -27,7 +27,6 @@ import {
   exposeComponentProp,
   resetInstanceOverrides,
   setInstanceVariant,
-  setComponentSlot,
   setInstanceOverride,
   unexposeComponentProp,
 } from "@/core/commands";
@@ -37,6 +36,8 @@ import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { SimpleSelect } from "@/components/ui/select";
 import { NothingSelected, ScreenInspector } from "./ScreenInspector";
+import { InstanceContent } from "./InstanceContent";
+import { SlotMenu } from "./SlotMenu";
 import { commitProp } from "./commit";
 import { ControlField } from "./control-field";
 import { ClearButton, useFieldId } from "./controls";
@@ -192,17 +193,7 @@ export function InspectorPanel() {
         >
           <Component size={13} aria-hidden /> Make component
         </button>
-        {owningComponent && slotCandidateError(node) === null && (
-          <button
-            type="button"
-            className="studio-btn studio-btn-border"
-            aria-pressed={owningComponent.slotNodeId === node.id}
-            title="Instances of this component can put their own widgets inside this one"
-            onClick={() => void runInline((d) => setComponentSlot(d, owningComponent.id, owningComponent.slotNodeId === node.id ? null : node.id))}
-          >
-            <PanelTop size={13} aria-hidden /> {owningComponent.slotNodeId === node.id ? "Remove slot" : "Use as slot"}
-          </button>
-        )}
+        {owningComponent && slotCandidateError(node) === null && <SlotMenu component={owningComponent} nodeId={node.id} />}
       </PanelHeader>
       <div className="border-b border-[var(--studio-border)] px-3 py-2">
         <p className="text-[13px] font-semibold">{node.editor?.name ?? def.displayName}</p>
@@ -279,16 +270,7 @@ function InstanceInspector({ doc, node }: { doc: ProjectDocument; node: Extract<
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
-        {slotTarget(component) && (
-          <section aria-label="Content" className="border-b border-[var(--studio-border)] py-2">
-            <h3 className="studio-section-title mb-1">Content</h3>
-            <p className="text-xs leading-relaxed text-[var(--studio-muted)]">
-              {node.children.length === 0
-                ? `Empty. Drag widgets onto this instance (canvas or Layers) to put them inside ${component.name}.`
-                : `${node.children.length} widget${node.children.length === 1 ? "" : "s"} inside ${component.name}. Edit them like any other widget.`}
-            </p>
-          </section>
-        )}
+        {(slotTarget(component) || (component.slots?.length ?? 0) > 0) && <InstanceContent node={node} component={component} />}
         {(component.variants?.length ?? 0) > 0 && (
           <section aria-label="Variant" className="border-b border-[var(--studio-border)] py-2">
             <h3 className="studio-section-title mb-1">Variant</h3>

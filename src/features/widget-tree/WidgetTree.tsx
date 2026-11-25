@@ -138,7 +138,7 @@ export function WidgetTree() {
           hasChildren={hasChildren}
           expanded={expanded}
           name={describeNode(node, components)}
-          isSlot={node.id === screen.slotNodeId}
+          slotLabel={node.id === screen.slotNodeId ? "slot" : (screen.slots?.find((s) => s.nodeId === node.id)?.key ?? null)}
           selected={node.id === selectedId}
           hovered={node.id === hoveredId}
           tabbable={node.id === activeFocusId}
@@ -169,7 +169,8 @@ type LayerRowProps = {
   hasChildren: boolean;
   expanded: boolean;
   name: string;
-  isSlot: boolean;
+  /** `slot` for the default slot, the slot name for a named one. */
+  slotLabel: string | null;
   selected: boolean;
   hovered: boolean;
   tabbable: boolean;
@@ -179,7 +180,7 @@ type LayerRowProps = {
   actions: RowActions;
 };
 
-const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, name, isSlot, selected, hovered, tabbable, renaming, dropPlacement, dropValid, actions }: LayerRowProps) {
+const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, name, slotLabel, selected, hovered, tabbable, renaming, dropPlacement, dropValid, actions }: LayerRowProps) {
   const isRoot = depth === 0;
   const hint = nodeHint(node);
   const { run } = actions;
@@ -253,7 +254,7 @@ const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, na
       ) : (
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <span className="truncate font-medium">{name}</span>
-          {isSlot && <span className="shrink-0 rounded bg-[var(--studio-accent-soft)] px-1 text-[10px] text-[var(--studio-accent)]">slot</span>}
+          {slotLabel && <span className="shrink-0 rounded bg-[var(--studio-accent-soft)] px-1 text-[10px] text-[var(--studio-accent)]">{slotLabel === "slot" ? "slot" : `slot: ${slotLabel}`}</span>}
           {hint && <span className="truncate text-[var(--studio-muted)]">{hint}</span>}
         </span>
       )}

@@ -9,7 +9,10 @@ import {
   type Action,
   dimensionSchema,
   edgeInsetsSchema,
+  defaultSlotChildren,
   getVariant,
+  namedSlotTarget,
+  slotContents,
   resolveExposure,
   slotTakesList,
   slotTarget,
@@ -111,7 +114,7 @@ type Ctx = {
   /** Nesting depth of item templates (names the builder `index` variables). */
   rowDepth: number;
   /** While generating a component body: the node that receives the instance's `child`/`children`. */
-  slotNodeId: string | undefined;
+  slots: Map<string, { param: string; list: boolean }>;
   usedComponents: Set<string>;
   /** The file being generated navigates with go_router (imports it). */
   usesRouter: boolean;
@@ -205,8 +208,9 @@ function textStyleExpr(style: TextStyleProps | undefined, ctx: Ctx, nodeId: stri
 
 function childArg(node: WidgetNode, ctx: Ctx): DartArg[] {
   const own = node.children[0] ? genNode(node.children[0], ctx) : null;
-  // The component's content slot: the instance's `child` replaces the default content, if there is one.
-  if (ctx.slotNodeId === node.id) return [named("child", own ? raw(`child ?? ${printExpr(own, 0, 0)}`) : raw("child"))];
+  // A content slot: the instance's widget replaces the default content, if there is one.
+  const slot = ctx.slots.get(node.id);
+  if (slot) return [named("child", own ? raw(`${slot.param} ?? ${printExpr(own, 0, 0)}`) : raw(slot.param))];
   return own ? [named("child", own)] : [];
 }
 
@@ -222,10 +226,11 @@ function spaced(items: DartExpr[], gap: DartExpr | null): DartExpr[] {
 }
 
 function childrenArg(node: WidgetNode, ctx: Ctx, gap: DartExpr | null = null): DartArg[] {
-  if (ctx.slotNodeId === node.id) {
-    // The component's content slot: the instance's `children` follow the component's own children.
-    if (node.children.length === 0) return [named("children", raw("children"))];
-    return [named("children", list([...spaced(node.children.map((c) => genNode(c, ctx)), gap), raw("...children")]))];
+  const slot = ctx.slots.get(node.id);
+  if (slot) {
+    // A content slot: the instance's widgets follow the component's own children.
+    if (node.children.length === 0) return [named("children", raw(slot.param))];
+    return [named("children", list([...spaced(node.children.map((c) => genNode(c, ctx)), gap), raw(`...${slot.param}`)]))];
   }
   if (node.children.length === 0) return [];
   return [named("children", list(spaced(node.children.map((c) => genNode(c, ctx)), gap)))];
@@ -755,6 +760,10 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "ComponentInstance":
       return genInstance(node, ctx);
+    case "SlotContent":
+      // Only meaningful as a direct child of an instance, where `genInstance` consumes it.
+      diagnose(ctx, "warning", "codegen/stray-slot-content", "Slot content outside a component instance is not exported.", node.id);
+      return call("SizedBox.shrink");
     case "Unsupported":
       diagnose(ctx, "warning", "codegen/unsupported-widget", `Widget type "${node.originalType}" is not supported; exported as an empty SizedBox.shrink().`, node.id);
       return call("SizedBox.shrink");
@@ -860,7 +869,7 @@ function callNames(doc: ProjectDocument): Set<string> {
 
 function buildParams(component: ComponentDefinition, stubNames: ReadonlySet<string>): ParamSpec[] {
   // A parameter named like an action stub would shadow the top-level function inside the class.
-  const taken = new Set([...RESERVED_MEMBERS, ...stubNames]);
+  const taken = new Set([...RESERVED_MEMBERS, ...stubNames, ...(component.slots ?? []).map((s) => s.key)]);
   const out: ParamSpec[] = [];
   for (const exposed of component.exposedProps) {
     const res = resolveExposure(component, exposed);
@@ -898,11 +907,19 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
     const expr = paramValueExpr(spec, node.props.overrides[spec.key], ctx, node.id);
     if (expr) args.push(named(spec.name, expr));
   }
-  // The instance's own widgets go last, as Flutter's `child`/`children` conventionally do.
-  if (node.children.length > 0) {
+  // Named slots first, then the default slot's `child`/`children` last (Flutter's `sort_child_properties_last`).
+  for (const content of slotContents(node)) {
+    const target = namedSlotTarget(component, content.props.slot);
+    if (content.children.length === 0) continue;
+    if (!target) diagnose(ctx, "error", "codegen/missing-slot", `Instance fills slot "${content.props.slot}", which "${component?.name ?? node.props.componentId}" does not have; the content was not exported.`, content.id);
+    else if (slotTakesList(target)) args.push(named(content.props.slot, list(content.children.map((c) => genNode(c, ctx)))));
+    else args.push(named(content.props.slot, genNode(content.children[0], ctx)));
+  }
+  const own = defaultSlotChildren(node);
+  if (own.length > 0) {
     if (!slot) diagnose(ctx, "error", "codegen/missing-slot", `Instance has content but "${component?.name ?? node.props.componentId}" has no content slot; the content was not exported.`, node.id);
-    else if (slotTakesList(slot)) args.push(named("children", list(node.children.map((c) => genNode(c, ctx)))));
-    else args.push(named("child", genNode(node.children[0], ctx)));
+    else if (slotTakesList(slot)) args.push(named("children", list(own.map((c) => genNode(c, ctx)))));
+    else args.push(named("child", genNode(own[0], ctx)));
   }
   const variant = component ? getVariant(component, node.props.variant) : undefined;
   return call(variant ? `${className}.${variant.key}` : className, args);
@@ -1107,9 +1124,23 @@ function generateComponentFile(component: ComponentDefinition, className: string
   beginFile(ctx, { componentId: component.id });
   ctx.bindings = new Map(specs.map((s) => [bindKey(s.nodeId, s.path), s.name]));
   const slot = slotTarget(component);
-  ctx.slotNodeId = slot?.id;
-
-  const slotParam = slot ? (slotTakesList(slot) ? "this.children = const []" : "this.child") : null;
+  // Every slot node and the constructor parameter that feeds it: `children`/`child` for the default slot, the slot's name otherwise.
+  const slotDefs: { param: string; list: boolean }[] = [];
+  ctx.slots = new Map();
+  if (slot) {
+    const def = { param: slotTakesList(slot) ? "children" : "child", list: slotTakesList(slot) };
+    ctx.slots.set(slot.id, def);
+    slotDefs.push(def);
+  }
+  for (const extra of component.slots ?? []) {
+    const node = namedSlotTarget(component, extra.key);
+    if (!node) continue;
+    const def = { param: extra.key, list: slotTakesList(node) };
+    ctx.slots.set(node.id, def);
+    slotDefs.push(def);
+  }
+  const slotParams = slotDefs.map((d) => (d.list ? `this.${d.param} = const []` : `this.${d.param}`));
+  const slotParam = slotParams.length > 0 ? slotParams : null;
   // The default constructor uses the definition's values; every variant is a named constructor with its own defaults.
   const constructors = [{ name: className, values: {} as Record<string, unknown> }, ...(component.variants ?? []).map((v) => ({ name: `${className}.${v.key}`, values: v.values }))];
   ctx.constOnly = true;
@@ -1126,18 +1157,18 @@ function generateComponentFile(component: ComponentDefinition, className: string
         const printed = printExpr(expr, 4, 4 + `this.${spec.name} = const `.length);
         return `    this.${spec.name} = ${/^(Color|EdgeInsets)\b/.test(printed) ? "const " : ""}${printed},`;
       }),
-      ...(slotParam ? [`    ${slotParam},`] : []),
+      ...(slotParam ? slotParam.map((s) => `    ${s},`) : []),
       "  });",
     ];
   }).flatMap((lines, i) => (i === 0 ? lines : ["", ...lines]));
   ctx.constOnly = false;
   const root = printExpr(genNode(component.root, ctx), 4, 4 + "return ".length);
   ctx.bindings = null;
-  ctx.slotNodeId = undefined;
+  ctx.slots = new Map();
 
   const fields = [
     ...specs.map((s) => `  final ${paramType(s)} ${s.name};`),
-    ...(slot ? [slotTakesList(slot) ? "  final List<Widget> children;" : "  final Widget? child;"] : []),
+    ...slotDefs.map((d) => (d.list ? `  final List<Widget> ${d.param};` : `  final Widget? ${d.param};`)),
   ];
 
   const content = [
@@ -1372,7 +1403,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     dataDecls: [],
     rowScope: null,
     rowDepth: 0,
-    slotNodeId: undefined,
+    slots: new Map(),
     usedComponents: new Set(),
     usesRouter: false,
     routes: routePaths(doc, names.screens),

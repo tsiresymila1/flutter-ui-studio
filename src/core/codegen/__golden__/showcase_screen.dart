@@ -369,6 +369,11 @@ class ShowcaseScreen extends StatelessWidget {
               ),
               InfoPanel(
                 heading: 'News',
+                footer: Text('Updated today'),
+                actions: [
+                  FilledButton(onPressed: () {}, child: Text('OK')),
+                  TextButton(onPressed: () {}, child: Text('Cancel')),
+                ],
                 children: [
                   Text('First item'),
                   TextButton(onPressed: onRead, child: Text('Read')),

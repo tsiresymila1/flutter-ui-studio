@@ -1,7 +1,7 @@
 import { getPlacementError } from "./placement";
 import { propsSchemas, type WidgetType } from "./props";
 import { findProperty, isExposableControl } from "./registry";
-import { findNode, walkNodes } from "./tree";
+import { findNode, locateNodeInProject, walkNodes } from "./tree";
 import type { ComponentDefinition, ExposedProp, ProjectDocument, WidgetNode } from "./types";
 
 /** Separator between an instance id and an inner node id in expanded (render-only) trees. */
@@ -150,6 +150,41 @@ export function slotCandidateError(node: WidgetNode): string | null {
   return null;
 }
 
+/** Reserved names: the constructor members of the generated class. */
+export const RESERVED_SLOT_KEYS: ReadonlySet<string> = new Set(["key", "child", "children"]);
+
+/** Why `key` cannot name a slot (it becomes a constructor parameter), or `null`. */
+export function slotKeyError(component: ComponentDefinition, key: string): string | null {
+  if (!/^[a-z][A-Za-z0-9]*$/.test(key)) return "Slot names use lowerCamelCase: a lowercase letter followed by letters and digits";
+  if (RESERVED_SLOT_KEYS.has(key)) return `"${key}" is reserved (the component class already has it)`;
+  if (component.exposedProps.some((p) => p.key === key)) return `"${key}" is already a parameter of this component`;
+  if ((component.slots ?? []).some((s) => s.key === key)) return `A slot named "${key}" already exists`;
+  return null;
+}
+
+export const namedSlotTarget = (component: ComponentDefinition | null | undefined, key: string): WidgetNode | null => {
+  const slot = component?.slots?.find((s) => s.key === key);
+  return slot && component ? findNode(component.root, slot.nodeId) : null;
+};
+
+/** Every node that receives instance content: the default slot and the named ones. */
+export function slotNodeIds(component: ComponentDefinition): string[] {
+  return [...(component.slotNodeId ? [component.slotNodeId] : []), ...(component.slots ?? []).map((s) => s.nodeId)];
+}
+
+/** An instance's own widgets for the default slot (everything except `SlotContent` wrappers). */
+export const defaultSlotChildren = (instance: WidgetNode): WidgetNode[] => instance.children.filter((c) => c.type !== "SlotContent");
+/** The `SlotContent` wrappers of an instance, one per named slot. */
+export const slotContents = (instance: WidgetNode): Extract<WidgetNode, { type: "SlotContent" }>[] =>
+  instance.children.filter((c): c is Extract<WidgetNode, { type: "SlotContent" }> => c.type === "SlotContent");
+
+/** Why a widget of `childType` cannot go into the named slot `key` of `component` (which already holds `existing`), or `null`. */
+export function namedSlotChildError(component: ComponentDefinition | null | undefined, key: string, childType: string, existing: number): string | null {
+  const target = namedSlotTarget(component, key);
+  if (!component || !target) return `"${component?.name ?? "This component"}" has no slot named "${key}".`;
+  return getPlacementError({ ...target, children: [] }, childType, existing);
+}
+
 /** Why a widget of `childType` cannot be added to an instance of `component` (which already holds `existing` children), or `null`. */
 export function slotChildError(component: ComponentDefinition | null | undefined, childType: string, existing: number): string | null {
   const target = slotTarget(component);
@@ -159,8 +194,18 @@ export function slotChildError(component: ComponentDefinition | null | undefined
 }
 
 /** `getPlacementError` that also knows about component slots (instances accept children only through their component's slot). */
-export function placementErrorInProject(doc: Pick<ProjectDocument, "components">, parent: WidgetNode, childType: string, existing: number): string | null {
-  if (parent.type === "ComponentInstance") return slotChildError(getComponent(doc, parent.props.componentId), childType, existing);
+export function placementErrorInProject(doc: ProjectDocument, parent: WidgetNode, childType: string, existing: number): string | null {
+  if (parent.type === "ComponentInstance") {
+    // `SlotContent` wrappers are always allowed (their key is checked when they are created); anything else goes to the default slot.
+    if (childType === "SlotContent") return null;
+    // `existing` counts every child; the `SlotContent` wrappers are not part of the default slot.
+    return slotChildError(getComponent(doc, parent.props.componentId), childType, Math.max(0, existing - slotContents(parent).length));
+  }
+  if (parent.type === "SlotContent") {
+    const owner = locateNodeInProject(doc, parent.id)?.parent;
+    if (owner?.type !== "ComponentInstance") return "Slot content only works inside a component instance";
+    return namedSlotChildError(getComponent(doc, owner.props.componentId), parent.props.slot, childType, existing);
+  }
   return getPlacementError(parent, childType, existing);
 }
 
@@ -242,14 +287,29 @@ export function resolveInstanceRoot(component: ComponentDefinition, overrides: R
 
 /** The instance as plain widgets: the component's tree with overrides applied and the instance's children in its slot. */
 export function materializeInstance(component: ComponentDefinition, instance: Extract<WidgetNode, { type: "ComponentInstance" }>): WidgetNode {
-  const root = resolveInstanceRoot(component, instance.props.overrides, instance.props.variant);
-  return instance.children.length > 0 && component.slotNodeId ? fillSlot(root, component.slotNodeId, instance.children) : root;
+  return fillSlots(resolveInstanceRoot(component, instance.props.overrides, instance.props.variant), slotAssignments(component, instance, ""));
 }
 
-/** Puts the instance's own children into the (prefixed) slot node; a single-child slot is replaced by the first one. */
-function fillSlot(node: WidgetNode, slotId: string, content: WidgetNode[]): WidgetNode {
-  if (node.id === slotId) return { ...node, children: slotTakesList(node) ? [...node.children, ...content] : content.slice(0, 1) };
-  return { ...node, children: node.children.map((c) => fillSlot(c, slotId, content)) };
+/** Which instance widgets go into which slot node (ids prefixed with `prefix::` when the tree has been prefixed). */
+function slotAssignments(component: ComponentDefinition, instance: WidgetNode, prefix: string): Map<string, WidgetNode[]> {
+  const at = (id: string) => (prefix ? `${prefix}${INSTANCE_ID_SEPARATOR}${id}` : id);
+  const out = new Map<string, WidgetNode[]>();
+  const own = defaultSlotChildren(instance);
+  if (own.length > 0 && component.slotNodeId) out.set(at(component.slotNodeId), own);
+  for (const content of slotContents(instance)) {
+    const slot = component.slots?.find((s) => s.key === content.props.slot);
+    if (slot && content.children.length > 0) out.set(at(slot.nodeId), content.children);
+  }
+  return out;
+}
+
+/** Puts the instance's widgets into their slot nodes; a single-child slot is replaced by the first one. */
+function fillSlots(node: WidgetNode, slots: Map<string, WidgetNode[]>): WidgetNode {
+  if (slots.size === 0) return node;
+  const content = slots.get(node.id);
+  const children = node.children.map((c) => fillSlots(c, slots));
+  if (!content) return { ...node, children };
+  return { ...node, children: slotTakesList(node) ? [...children, ...content] : content.slice(0, 1) };
 }
 
 function prefixIds(node: WidgetNode, prefix: string): WidgetNode {
@@ -266,7 +326,7 @@ export function expandInstances(doc: Pick<ProjectDocument, "components">, root: 
     const component = getComponent(doc, root.props.componentId);
     if (!component || depth >= MAX_EXPANSION_DEPTH) return root;
     let resolved = prefixIds(resolveInstanceRoot(component, root.props.overrides, root.props.variant), root.id);
-    if (root.children.length > 0 && component.slotNodeId) resolved = fillSlot(resolved, `${root.id}${INSTANCE_ID_SEPARATOR}${component.slotNodeId}`, root.children);
+    resolved = fillSlots(resolved, slotAssignments(component, root, root.id));
     if (root.editor?.hidden) resolved = { ...resolved, editor: { ...resolved.editor, hidden: true } };
     return expandInstances(doc, resolved, depth + 1);
   }

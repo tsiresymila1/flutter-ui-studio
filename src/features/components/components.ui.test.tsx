@@ -112,9 +112,10 @@ describe("Content slot", () => {
     const component = doc().components[0];
     act(() => store().setActiveComponent(component.id));
     act(() => store().select(component.root.id));
-    fireEvent.click(screen.getByRole("button", { name: /Use as slot/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Slot…/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Use as default slot/ }));
     expect(doc().components[0].slotNodeId).toBe(component.root.id);
-    expect(screen.getByRole("button", { name: /Remove slot/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Slot ✓/ })).toBeTruthy();
 
     act(() => store().setActiveComponent(null));
     const instance = instanceOf(doc().screens[0].root);
@@ -130,6 +131,6 @@ describe("Content slot", () => {
     const component = doc().components[0];
     act(() => store().setActiveComponent(component.id));
     act(() => store().select("node-box-text"));
-    expect(screen.queryByRole("button", { name: /Use as slot/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Slot…/ })).toBeNull();
   });
 });

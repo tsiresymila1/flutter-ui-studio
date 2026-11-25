@@ -11,7 +11,11 @@ import {
   nodeReferences,
   propsSchemas,
   regenerateIds,
-  slotChildError,
+  defaultSlotChildren,
+  placementErrorInProject,
+  slotContents,
+  slotNodeIds,
+  type ComponentDefinition,
   validateInstance,
   validateSubtree,
   walkNodes,
@@ -98,7 +102,18 @@ function pruneExposures(draft: ProjectDocument, componentId: string, removedNode
 
 /** Children of an instance fill its component's content slot; whether one more fits depends on that component. */
 function instanceSlotError(doc: ProjectDocument, parent: WidgetNode, childType: string, existing: number): string | null {
-  return parent.type === "ComponentInstance" ? slotChildError(getComponent(doc, parent.props.componentId), childType, existing) : null;
+  return parent.type === "ComponentInstance" || parent.type === "SlotContent" ? placementErrorInProject(doc, parent, childType, existing) : null;
+}
+
+/** Instances that hold widgets in the given slot nodes of `component` (these widgets would be orphaned if the slot went away). */
+function instancesFillingSlots(doc: ProjectDocument, component: ComponentDefinition, nodeIds: ReadonlySet<string>): number {
+  const keys = new Set((component.slots ?? []).filter((s) => nodeIds.has(s.nodeId)).map((s) => s.key));
+  const defaultGone = component.slotNodeId !== undefined && nodeIds.has(component.slotNodeId);
+  return listInstances(doc, component.id).filter((ref) => {
+    const inst = locateNodeInProject(doc, ref.nodeId)?.node;
+    if (!inst) return false;
+    return (defaultGone && defaultSlotChildren(inst).length > 0) || slotContents(inst).some((c) => keys.has(c.props.slot) && c.children.length > 0);
+  }).length;
 }
 
 export type InsertNodeArgs = { parentId: string; node: WidgetNode; index?: number };
@@ -214,9 +229,9 @@ export function deleteNode(doc: ProjectDocument, nodeId: string): CommandResult 
   walkNodes(loc.node, (n) => void removedIds.add(n.id));
   if (loc.owner.kind === "component") {
     const component = getComponent(doc, loc.owner.id);
-    if (component?.slotNodeId && removedIds.has(component.slotNodeId)) {
-      const filled = listInstances(doc, component.id).filter((ref) => (locateNodeInProject(doc, ref.nodeId)?.node.children.length ?? 0) > 0).length;
-      if (filled > 0) return fail("in-use", `This widget is the content slot of "${component.name}", and ${filled} instance${filled === 1 ? " has" : "s have"} content in it. Empty those instances first.`);
+    if (component && slotNodeIds(component).some((id) => removedIds.has(id))) {
+      const filled = instancesFillingSlots(doc, component, removedIds);
+      if (filled > 0) return fail("in-use", `This widget is a content slot of "${component.name}", and ${filled} instance${filled === 1 ? " has" : "s have"} content in it. Empty those instances first.`);
     }
   }
   const next = produce(doc, (draft) => {
@@ -226,6 +241,18 @@ export function deleteNode(doc: ProjectDocument, nodeId: string): CommandResult 
       pruneExposures(draft, target.owner.id, removedIds);
       const owner = draft.components.find((c) => c.id === target.owner.id);
       if (owner?.slotNodeId && removedIds.has(owner.slotNodeId)) delete owner.slotNodeId;
+      if (owner?.slots?.some((s) => removedIds.has(s.nodeId))) {
+        const gone = new Set(owner.slots.filter((s) => removedIds.has(s.nodeId)).map((s) => s.key));
+        owner.slots = owner.slots.filter((s) => !gone.has(s.key));
+        if (owner.slots.length === 0) delete owner.slots;
+        // Their (empty) content blocks are not needed any more.
+        const clean = (root: WidgetNode) =>
+          walkNodes(root, (n) => {
+            if (n.type === "ComponentInstance" && n.props.componentId === owner.id) n.children = n.children.filter((c) => !(c.type === "SlotContent" && gone.has(c.props.slot)));
+          });
+        draft.screens.forEach((s) => clean(s.root));
+        draft.components.forEach((c) => clean(c.root));
+      }
     }
   });
   return succeed(next, { label: `Delete ${nodeLabel(loc.node)}`, selectNodeId: parentId });
@@ -263,7 +290,7 @@ export function moveNode(doc: ProjectDocument, { nodeId, newParentId, index }: M
     walkNodes(loc.node, (n) => void ids.add(n.id));
     const exposed = component?.exposedProps.find((e) => ids.has(e.target.nodeId));
     if (exposed) return fail("exposed-prop", `"${exposed.label}" is a component parameter on this widget; remove the parameter before moving it out of the component`);
-    if (component?.slotNodeId && ids.has(component.slotNodeId)) return fail("exposed-prop", "This widget is the component's content slot; remove the slot before moving it out of the component");
+    if (component && slotNodeIds(component).some((id) => ids.has(id))) return fail("exposed-prop", "This widget is the component's content slot; remove the slot before moving it out of the component");
   }
   const sameParent = loc.parent.id === newParentId;
   const existing = parentLoc.node.children.length - (sameParent ? 1 : 0);

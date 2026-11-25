@@ -17,7 +17,11 @@ import {
   variantKeyError,
   overrideValueError,
   regenerateIds,
+  defaultSlotChildren,
   slotCandidateError,
+  slotContents,
+  slotKeyError,
+  slotNodeIds,
   walkNodes,
   type ComponentDefinition,
   type ProjectDocument,
@@ -148,7 +152,7 @@ export function exposeComponentProp(doc: ProjectDocument, componentId: string, a
   const taken = new Set(component.exposedProps.map((e) => e.key));
   const key = args.key?.trim() || defaultKey(args.prop, taken);
   {
-    const keyError = exposedKeyError(key);
+    const keyError = exposedKeyError(key) ?? ((component.slots ?? []).some((slot) => slot.key === key) ? `"${key}" is already a slot of this component` : null);
     if (keyError) return fail("invalid-props", keyError);
   }
   if (taken.has(key)) return fail("invalid-props", `A parameter named "${key}" already exists`);
@@ -194,7 +198,7 @@ export function updateComponentParam(doc: ProjectDocument, componentId: string, 
   const nextLabel = patch.label === undefined ? exposed.label : patch.label.trim();
   if (!nextLabel) return fail("invalid-props", "A parameter needs a label");
   if (nextKey !== key) {
-    const keyError = exposedKeyError(nextKey);
+    const keyError = exposedKeyError(nextKey) ?? ((component.slots ?? []).some((slot) => slot.key === nextKey) ? `"${nextKey}" is already a slot of this component` : null);
     if (keyError) return fail("invalid-props", keyError);
     if (component.exposedProps.some((e) => e.key === nextKey)) return fail("invalid-props", `A parameter named "${nextKey}" already exists`);
   }
@@ -268,7 +272,7 @@ export function setComponentSlot(doc: ProjectDocument, componentId: string, node
   if (!component) return fail("not-found", `Component ${componentId} not found`);
   if (nodeId === null) {
     if (!component.slotNodeId) return fail("invalid-props", "This component has no content slot");
-    const filled = listInstances(doc, componentId).filter((ref) => (locateNodeInProject(doc, ref.nodeId)?.node.children.length ?? 0) > 0).length;
+    const filled = listInstances(doc, componentId).filter((ref) => (defaultSlotChildren(locateNodeInProject(doc, ref.nodeId)?.node ?? { children: [] } as unknown as WidgetNode).length) > 0).length;
     if (filled > 0) return fail("in-use", `${filled} instance${filled === 1 ? " has" : "s have"} content in the slot. Empty ${filled === 1 ? "it" : "them"} first.`);
     const next = produce(doc, (d) => {
       const target = d.components.find((c) => c.id === componentId);
@@ -280,7 +284,7 @@ export function setComponentSlot(doc: ProjectDocument, componentId: string, node
   if (!node) return fail("not-found", "That widget is not part of this component");
   const problem = slotCandidateError(node);
   if (problem) return fail("invalid-props", problem);
-  if (component.slotNodeId === nodeId) return fail("invalid-props", "This widget is already the content slot");
+  if (slotNodeIds(component).includes(nodeId)) return fail("invalid-props", "This widget is already a content slot");
   if (component.slotNodeId) return fail("invalid-props", "The component already has a content slot; remove it first");
   const next = produce(doc, (d) => {
     const target = d.components.find((c) => c.id === componentId);
@@ -417,4 +421,65 @@ export function setInstanceVariant(doc: ProjectDocument, instanceId: string, var
     else target.node.props.variant = variantKey;
   });
   return succeed(next, { label: variantKey === undefined ? "Use default variant" : `Use variant ${getVariant(component, variantKey)?.name ?? variantKey}` });
+}
+
+/* ------------------------------------------------------------ named slots */
+
+/** Adds a named slot (`Card(header: …)`): `nodeId`, a container of the component, receives each instance's widgets for it. */
+export function addComponentSlot(doc: ProjectDocument, componentId: string, key: string, nodeId: string): CommandResult {
+  const component = getComponent(doc, componentId);
+  if (!component) return fail("not-found", `Component ${componentId} not found`);
+  const trimmed = key.trim();
+  const keyProblem = slotKeyError(component, trimmed);
+  if (keyProblem) return fail("invalid-props", keyProblem);
+  const node = findNode(component.root, nodeId);
+  if (!node) return fail("not-found", "That widget is not part of this component");
+  const problem = slotCandidateError(node);
+  if (problem) return fail("invalid-props", problem);
+  if (slotNodeIds(component).includes(nodeId)) return fail("invalid-props", "This widget is already a slot");
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId);
+    if (target) (target.slots ??= []).push({ key: trimmed, nodeId });
+  });
+  return succeed(next, { label: `Add slot ${trimmed}` });
+}
+
+/** Removes a named slot. Refused while an instance has widgets in it; empty content blocks are removed with it. */
+export function removeComponentSlot(doc: ProjectDocument, componentId: string, key: string): CommandResult {
+  const component = getComponent(doc, componentId);
+  const slot = component?.slots?.find((s) => s.key === key);
+  if (!component || !slot) return fail("not-found", `Slot "${key}" not found`);
+  const filled = listInstances(doc, componentId).filter((ref) => {
+    const inst = locateNodeInProject(doc, ref.nodeId)?.node;
+    return inst ? slotContents(inst).some((c) => c.props.slot === key && c.children.length > 0) : false;
+  }).length;
+  if (filled > 0) return fail("in-use", `${filled} instance${filled === 1 ? " has" : "s have"} widgets in "${key}". Empty ${filled === 1 ? "it" : "them"} first.`);
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId);
+    if (!target?.slots) return;
+    target.slots = target.slots.filter((s) => s.key !== key);
+    if (target.slots.length === 0) delete target.slots;
+    const clean = (root: WidgetNode) =>
+      walkNodes(root, (n) => {
+        if (n.type === "ComponentInstance" && n.props.componentId === componentId) n.children = n.children.filter((c) => !(c.type === "SlotContent" && c.props.slot === key));
+      });
+    d.screens.forEach((s) => clean(s.root));
+    d.components.forEach((c) => clean(c.root));
+  });
+  return succeed(next, { label: `Remove slot ${key}` });
+}
+
+/** Creates the (empty) content block of a named slot inside an instance, ready to receive widgets. */
+export function addSlotContent(doc: ProjectDocument, instanceId: string, slotKey: string): CommandResult {
+  const loc = locateNodeInProject(doc, instanceId);
+  if (!loc || loc.node.type !== "ComponentInstance") return fail("not-found", `Instance ${instanceId} not found`);
+  const component = getComponent(doc, loc.node.props.componentId);
+  if (!component?.slots?.some((s) => s.key === slotKey)) return fail("not-found", `"${component?.name ?? "This component"}" has no slot "${slotKey}"`);
+  if (slotContents(loc.node).some((c) => c.props.slot === slotKey)) return fail("invalid-props", `"${slotKey}" already has a content block`);
+  const block: WidgetNode = { id: createId("node"), type: "SlotContent", props: { slot: slotKey }, children: [] };
+  const next = produce(doc, (d) => {
+    const target = locateNodeInProject(d, instanceId);
+    if (target) target.node.children.push(block);
+  });
+  return succeed(next, { label: `Add ${slotKey} content`, selectNodeId: block.id });
 }

@@ -68,6 +68,7 @@ export function createShowcaseProject(): ProjectDocument {
         name: "Info Panel",
         exposedProps: [{ key: "heading", label: "Heading", target: { nodeId: "pn-title", prop: "text" } }],
         slotNodeId: "pn-slot",
+        slots: [{ key: "footer", nodeId: "pn-footer" }, { key: "actions", nodeId: "pn-actions" }],
         root: {
           id: "pn-root",
           type: "Card",
@@ -85,6 +86,8 @@ export function createShowcaseProject(): ProjectDocument {
                   children: [
                     { id: "pn-title", type: "Text", props: { text: "Info", style: { fontWeight: 700 } }, children: [] },
                     { id: "pn-slot", type: "Column", props: { mainAxisAlignment: "start", crossAxisAlignment: "start", mainAxisSize: "min", spacing: 4 }, children: [{ id: "pn-default", type: "Text", props: { text: "Always shown" }, children: [] }] },
+                    { id: "pn-footer", type: "Padding", props: { padding: { top: 4, right: 0, bottom: 0, left: 0 } }, children: [{ id: "pn-footer-default", type: "Text", props: { text: "No footer", style: { fontStyle: "italic" } }, children: [] }] },
+                    { id: "pn-actions", type: "Row", props: { mainAxisAlignment: "end", crossAxisAlignment: "center", mainAxisSize: "max", spacing: 8 }, children: [] },
                   ],
                 },
               ],
@@ -381,6 +384,8 @@ export function createShowcaseProject(): ProjectDocument {
               props: { componentId: "cmp_panel", overrides: { heading: "News" } },
               children: [
                 { id: "s-panel-t1", type: "Text", props: { text: "First item" }, children: [] },
+                { id: "s-panel-footer", type: "SlotContent", props: { slot: "footer" }, children: [{ id: "s-panel-footer-t", type: "Text", props: { text: "Updated today" }, children: [] }] },
+                { id: "s-panel-actions", type: "SlotContent", props: { slot: "actions" }, children: [{ id: "s-panel-ok", type: "Button", props: { label: "OK", variant: "filled", enabled: true }, children: [] }, { id: "s-panel-cancel", type: "Button", props: { label: "Cancel", variant: "text", enabled: true }, children: [] }] },
                 { id: "s-panel-btn", type: "Button", props: { label: "Read", variant: "text", enabled: true, onPressed: { type: "call", name: "onRead" } }, children: [] },
               ],
             },
