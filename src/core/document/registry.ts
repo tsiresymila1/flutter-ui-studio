@@ -98,6 +98,7 @@ function decorationRefs(d: BoxDecoration | undefined): string[] {
     ...colorRefs(d.gradient?.from),
     ...colorRefs(d.gradient?.to),
     ...colorRefs(d.border?.color),
+    ...Object.values(d.borderSides ?? {}).flatMap((side) => colorRefs(side?.color)),
     ...(d.boxShadow ?? []).flatMap((s) => colorRefs(s.color)),
   ];
 }
@@ -157,11 +158,22 @@ const BORDER_FIELDS: ObjectField[] = [
 ];
 
 const GRADIENT_FIELDS: ObjectField[] = [
+  { key: "kind", label: "Type", control: { kind: "select", options: opt(["linear", "radial", "sweep"]) }, optional: true, initial: "radial" },
   { key: "from", label: "From", control: { kind: "color" } },
   { key: "to", label: "To", control: { kind: "color" } },
   { key: "begin", label: "Begin", control: { kind: "select", options: opt(ALIGNMENTS) } },
   { key: "end", label: "End", control: { kind: "select", options: opt(ALIGNMENTS) } },
+  { key: "radius", label: "Radius", control: num(0.01, 0.05), optional: true, initial: 0.5 },
 ];
+
+const SIDE_INITIAL = { width: 1, color: { hex: "#79747E" } };
+const BORDER_SIDES_FIELDS: ObjectField[] = (["top", "right", "bottom", "left"] as const).map((side) => ({
+  key: side,
+  label: side[0].toUpperCase() + side.slice(1),
+  control: { kind: "object", fields: BORDER_FIELDS } as PropertyControl,
+  optional: true,
+  initial: SIDE_INITIAL,
+}));
 
 const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
   Text: {
@@ -273,6 +285,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "decoration.shape", label: "Shape", group: "style", control: { kind: "select", options: opt(["rectangle", "circle"]) }, optional: true, initial: "rectangle" },
       { path: "decoration.borderRadius", label: "Radius", group: "style", control: { kind: "radius" }, optional: true, initial: 8 },
       { path: "decoration.border", label: "Border", group: "style", control: { kind: "object", fields: BORDER_FIELDS }, optional: true, initial: { width: 1, color: { hex: "#79747E" } } },
+      { path: "decoration.borderSides", label: "Side borders", group: "style", control: { kind: "object", fields: BORDER_SIDES_FIELDS }, optional: true, initial: { bottom: SIDE_INITIAL } },
       {
         path: "decoration.boxShadow",
         label: "Shadows",

@@ -225,6 +225,37 @@ class ShowcaseScreen extends StatelessWidget {
                 children: [Text('Item 1'), SizedBox(height: 8), Text('Item 2')],
               ),
             ),
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.center,
+                  radius: 0.7,
+                  colors: [Color(0xFFFFFFFF), AppColors.primary],
+                ),
+              ),
+            ),
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                gradient: SweepGradient(
+                  center: Alignment.center,
+                  colors: [Color(0xFFFF0000), Color(0xFF0000FF)],
+                ),
+              ),
+            ),
+            Container(
+              padding: EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: AppColors.primary, width: 2),
+                  left: BorderSide(color: Color(0xFFB3261E), width: 4),
+                ),
+              ),
+              child: Text('Quote with side borders'),
+            ),
             ListTile(
               leading: Icon(Icons.person),
               title: Text('Profile'),

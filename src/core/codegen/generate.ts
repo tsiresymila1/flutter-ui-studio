@@ -235,16 +235,35 @@ function genDecoration(deco: BoxDecoration, ctx: Ctx, node: WidgetNode, bind: Bi
     d.push(
       named(
         "gradient",
-        call("LinearGradient", [
-          named("begin", dartAlignment(deco.gradient.begin)),
-          named("end", dartAlignment(deco.gradient.end)),
-          named("colors", list([colorExpr(deco.gradient.from, ctx, node.id), colorExpr(deco.gradient.to, ctx, node.id)])),
-        ]),
+        deco.gradient.kind === "radial"
+          ? call("RadialGradient", [
+              named("center", dartAlignment(deco.gradient.begin)),
+              ...(deco.gradient.radius !== undefined ? [named("radius", dartNumber(deco.gradient.radius))] : []),
+              named("colors", list([colorExpr(deco.gradient.from, ctx, node.id), colorExpr(deco.gradient.to, ctx, node.id)])),
+            ])
+          : deco.gradient.kind === "sweep"
+            ? call("SweepGradient", [
+                named("center", dartAlignment(deco.gradient.begin)),
+                named("colors", list([colorExpr(deco.gradient.from, ctx, node.id), colorExpr(deco.gradient.to, ctx, node.id)])),
+              ])
+            : call("LinearGradient", [
+                named("begin", dartAlignment(deco.gradient.begin)),
+                named("end", dartAlignment(deco.gradient.end)),
+                named("colors", list([colorExpr(deco.gradient.from, ctx, node.id), colorExpr(deco.gradient.to, ctx, node.id)])),
+              ]),
       ),
     );
   }
   if (deco.border) {
     d.push(named("border", call("Border.all", [named("color", colorExpr(deco.border.color, ctx, node.id)), named("width", dartNumber(deco.border.width))])));
+  }
+  if (deco.borderSides) {
+    const side = (s: NonNullable<typeof deco.borderSides.top>) => call("BorderSide", [named("color", colorExpr(s.color, ctx, node.id)), named("width", dartNumber(s.width))]);
+    const sides = (["top", "right", "bottom", "left"] as const).flatMap((k) => {
+      const s = deco.borderSides?.[k];
+      return s ? [named(k, side(s))] : [];
+    });
+    if (sides.length) d.push(named("border", call("Border", sides)));
   }
   if (deco.borderRadius !== undefined) d.push(named("borderRadius", dartRadius(deco.borderRadius)));
   if (deco.shape === "circle") d.push(named("shape", raw("BoxShape.circle")));

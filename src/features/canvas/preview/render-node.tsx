@@ -76,7 +76,15 @@ const ALIGN_VECTOR: Record<Alignment, [number, number]> = {
   bottomLeft: [-1, 1], bottomCenter: [0, 1], bottomRight: [1, 1],
 };
 
-function gradientCss(from: string, to: string, begin: Alignment, end: Alignment): string {
+function gradientCss(g: NonNullable<BoxDecoration["gradient"]>, from: string, to: string): string {
+  const { begin, end } = g;
+  if (g.kind === "radial" || g.kind === "sweep") {
+    const [cx, cy] = ALIGN_VECTOR[begin];
+    const at = `${((cx + 1) / 2) * 100}% ${((cy + 1) / 2) * 100}%`;
+    if (g.kind === "sweep") return `conic-gradient(from 90deg at ${at}, ${from}, ${to})`; // Flutter starts at 3 o'clock, CSS at 12
+    // Flutter's radius is a fraction of the shortest side (0.5 = reaches the nearest edge when centered).
+    return `radial-gradient(circle closest-side at ${at}, ${from}, ${to} ${((g.radius ?? 0.5) / 0.5) * 100}%)`;
+  }
   const [bx, by] = ALIGN_VECTOR[begin];
   const [ex, ey] = ALIGN_VECTOR[end];
   const dx = ex - bx;
@@ -95,9 +103,15 @@ function decorationStyle(d: BoxDecoration | undefined, ctx: RenderContext): CSSP
   if (d.gradient) {
     const from = color(d.gradient.from, ctx, ctx.scheme.primary) ?? ctx.scheme.primary;
     const to = color(d.gradient.to, ctx, ctx.scheme.primaryContainer) ?? ctx.scheme.primaryContainer;
-    style.backgroundImage = gradientCss(from, to, d.gradient.begin, d.gradient.end);
+    style.backgroundImage = gradientCss(d.gradient, from, to);
   }
   if (d.border) style.border = `${d.border.width}px solid ${color(d.border.color, ctx, "#000")}`;
+  if (d.borderSides) {
+    for (const [side, key] of [["top", "borderTop"], ["right", "borderRight"], ["bottom", "borderBottom"], ["left", "borderLeft"]] as const) {
+      const s = d.borderSides[side];
+      if (s) style[key] = `${s.width}px solid ${color(s.color, ctx, "#000")}`;
+    }
+  }
   if (d.shape === "circle") style.borderRadius = "50%";
   else if (d.borderRadius !== undefined) style.borderRadius = radiusCss(d.borderRadius);
   if (d.boxShadow?.length) {

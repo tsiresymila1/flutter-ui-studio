@@ -127,12 +127,18 @@ export const radiusSchema = z.union([
 export type Radius = z.infer<typeof radiusSchema>;
 
 /** Two-stop `LinearGradient`. */
-export const gradientSchema = z.strictObject({
-  from: colorValueSchema,
-  to: colorValueSchema,
-  begin: alignmentSchema,
-  end: alignmentSchema,
-});
+export const gradientSchema = z
+  .strictObject({
+    /** `linear` (default) goes from `begin` to `end`; `radial` and `sweep` are centered on `begin`. */
+    kind: z.enum(["linear", "radial", "sweep"]).optional(),
+    from: colorValueSchema,
+    to: colorValueSchema,
+    begin: alignmentSchema,
+    end: alignmentSchema,
+    /** Radial only: fraction of the shortest side (Flutter default 0.5). */
+    radius: z.number().positive().optional(),
+  })
+  .refine((g) => g.radius === undefined || g.kind === "radial", { message: "radius only applies to radial gradients", path: ["radius"] });
 export type Gradient = z.infer<typeof gradientSchema>;
 
 export const boxDecorationSchema = z
@@ -140,6 +146,8 @@ export const boxDecorationSchema = z
     color: colorValueSchema.optional(),
     gradient: gradientSchema.optional(),
     border: borderSideSchema.optional(),
+    /** Different border per side (`Border(top:, …)`); replaces `border`. */
+    borderSides: z.strictObject({ top: borderSideSchema.optional(), right: borderSideSchema.optional(), bottom: borderSideSchema.optional(), left: borderSideSchema.optional() }).optional(),
     borderRadius: radiusSchema.optional(),
     shape: z.enum(["rectangle", "circle"]).optional(),
     boxShadow: z.array(shadowSchema).optional(),
@@ -148,7 +156,11 @@ export const boxDecorationSchema = z
   .refine((d) => !(d.shape === "circle" && d.borderRadius !== undefined), {
     message: "borderRadius cannot be combined with shape: circle",
     path: ["borderRadius"],
-  });
+  })
+  .refine((d) => !(d.border && d.borderSides), { message: "Use either a uniform border or per-side borders", path: ["borderSides"] })
+  // Flutter asserts: a borderRadius needs a uniform Border, and BoxShape.circle too.
+  .refine((d) => !(d.borderSides && d.borderRadius !== undefined), { message: "borderRadius needs a uniform border; remove the per-side borders or the radius", path: ["borderSides"] })
+  .refine((d) => !(d.borderSides && d.shape === "circle"), { message: "per-side borders cannot be combined with shape: circle", path: ["borderSides"] });
 export type BoxDecoration = z.infer<typeof boxDecorationSchema>;
 
 export const clipBehaviorSchema = z.enum(["none", "hardEdge", "antiAlias", "antiAliasWithSaveLayer"]);

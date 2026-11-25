@@ -113,3 +113,21 @@ describe("action arguments", () => {
     expect(generateDart(clash.doc).diagnostics.some((d) => d.code === "codegen/action-signature")).toBe(true);
   });
 });
+
+describe("gradients and per-side borders", () => {
+  it("exports radial and sweep gradients and Border(top:, …)", () => {
+    const src = file().replace(/\s+/g, " ");
+    expect(src).toContain("RadialGradient( center: Alignment.center, radius: 0.7,");
+    expect(src).toContain("SweepGradient( center: Alignment.center,");
+    expect(src).toContain("border: Border( bottom: BorderSide(color: AppColors.primary, width: 2), left: BorderSide(color: Color(0xFFB3261E), width: 4), )");
+  });
+
+  it("mirrors Flutter's assertions for borders", () => {
+    expect(setNodeProp(doc, "s-sides", "decoration.borderRadius", 8).ok).toBe(false); // radius needs a uniform border
+    expect(setNodeProp(doc, "s-sides", "decoration.shape", "circle").ok).toBe(false);
+    expect(setNodeProp(doc, "s-sides", "decoration.border", { width: 1, color: { hex: "#000000" } }).ok).toBe(false); // uniform xor per-side
+    expect(setNodeProp(doc, "s-radial", "decoration.gradient.radius", 0.3).ok).toBe(true);
+    const linear = setNodeProp(doc, "s-radial", "decoration.gradient.kind", "linear");
+    expect(linear.ok).toBe(false); // radius only applies to radial
+  });
+});
