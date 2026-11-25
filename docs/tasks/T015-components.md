@@ -1,6 +1,6 @@
 # T015 — Reusable components and variants
 
-**Status:** done (parameters only; no variants or child slots)  
+**Status:** done (parameters, content slot, variants)  
 **Priority:** P2 (post-MVP)  
 **Depends on:** T008, T013, T016  
 **Estimate:** large

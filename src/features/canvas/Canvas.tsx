@@ -22,13 +22,15 @@ function nodeIdFromTarget(target: EventTarget | null): string | null {
 }
 
 /** CSS that paints selection/hover/drop state on the preview without re-rendering it. */
-function overlayCss(selected: string | null, hovered: string | null, drop: { nodeId: string; valid: boolean } | null): string {
+function overlayCss(selected: string | null, hovered: string | null, drop: { nodeId: string; valid: boolean } | null, slot: string | null): string {
   const rules: string[] = [];
   // Nodes inside a component instance all carry the instance id; only the outermost element is highlighted.
   const sel = (id: string) => {
     const one = `[data-node-id="${CSS.escape(id)}"]`;
     return `${one}:not(${one} ${one})`;
   };
+  // The component's content slot (where instances put their own widgets) is outlined while editing the component.
+  if (slot) rules.push(`[data-node-id="${CSS.escape(slot)}"]{outline:1.5px dashed var(--studio-ok);outline-offset:-4px}`);
   if (hovered && hovered !== selected) rules.push(`${sel(hovered)}{outline:1px dashed var(--studio-accent);outline-offset:-1px}`);
   if (selected) rules.push(`${sel(selected)}{outline:2px solid var(--studio-accent);outline-offset:-2px}`);
   if (drop) {
@@ -90,7 +92,7 @@ export function Canvas() {
   }, [isComponent, active.id]);
   const frameWidth = active.width;
   const frameHeight = active.height ?? measuredHeight;
-  const css = useMemo(() => overlayCss(selectedId, hoveredId, drop), [selectedId, hoveredId, drop]);
+  const css = useMemo(() => overlayCss(selectedId, hoveredId, drop, isComponent ? (active.slotNodeId ?? null) : null), [selectedId, hoveredId, drop, isComponent, active.slotNodeId]);
 
   /* Fit to viewport on request / device change. */
   useEffect(() => {

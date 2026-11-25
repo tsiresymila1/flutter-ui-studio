@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import '../actions/app_actions.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/frame.dart';
+import '../widgets/info_panel.dart';
 import '../widgets/product_card.dart';
 
 class ShowcaseScreen extends StatelessWidget {
@@ -251,6 +253,16 @@ class ShowcaseScreen extends StatelessWidget {
               buyEnabled: false,
               width: double.infinity,
             ),
+            InfoPanel(
+              heading: 'News',
+              children: [
+                Text('First item'),
+                TextButton(onPressed: onRead, child: Text('Read')),
+              ],
+            ),
+            Frame(child: Text('Framed')),
+            Frame(),
+            ProductCard.danger(price: '\$0.00'),
             ProductCard(),
           ],
         ),

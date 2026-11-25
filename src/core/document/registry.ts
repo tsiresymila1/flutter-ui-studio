@@ -101,7 +101,7 @@ function decorationRefs(d: BoxDecoration | undefined): string[] {
 }
 
 /** Color token ids stored inside component-instance overrides (`{ tokenId }` objects). */
-function overrideColorRefs(overrides: Record<string, unknown>): string[] {
+export function overrideColorRefs(overrides: Record<string, unknown>): string[] {
   const out: string[] = [];
   for (const v of Object.values(overrides)) {
     if (typeof v === "object" && v !== null && !Array.isArray(v)) {
@@ -706,7 +706,8 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     icon: "Component",
     propsSchema: propsSchemas.ComponentInstance,
     defaultProps: () => ({ componentId: "", overrides: {} }),
-    childRule: "none",
+    // Children are the instance's content for the component's slot; what is allowed depends on the component (see `slotChildError`).
+    childRule: "multi",
     properties: [],
     codegenKey: "ComponentInstance",
     collectReferences: (p) => ({ colorTokenIds: overrideColorRefs(p.overrides) }),

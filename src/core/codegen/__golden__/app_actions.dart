@@ -33,6 +33,10 @@ void onProfileTab() {
   // TODO: implement onProfileTab
 }
 
+void onRead() {
+  // TODO: implement onRead
+}
+
 void onSearch() {
   // TODO: implement onSearch
 }

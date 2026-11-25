@@ -12,6 +12,8 @@
     "lib/screens/showcase_screen.dart",
     "lib/screens/details_screen.dart",
     "lib/widgets/product_card.dart",
+    "lib/widgets/info_panel.dart",
+    "lib/widgets/frame.dart",
     "lib/theme/app_tokens.dart",
     "lib/actions/app_actions.dart",
     "lib/router/app_router.dart",
@@ -81,6 +83,10 @@
       "signature": "void onProfileTab()"
     },
     {
+      "name": "onRead",
+      "signature": "void onRead()"
+    },
+    {
       "name": "onSearch",
       "signature": "void onSearch()"
     }
@@ -131,7 +137,37 @@
           "name": "width",
           "type": "double"
         }
+      ],
+      "variants": [
+        {
+          "key": "danger",
+          "name": "Danger"
+        },
+        {
+          "key": "compact",
+          "name": "Compact"
+        }
       ]
+    },
+    {
+      "name": "Info Panel",
+      "class": "InfoPanel",
+      "file": "lib/widgets/info_panel.dart",
+      "parameters": [
+        {
+          "key": "heading",
+          "name": "heading",
+          "type": "String"
+        }
+      ],
+      "variants": []
+    },
+    {
+      "name": "Frame",
+      "class": "Frame",
+      "file": "lib/widgets/frame.dart",
+      "parameters": [],
+      "variants": []
     }
   ]
 }

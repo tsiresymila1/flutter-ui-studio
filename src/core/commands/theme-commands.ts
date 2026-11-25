@@ -4,6 +4,7 @@ import {
   hexColorSchema,
   appThemeSchema,
   nodeReferences,
+  overrideColorRefs,
   textStyleSchema,
   walkProjectNodes,
   type AppTheme,
@@ -20,6 +21,7 @@ function countUsages(doc: ProjectDocument, kind: "color" | "textStyle", id: stri
     if (list.includes(id)) count += 1;
   });
   if (kind === "color") {
+    count += doc.components.reduce((n, c) => n + (c.variants ?? []).filter((v) => overrideColorRefs(v.values).includes(id)).length, 0);
     count += doc.theme.textStyles.filter((t) => t.style.color && "tokenId" in t.style.color && t.style.color.tokenId === id).length;
   }
   return count;

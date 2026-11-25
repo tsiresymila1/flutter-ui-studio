@@ -52,11 +52,18 @@ export type ExposedProp = {
   target: { nodeId: string; prop: string };
 };
 
+/** `key` is the Dart named constructor (`Card.dark(...)`); `values` map parameter keys to their value for this variant. */
+export type ComponentVariant = { key: string; name: string; values: Record<string, unknown> };
+
 export type ComponentDefinition = {
   id: string;
   name: string;
   root: WidgetNode;
   exposedProps: ExposedProp[];
+  /** Node whose children come from each instance's own children ("content slot"). */
+  slotNodeId?: string;
+  /** Named presets of parameter values; an instance picks one (`ComponentInstanceProps.variant`). */
+  variants?: ComponentVariant[];
 };
 
 export type ScreenDocument = {

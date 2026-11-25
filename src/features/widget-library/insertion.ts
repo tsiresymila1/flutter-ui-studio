@@ -1,5 +1,5 @@
 import {
-  getPlacementError,
+  placementErrorInProject,
   locateNodeInProject,
   type ProjectDocument,
   type WidgetType,
@@ -24,14 +24,14 @@ export function resolveInsertion(
   if (!targetNodeId) {
     const root = locateNodeInProject(doc, rootId)?.node;
     if (!root) return { ok: false, reason: "No active screen" };
-    const err = getPlacementError(root, type, root.children.length);
+    const err = placementErrorInProject(doc, root, type, root.children.length);
     return err ? { ok: false, reason: err } : { ok: true, parentId: root.id, index: root.children.length, intoTarget: true };
   }
 
   const loc = locateNodeInProject(doc, targetNodeId);
   if (!loc) return { ok: false, reason: "Target not found" };
 
-  const intoError = getPlacementError(loc.node, type, loc.node.children.length);
+  const intoError = placementErrorInProject(doc, loc.node, type, loc.node.children.length);
   if (!intoError) return { ok: true, parentId: loc.node.id, index: loc.node.children.length, intoTarget: true };
 
   let current = loc;
@@ -39,7 +39,7 @@ export function resolveInsertion(
   while (current.parent) {
     const parentLoc = locateNodeInProject(doc, current.parent.id);
     if (!parentLoc) break;
-    const err = getPlacementError(parentLoc.node, type, parentLoc.node.children.length);
+    const err = placementErrorInProject(doc, parentLoc.node, type, parentLoc.node.children.length);
     if (!err) return { ok: true, parentId: parentLoc.node.id, index: current.index + 1, intoTarget: false };
     firstReason = firstReason ?? err;
     if (!ascend) break;

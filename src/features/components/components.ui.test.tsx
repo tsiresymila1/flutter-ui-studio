@@ -98,3 +98,38 @@ describe("Components panel", () => {
     expect(locateNodeInProject(doc(), "node-box")?.node.type).toBe("Container");
   });
 });
+
+describe("Content slot", () => {
+  it("marks a container as the slot while editing a component, and instances then accept children", () => {
+    render(
+      <>
+        <ComponentsPanel />
+        <InspectorPanel />
+      </>,
+    );
+    act(() => store().select("node-box"));
+    fireEvent.click(screen.getByRole("button", { name: /From selection/ }));
+    const component = doc().components[0];
+    act(() => store().setActiveComponent(component.id));
+    act(() => store().select(component.root.id));
+    fireEvent.click(screen.getByRole("button", { name: /Use as slot/ }));
+    expect(doc().components[0].slotNodeId).toBe(component.root.id);
+    expect(screen.getByRole("button", { name: /Remove slot/ })).toBeTruthy();
+
+    act(() => store().setActiveComponent(null));
+    const instance = instanceOf(doc().screens[0].root);
+    act(() => store().select(instance.id));
+    expect(screen.getByText(/Drag widgets onto this instance/)).toBeTruthy();
+  });
+
+  it("does not offer the slot for widgets that cannot hold children", () => {
+    render(<InspectorPanel />);
+    act(() => store().select("node-box"));
+    render(<ComponentsPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /From selection/ }));
+    const component = doc().components[0];
+    act(() => store().setActiveComponent(component.id));
+    act(() => store().select("node-box-text"));
+    expect(screen.queryByRole("button", { name: /Use as slot/ })).toBeNull();
+  });
+});

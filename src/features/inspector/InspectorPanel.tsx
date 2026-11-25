@@ -1,7 +1,8 @@
 "use client";
 
-import { Component, Diamond, LayoutPanelTop, Pencil, RotateCcw, TriangleAlert, Unlink } from "lucide-react";
+import { Component, Diamond, LayoutPanelTop, PanelTop, Pencil, RotateCcw, TriangleAlert, Unlink } from "lucide-react";
 import {
+  baseParamValue,
   exposablePropError,
   findNode,
   getComponent,
@@ -9,6 +10,8 @@ import {
   isExposableControl,
   locateNodeInProject,
   resolveExposure,
+  slotCandidateError,
+  slotTarget,
   type ExposedProp,
   type PropertyDescriptor,
   type PropertyGroup,
@@ -23,6 +26,8 @@ import {
   detachInstance,
   exposeComponentProp,
   resetInstanceOverrides,
+  setInstanceVariant,
+  setComponentSlot,
   setInstanceOverride,
   unexposeComponentProp,
 } from "@/core/commands";
@@ -187,6 +192,17 @@ export function InspectorPanel() {
         >
           <Component size={13} aria-hidden /> Make component
         </button>
+        {owningComponent && slotCandidateError(node) === null && (
+          <button
+            type="button"
+            className="studio-btn studio-btn-border"
+            aria-pressed={owningComponent.slotNodeId === node.id}
+            title="Instances of this component can put their own widgets inside this one"
+            onClick={() => void runInline((d) => setComponentSlot(d, owningComponent.id, owningComponent.slotNodeId === node.id ? null : node.id))}
+          >
+            <PanelTop size={13} aria-hidden /> {owningComponent.slotNodeId === node.id ? "Remove slot" : "Use as slot"}
+          </button>
+        )}
       </PanelHeader>
       <div className="border-b border-[var(--studio-border)] px-3 py-2">
         <p className="text-[13px] font-semibold">{node.editor?.name ?? def.displayName}</p>
@@ -263,6 +279,28 @@ function InstanceInspector({ doc, node }: { doc: ProjectDocument; node: Extract<
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+        {slotTarget(component) && (
+          <section aria-label="Content" className="border-b border-[var(--studio-border)] py-2">
+            <h3 className="studio-section-title mb-1">Content</h3>
+            <p className="text-xs leading-relaxed text-[var(--studio-muted)]">
+              {node.children.length === 0
+                ? `Empty. Drag widgets onto this instance (canvas or Layers) to put them inside ${component.name}.`
+                : `${node.children.length} widget${node.children.length === 1 ? "" : "s"} inside ${component.name}. Edit them like any other widget.`}
+            </p>
+          </section>
+        )}
+        {(component.variants?.length ?? 0) > 0 && (
+          <section aria-label="Variant" className="border-b border-[var(--studio-border)] py-2">
+            <h3 className="studio-section-title mb-1">Variant</h3>
+            <SimpleSelect
+              label="Variant"
+              value={node.props.variant ?? ""}
+              options={[{ value: "", label: "Default" }, ...(component.variants ?? []).map((v) => ({ value: v.key, label: v.name }))]}
+              onValueChange={(v) => void runInline((d) => setInstanceVariant(d, node.id, v === "" ? undefined : v))}
+            />
+            <p className="mt-1 text-[11px] text-[var(--studio-muted)]">A variant is a preset of parameter values. Values you change below still win over it.</p>
+          </section>
+        )}
         <section aria-label="Parameters" className="py-2">
           <h3 className="studio-section-title mb-1">Parameters</h3>
           {component.exposedProps.length === 0 ? (
@@ -301,7 +339,7 @@ function ParameterRow({
     );
   }
   const isOverridden = exposed.key in node.props.overrides;
-  const value = isOverridden ? node.props.overrides[exposed.key] : res.current;
+  const value = isOverridden ? node.props.overrides[exposed.key] : baseParamValue(component, node.props.variant, exposed.key, res.current);
   const target = findNode(component.root, exposed.target.nodeId);
   return (
     <div className="grid grid-cols-[84px_1fr] items-start gap-x-2 gap-y-1 py-1">

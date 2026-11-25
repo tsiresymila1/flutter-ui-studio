@@ -6,10 +6,12 @@ import {
   getPathValue,
   getPlacementError,
   isDescendantOrSelf,
+  listInstances,
   locateNodeInProject,
   nodeReferences,
   propsSchemas,
   regenerateIds,
+  slotChildError,
   validateInstance,
   validateSubtree,
   walkNodes,
@@ -83,6 +85,7 @@ function pruneExposures(draft: ProjectDocument, componentId: string, removedNode
   const dropped = component.exposedProps.filter((e) => removedNodeIds.has(e.target.nodeId)).map((e) => e.key);
   if (dropped.length === 0) return;
   component.exposedProps = component.exposedProps.filter((e) => !dropped.includes(e.key));
+  component.variants?.forEach((v) => dropped.forEach((key) => void delete v.values[key]));
   const scrub = (root: WidgetNode) =>
     walkNodes(root, (n) => {
       if (n.type === "ComponentInstance" && n.props.componentId === componentId) {
@@ -93,6 +96,11 @@ function pruneExposures(draft: ProjectDocument, componentId: string, removedNode
   draft.components.forEach((c) => scrub(c.root));
 }
 
+/** Children of an instance fill its component's content slot; whether one more fits depends on that component. */
+function instanceSlotError(doc: ProjectDocument, parent: WidgetNode, childType: string, existing: number): string | null {
+  return parent.type === "ComponentInstance" ? slotChildError(getComponent(doc, parent.props.componentId), childType, existing) : null;
+}
+
 export type InsertNodeArgs = { parentId: string; node: WidgetNode; index?: number };
 
 export function insertNode(doc: ProjectDocument, { parentId, node, index }: InsertNodeArgs): CommandResult {
@@ -100,6 +108,8 @@ export function insertNode(doc: ProjectDocument, { parentId, node, index }: Inse
   if (!parentLoc) return fail("not-found", `Parent ${parentId} not found`);
   const placement = getPlacementError(parentLoc.node, node.type === "Unsupported" ? node.originalType : node.type, parentLoc.node.children.length);
   if (placement) return fail("invalid-placement", placement);
+  const slotProblem = instanceSlotError(doc, parentLoc.node, node.type === "Unsupported" ? node.originalType : node.type, parentLoc.node.children.length);
+  if (slotProblem) return fail("invalid-placement", slotProblem);
   const problems = validateSubtree(node, parentLoc.node);
   if (problems.length > 0) return fail("invalid-props", problems[0]);
   const taken = allIds(doc);
@@ -202,10 +212,21 @@ export function deleteNode(doc: ProjectDocument, nodeId: string): CommandResult 
   // Parameters pointing into the deleted subtree go with it (and so do their instance overrides).
   const removedIds = new Set<string>();
   walkNodes(loc.node, (n) => void removedIds.add(n.id));
+  if (loc.owner.kind === "component") {
+    const component = getComponent(doc, loc.owner.id);
+    if (component?.slotNodeId && removedIds.has(component.slotNodeId)) {
+      const filled = listInstances(doc, component.id).filter((ref) => (locateNodeInProject(doc, ref.nodeId)?.node.children.length ?? 0) > 0).length;
+      if (filled > 0) return fail("in-use", `This widget is the content slot of "${component.name}", and ${filled} instance${filled === 1 ? " has" : "s have"} content in it. Empty those instances first.`);
+    }
+  }
   const next = produce(doc, (draft) => {
     const target = locateNodeInProject(draft, nodeId);
     if (target?.parent) target.parent.children.splice(target.index, 1);
-    if (target?.owner.kind === "component") pruneExposures(draft, target.owner.id, removedIds);
+    if (target?.owner.kind === "component") {
+      pruneExposures(draft, target.owner.id, removedIds);
+      const owner = draft.components.find((c) => c.id === target.owner.id);
+      if (owner?.slotNodeId && removedIds.has(owner.slotNodeId)) delete owner.slotNodeId;
+    }
   });
   return succeed(next, { label: `Delete ${nodeLabel(loc.node)}`, selectNodeId: parentId });
 }
@@ -216,6 +237,8 @@ export function duplicateNode(doc: ProjectDocument, nodeId: string): CommandResu
   if (!loc.parent) return fail("root-protected", "A screen root cannot be duplicated");
   const placement = getPlacementError(loc.parent, loc.node.type === "Unsupported" ? loc.node.originalType : loc.node.type, loc.parent.children.length);
   if (placement) return fail("invalid-placement", placement);
+  const slotProblem = instanceSlotError(doc, loc.parent, loc.node.type === "Unsupported" ? loc.node.originalType : loc.node.type, loc.parent.children.length);
+  if (slotProblem) return fail("invalid-placement", slotProblem);
   const copy = regenerateIds(loc.node);
   const next = produce(doc, (draft) => {
     const target = locateNodeInProject(draft, nodeId);
@@ -240,11 +263,14 @@ export function moveNode(doc: ProjectDocument, { nodeId, newParentId, index }: M
     walkNodes(loc.node, (n) => void ids.add(n.id));
     const exposed = component?.exposedProps.find((e) => ids.has(e.target.nodeId));
     if (exposed) return fail("exposed-prop", `"${exposed.label}" is a component parameter on this widget; remove the parameter before moving it out of the component`);
+    if (component?.slotNodeId && ids.has(component.slotNodeId)) return fail("exposed-prop", "This widget is the component's content slot; remove the slot before moving it out of the component");
   }
   const sameParent = loc.parent.id === newParentId;
   const existing = parentLoc.node.children.length - (sameParent ? 1 : 0);
   const placement = getPlacementError(parentLoc.node, loc.node.type === "Unsupported" ? loc.node.originalType : loc.node.type, existing);
   if (placement) return fail("invalid-placement", placement);
+  const slotProblem = instanceSlotError(doc, parentLoc.node, loc.node.type === "Unsupported" ? loc.node.originalType : loc.node.type, existing);
+  if (slotProblem) return fail("invalid-placement", slotProblem);
 
   const next = produce(doc, (draft) => {
     const source = locateNodeInProject(draft, nodeId);

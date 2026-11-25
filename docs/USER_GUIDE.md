@@ -55,6 +55,10 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 - **App bar and drawer titles are `Text`s** with a **Title style**: pick a theme text style and/or set size, weight, italic, color, font, letter spacing, decoration.
 - Drop-downs use shadcn/ui `Select` (Radix) components.
 
+## 4i. Content slots and variants
+- **Content slot** (a component that wraps other widgets, like a card or a frame): edit the component, select a Column, Row, Stack, Wrap, Container, Padding, Card, Center… and press **Use as slot** (green dashed outline, `slot` badge in Layers). Instances then accept widgets dragged onto them (canvas or Layers); they show after the component's own children in the slot. Exported as a `child`/`children` constructor parameter. A slot that instances fill cannot be deleted or cleared.
+- **Variants** (Components tab → select a component → Variants): a named preset of parameter values (e.g. Danger, Compact). Instances pick one in the Inspector (*Variant*); values changed on the instance still win. Exported as named constructors (`ProductCard.danger()`). Variant values must be constants: no theme color roles.
+
 ## 4g. Theme color roles
 Every color property has a **source** list: *Custom color*, your *Tokens*, or **Theme: primary / onPrimary / surface / …** (Material 3 `ColorScheme` roles). A role follows the app theme (seed color, light/dark) on the canvas and exports as `Theme.of(context).colorScheme.<role>`. Roles cannot be used in theme text styles or as a component parameter's default (Dart needs a constant there); use a custom color or token instead.
 

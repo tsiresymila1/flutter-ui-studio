@@ -180,6 +180,7 @@ export function WidgetTree() {
             ) : (
               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <span className="truncate font-medium">{name}</span>
+                {node.id === screen.slotNodeId && <span className="shrink-0 rounded bg-[var(--studio-accent-soft)] px-1 text-[10px] text-[var(--studio-accent)]">slot</span>}
                 {hint && <span className="truncate text-[var(--studio-muted)]">{hint}</span>}
               </span>
             )}

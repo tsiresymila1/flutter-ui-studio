@@ -1,6 +1,6 @@
 import { produce } from "immer";
 import {
-  EXPOSED_KEY_PATTERN,
+  exposedKeyError,
   createId,
   exposablePropError,
   findNode,
@@ -9,9 +9,14 @@ import {
   getWidgetDefinition,
   listInstances,
   locateNodeInProject,
+  getVariant,
+  isRoleValue,
+  materializeInstance,
+  overrideColorRefs,
+  variantKeyError,
   overrideValueError,
   regenerateIds,
-  resolveInstanceRoot,
+  slotCandidateError,
   walkNodes,
   type ComponentDefinition,
   type ProjectDocument,
@@ -108,7 +113,7 @@ export function detachInstance(doc: ProjectDocument, instanceId: string): Comman
   const component = getComponent(doc, loc.node.props.componentId);
   if (!component) return fail("not-found", "This instance's component no longer exists");
   if (!loc.parent) return fail("root-protected", "A root widget cannot be detached");
-  const copy = regenerateIds(resolveInstanceRoot(component, loc.node.props.overrides));
+  const copy = regenerateIds(materializeInstance(component, loc.node));
   if (loc.node.editor?.hidden || loc.node.editor?.locked) copy.editor = { ...copy.editor, ...loc.node.editor };
   const next = produce(doc, (draft) => {
     const target = locateNodeInProject(draft, instanceId);
@@ -141,7 +146,10 @@ export function exposeComponentProp(doc: ProjectDocument, componentId: string, a
   }
   const taken = new Set(component.exposedProps.map((e) => e.key));
   const key = args.key?.trim() || defaultKey(args.prop, taken);
-  if (!EXPOSED_KEY_PATTERN.test(key)) return fail("invalid-props", "Parameter names start with a letter and use only letters, digits and _");
+  {
+    const keyError = exposedKeyError(key);
+    if (keyError) return fail("invalid-props", keyError);
+  }
   if (taken.has(key)) return fail("invalid-props", `A parameter named "${key}" already exists`);
   const descriptor = findProperty(node.type as WidgetType, args.prop);
   const label = args.label?.trim() || descriptor?.label || key;
@@ -167,7 +175,10 @@ export function unexposeComponentProp(doc: ProjectDocument, componentId: string,
   if (!component || !exposed) return fail("not-found", `Parameter "${key}" not found`);
   const next = produce(doc, (draft) => {
     const target = draft.components.find((c) => c.id === componentId);
-    if (target) target.exposedProps = target.exposedProps.filter((e) => e.key !== key);
+    if (target) {
+      target.exposedProps = target.exposedProps.filter((e) => e.key !== key);
+      target.variants?.forEach((v) => void delete v.values[key]);
+    }
     scrubOverrides(draft, componentId, (o) => void delete o[key]);
   });
   return succeed(next, { label: `Remove parameter ${exposed.label}` });
@@ -182,7 +193,8 @@ export function updateComponentParam(doc: ProjectDocument, componentId: string, 
   const nextLabel = patch.label === undefined ? exposed.label : patch.label.trim();
   if (!nextLabel) return fail("invalid-props", "A parameter needs a label");
   if (nextKey !== key) {
-    if (!EXPOSED_KEY_PATTERN.test(nextKey)) return fail("invalid-props", "Parameter names start with a letter and use only letters, digits and _");
+    const keyError = exposedKeyError(nextKey);
+    if (keyError) return fail("invalid-props", keyError);
     if (component.exposedProps.some((e) => e.key === nextKey)) return fail("invalid-props", `A parameter named "${nextKey}" already exists`);
   }
   const next = produce(doc, (draft) => {
@@ -191,6 +203,12 @@ export function updateComponentParam(doc: ProjectDocument, componentId: string, 
     target.label = nextLabel;
     target.key = nextKey;
     if (nextKey !== key) {
+      draft.components.find((c) => c.id === componentId)?.variants?.forEach((v) => {
+        if (key in v.values) {
+          v.values[nextKey] = v.values[key];
+          delete v.values[key];
+        }
+      });
       scrubOverrides(draft, componentId, (o) => {
         if (key in o) {
           o[nextKey] = o[key];
@@ -239,4 +257,162 @@ export function resetInstanceOverrides(doc: ProjectDocument, instanceId: string)
     if (target && target.node.type === "ComponentInstance") target.node.props.overrides = {};
   });
   return succeed(next, { label: "Reset instance parameters" });
+}
+
+/* ------------------------------------------------------------ content slot */
+
+/** Marks a container of the component as its content slot (instances put their own children there), or clears it with `null`. */
+export function setComponentSlot(doc: ProjectDocument, componentId: string, nodeId: string | null): CommandResult {
+  const component = getComponent(doc, componentId);
+  if (!component) return fail("not-found", `Component ${componentId} not found`);
+  if (nodeId === null) {
+    if (!component.slotNodeId) return fail("invalid-props", "This component has no content slot");
+    const filled = listInstances(doc, componentId).filter((ref) => (locateNodeInProject(doc, ref.nodeId)?.node.children.length ?? 0) > 0).length;
+    if (filled > 0) return fail("in-use", `${filled} instance${filled === 1 ? " has" : "s have"} content in the slot. Empty ${filled === 1 ? "it" : "them"} first.`);
+    const next = produce(doc, (d) => {
+      const target = d.components.find((c) => c.id === componentId);
+      if (target) delete target.slotNodeId;
+    });
+    return succeed(next, { label: "Remove content slot" });
+  }
+  const node = findNode(component.root, nodeId);
+  if (!node) return fail("not-found", "That widget is not part of this component");
+  const problem = slotCandidateError(node);
+  if (problem) return fail("invalid-props", problem);
+  if (component.slotNodeId === nodeId) return fail("invalid-props", "This widget is already the content slot");
+  if (component.slotNodeId) return fail("invalid-props", "The component already has a content slot; remove it first");
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId);
+    if (target) target.slotNodeId = nodeId;
+  });
+  return succeed(next, { label: "Set content slot" });
+}
+
+/* --------------------------------------------------------------- variants */
+
+function scrubVariantRefs(draft: ProjectDocument, componentId: string, mutate: (props: Extract<WidgetNode, { type: "ComponentInstance" }>["props"]) => void): void {
+  const scan = (root: WidgetNode) =>
+    walkNodes(root, (n) => {
+      if (n.type === "ComponentInstance" && n.props.componentId === componentId) mutate(n.props);
+    });
+  draft.screens.forEach((s) => scan(s.root));
+  draft.components.forEach((c) => scan(c.root));
+}
+
+function uniqueVariantKey(component: ComponentDefinition, base: string): string {
+  const taken = new Set((component.variants ?? []).map((v) => v.key));
+  let key = base;
+  for (let i = 2; taken.has(key); i += 1) key = `${base}${i}`;
+  return key;
+}
+
+const toKey = (name: string) => {
+  const words = name.trim().replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  const camel = words.map((w, i) => (i === 0 ? w.charAt(0).toLowerCase() + w.slice(1) : w.charAt(0).toUpperCase() + w.slice(1))).join("");
+  return /^[a-z]/.test(camel) ? camel : `variant${camel}`;
+};
+
+/** Adds a named preset of parameter values (`Card.dark(...)` in Dart). It starts empty: set only what differs from the default. */
+export function addComponentVariant(doc: ProjectDocument, componentId: string, name: string, key?: string): CommandResult {
+  const component = getComponent(doc, componentId);
+  if (!component) return fail("not-found", `Component ${componentId} not found`);
+  const label = name.trim();
+  if (!label) return fail("invalid-props", "A variant needs a name");
+  if ((component.variants ?? []).some((v) => v.name.toLowerCase() === label.toLowerCase())) return fail("invalid-props", `A variant named "${label}" already exists`);
+  const finalKey = key?.trim() || uniqueVariantKey(component, toKey(label));
+  const keyProblem = variantKeyError(finalKey);
+  if (keyProblem) return fail("invalid-props", keyProblem);
+  if ((component.variants ?? []).some((v) => v.key === finalKey)) return fail("invalid-props", `A variant "${finalKey}" already exists`);
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId);
+    if (target) (target.variants ??= []).push({ key: finalKey, name: label, values: {} });
+  });
+  return succeed(next, { label: `Add variant ${label}` });
+}
+
+/** Renames a variant's label and/or Dart name; instances that use it follow a key rename. */
+export function updateComponentVariant(doc: ProjectDocument, componentId: string, key: string, patch: { key?: string; name?: string }): CommandResult {
+  const component = getComponent(doc, componentId);
+  const variant = component?.variants?.find((v) => v.key === key);
+  if (!component || !variant) return fail("not-found", `Variant "${key}" not found`);
+  const nextKey = patch.key === undefined ? key : patch.key.trim();
+  const nextName = patch.name === undefined ? variant.name : patch.name.trim();
+  if (!nextName) return fail("invalid-props", "A variant needs a name");
+  if (nextKey !== key) {
+    const keyProblem = variantKeyError(nextKey);
+    if (keyProblem) return fail("invalid-props", keyProblem);
+    if ((component.variants ?? []).some((v) => v.key === nextKey)) return fail("invalid-props", `A variant "${nextKey}" already exists`);
+  }
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId)?.variants?.find((v) => v.key === key);
+    if (!target) return;
+    target.name = nextName;
+    target.key = nextKey;
+    if (nextKey !== key) {
+      scrubVariantRefs(d, componentId, (props) => {
+        if (props.variant === key) props.variant = nextKey;
+      });
+    }
+  });
+  return succeed(next, { label: "Edit variant", coalesceKey: `variant:${componentId}:${key}` });
+}
+
+/** Deletes a variant; instances that used it go back to the default values. */
+export function deleteComponentVariant(doc: ProjectDocument, componentId: string, key: string): CommandResult {
+  const component = getComponent(doc, componentId);
+  const variant = component?.variants?.find((v) => v.key === key);
+  if (!component || !variant) return fail("not-found", `Variant "${key}" not found`);
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId);
+    if (!target?.variants) return;
+    target.variants = target.variants.filter((v) => v.key !== key);
+    if (target.variants.length === 0) delete target.variants;
+    scrubVariantRefs(d, componentId, (props) => {
+      if (props.variant === key) delete props.variant;
+    });
+  });
+  return succeed(next, { label: `Delete variant ${variant.name}` });
+}
+
+/** Sets (or, with `undefined`, removes) the value a variant gives to one parameter. */
+export function setVariantValue(doc: ProjectDocument, componentId: string, variantKey: string, paramKey: string, value: unknown): CommandResult {
+  const component = getComponent(doc, componentId);
+  const variant = component?.variants?.find((v) => v.key === variantKey);
+  if (!component || !variant) return fail("not-found", `Variant "${variantKey}" not found`);
+  const exposed = component.exposedProps.find((e) => e.key === paramKey);
+  if (!exposed) return fail("not-found", `"${component.name}" has no parameter "${paramKey}"`);
+  if (value !== undefined) {
+    const target = findNode(component.root, exposed.target.nodeId);
+    if (!target) return fail("not-found", "The parameter's target widget no longer exists");
+    const error = overrideValueError(target, exposed.target.prop, value);
+    if (error) return fail("invalid-props", error);
+    if (isRoleValue(value)) return fail("invalid-props", "Variant values become constant defaults in Dart; use a custom color or token instead of a theme color role");
+    const refs = overrideColorRefs({ value });
+    const known = new Set(doc.theme.colors.map((t) => t.id));
+    const missing = refs.find((id) => !known.has(id));
+    if (missing) return fail("invalid-reference", `unknown color token "${missing}"`);
+  }
+  const next = produce(doc, (d) => {
+    const target = d.components.find((c) => c.id === componentId)?.variants?.find((v) => v.key === variantKey);
+    if (!target) return;
+    if (value === undefined) delete target.values[paramKey];
+    else target.values[paramKey] = structuredClone(value);
+  });
+  return succeed(next, { label: `Set ${exposed.label} for ${variant.name}`, coalesceKey: `variant-value:${componentId}:${variantKey}:${paramKey}` });
+}
+
+/** Chooses which variant an instance uses (`undefined` = default). Its own overrides still win over the variant's values. */
+export function setInstanceVariant(doc: ProjectDocument, instanceId: string, variantKey: string | undefined): CommandResult {
+  const loc = locateNodeInProject(doc, instanceId);
+  if (!loc || loc.node.type !== "ComponentInstance") return fail("not-found", `Instance ${instanceId} not found`);
+  const component = getComponent(doc, loc.node.props.componentId);
+  if (!component) return fail("not-found", "This instance's component no longer exists");
+  if (variantKey !== undefined && !getVariant(component, variantKey)) return fail("not-found", `"${component.name}" has no variant "${variantKey}"`);
+  const next = produce(doc, (d) => {
+    const target = locateNodeInProject(d, instanceId);
+    if (!target || target.node.type !== "ComponentInstance") return;
+    if (variantKey === undefined) delete target.node.props.variant;
+    else target.node.props.variant = variantKey;
+  });
+  return succeed(next, { label: variantKey === undefined ? "Use default variant" : `Use variant ${getVariant(component, variantKey)?.name ?? variantKey}` });
 }

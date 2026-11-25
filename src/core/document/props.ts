@@ -258,6 +258,8 @@ export const componentInstancePropsSchema = z.strictObject({
   componentId: z.string().min(1),
   /** Keyed by `ComponentDefinition.exposedProps[].key`. Validated against the target prop at layer 3. */
   overrides: z.record(z.string(), jsonValueSchema),
+  /** Key of one of the component's variants; unset means the default values. */
+  variant: z.string().min(1).optional(),
 });
 
 /**

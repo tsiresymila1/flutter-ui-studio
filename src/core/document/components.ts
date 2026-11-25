@@ -1,3 +1,4 @@
+import { getPlacementError } from "./placement";
 import { propsSchemas, type WidgetType } from "./props";
 import { findProperty, isExposableControl } from "./registry";
 import { findNode, walkNodes } from "./tree";
@@ -51,6 +52,15 @@ export function setPathValue(source: Record<string, unknown>, path: string, valu
 /* ------------------------------------------------------- exposed prop rules */
 
 export const EXPOSED_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
+/** Constructor names the generated component class already uses. */
+export const RESERVED_PARAM_KEYS: ReadonlySet<string> = new Set(["key", "child", "children"]);
+
+/** Why `key` cannot name a component parameter, or `null`. */
+export function exposedKeyError(key: string): string | null {
+  if (!EXPOSED_KEY_PATTERN.test(key)) return "Parameter names start with a letter and use only letters, digits and _";
+  if (RESERVED_PARAM_KEYS.has(key)) return `"${key}" is reserved (the component class already has it)`;
+  return null;
+}
 
 function propsOf(node: WidgetNode): Record<string, unknown> {
   return (node.type === "Unsupported" ? {} : node.props) as Record<string, unknown>;
@@ -91,6 +101,63 @@ export function resolveExposure(component: ComponentDefinition, exposed: Exposed
   const descriptor = findProperty(node.type as WidgetType, exposed.target.prop);
   if (!descriptor) return { ok: false, message: `unknown property "${exposed.target.prop}"` };
   return { ok: true, node, descriptor, current: getPathValue(propsOf(node), exposed.target.prop) };
+}
+
+/* ---------------------------------------------------------------- variants */
+
+export const getVariant = (component: ComponentDefinition, key: string | undefined) => (key === undefined ? undefined : component.variants?.find((v) => v.key === key));
+
+/** The value an instance shows for a parameter before its own override: the variant's, else the definition's. */
+export function baseParamValue(component: ComponentDefinition, variantKey: string | undefined, paramKey: string, definitionValue: unknown): unknown {
+  const variant = getVariant(component, variantKey);
+  return variant && paramKey in variant.values ? variant.values[paramKey] : definitionValue;
+}
+
+/** Why `key` cannot name a variant (it becomes a Dart named constructor), or `null`. */
+export function variantKeyError(key: string): string | null {
+  if (!/^[a-z][A-Za-z0-9]*$/.test(key)) return "Variant names use lowerCamelCase: a lowercase letter followed by letters and digits";
+  if (RESERVED_PARAM_KEYS.has(key) || key === "new") return `"${key}" is reserved`;
+  return null;
+}
+
+/** Whether a parameter value is (or holds) a theme color role, which Dart cannot use as a constructor default. */
+export const isRoleValue = (value: unknown): boolean => typeof value === "object" && value !== null && "role" in value;
+
+/* -------------------------------------------------------------- content slot */
+
+/** Container widgets whose children can come from the instance (their Dart constructor takes `child`/`children`). */
+export const SLOT_TYPES: ReadonlySet<string> = new Set([
+  "Column", "Row", "Stack", "Wrap", "ListView", "GridView", // many children
+  "Container", "Padding", "Center", "Align", "Card", "Opacity", "AspectRatio", "SingleChildScrollView", // one child
+]);
+
+const MULTI_SLOT_TYPES: ReadonlySet<string> = new Set(["Column", "Row", "Stack", "Wrap", "ListView", "GridView"]);
+
+/** Whether the slot takes a list (`children`) or a single widget (`child`). */
+export const slotTakesList = (node: WidgetNode): boolean => MULTI_SLOT_TYPES.has(node.type);
+
+export function slotTarget(component: ComponentDefinition | null | undefined): WidgetNode | null {
+  return component?.slotNodeId ? findNode(component.root, component.slotNodeId) : null;
+}
+
+/** Why `nodeType` cannot be the slot of a component, or `null`. */
+export function slotCandidateError(node: WidgetNode): string | null {
+  if (node.type === "Unsupported" || !SLOT_TYPES.has(node.type)) return `${node.type === "Unsupported" ? "This widget" : node.type} cannot be a content slot. Use a Column, Row, Stack, Wrap, Container, Padding, Card, Center, Align…`;
+  return null;
+}
+
+/** Why a widget of `childType` cannot be added to an instance of `component` (which already holds `existing` children), or `null`. */
+export function slotChildError(component: ComponentDefinition | null | undefined, childType: string, existing: number): string | null {
+  const target = slotTarget(component);
+  if (!component || !target) return `"${component?.name ?? "This component"}" has no content slot. Open the component and mark a container as its slot.`;
+  // The slot's own children are the component's; only the instance's children count against a single-child slot.
+  return getPlacementError({ ...target, children: [] }, childType, existing);
+}
+
+/** `getPlacementError` that also knows about component slots (instances accept children only through their component's slot). */
+export function placementErrorInProject(doc: Pick<ProjectDocument, "components">, parent: WidgetNode, childType: string, existing: number): string | null {
+  if (parent.type === "ComponentInstance") return slotChildError(getComponent(doc, parent.props.componentId), childType, existing);
+  return getPlacementError(parent, childType, existing);
 }
 
 /* ------------------------------------------------------------ dependencies */
@@ -155,17 +222,30 @@ export function listInstances(doc: ProjectDocument, componentId: string): Instan
 const MAX_EXPANSION_DEPTH = 24;
 
 /** Deep copy of the definition's root with the instance's valid overrides applied. Pure; never mutates `doc`. */
-export function resolveInstanceRoot(component: ComponentDefinition, overrides: Record<string, unknown>): WidgetNode {
+export function resolveInstanceRoot(component: ComponentDefinition, overrides: Record<string, unknown>, variantKey?: string): WidgetNode {
   const root = structuredClone(component.root);
+  const values = { ...getVariant(component, variantKey)?.values, ...overrides }; // definition < variant < instance
   for (const exposed of component.exposedProps) {
-    if (!(exposed.key in overrides)) continue;
+    if (!(exposed.key in values)) continue;
     const target = findNode(root, exposed.target.nodeId);
     if (!target || target.type === "Unsupported" || target.type === "ComponentInstance") continue;
-    const value = overrides[exposed.key];
+    const value = values[exposed.key];
     if (overrideValueError(target, exposed.target.prop, value) !== null) continue;
     (target as { props: unknown }).props = setPathValue(propsOf(target), exposed.target.prop, value);
   }
   return root;
+}
+
+/** The instance as plain widgets: the component's tree with overrides applied and the instance's children in its slot. */
+export function materializeInstance(component: ComponentDefinition, instance: Extract<WidgetNode, { type: "ComponentInstance" }>): WidgetNode {
+  const root = resolveInstanceRoot(component, instance.props.overrides, instance.props.variant);
+  return instance.children.length > 0 && component.slotNodeId ? fillSlot(root, component.slotNodeId, instance.children) : root;
+}
+
+/** Puts the instance's own children into the (prefixed) slot node; a single-child slot is replaced by the first one. */
+function fillSlot(node: WidgetNode, slotId: string, content: WidgetNode[]): WidgetNode {
+  if (node.id === slotId) return { ...node, children: slotTakesList(node) ? [...node.children, ...content] : content.slice(0, 1) };
+  return { ...node, children: node.children.map((c) => fillSlot(c, slotId, content)) };
 }
 
 function prefixIds(node: WidgetNode, prefix: string): WidgetNode {
@@ -181,7 +261,8 @@ export function expandInstances(doc: Pick<ProjectDocument, "components">, root: 
   if (root.type === "ComponentInstance") {
     const component = getComponent(doc, root.props.componentId);
     if (!component || depth >= MAX_EXPANSION_DEPTH) return root;
-    let resolved = prefixIds(resolveInstanceRoot(component, root.props.overrides), root.id);
+    let resolved = prefixIds(resolveInstanceRoot(component, root.props.overrides, root.props.variant), root.id);
+    if (root.children.length > 0 && component.slotNodeId) resolved = fillSlot(resolved, `${root.id}${INSTANCE_ID_SEPARATOR}${component.slotNodeId}`, root.children);
     if (root.editor?.hidden) resolved = { ...resolved, editor: { ...resolved.editor, hidden: true } };
     return expandInstances(doc, resolved, depth + 1);
   }

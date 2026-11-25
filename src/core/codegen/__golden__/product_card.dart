@@ -16,6 +16,30 @@ class ProductCard extends StatelessWidget {
     this.width = 220,
   });
 
+  const ProductCard.danger({
+    super.key,
+    this.title = 'Danger zone',
+    this.price = '\$9.99',
+    this.priceSize = 16,
+    this.background = const Color(0xFFF9DEDC),
+    this.inset = const EdgeInsets.all(12),
+    this.buyEnabled = false,
+    this.maxLines = 2,
+    this.width = 220,
+  });
+
+  const ProductCard.compact({
+    super.key,
+    this.title = 'Product',
+    this.price = '\$9.99',
+    this.priceSize = 12,
+    this.background = const Color(0xFFFFFFFF),
+    this.inset = const EdgeInsets.all(4),
+    this.buyEnabled = true,
+    this.maxLines = 2,
+    this.width = 160,
+  });
+
   final String title;
   final String price;
   final double priceSize;

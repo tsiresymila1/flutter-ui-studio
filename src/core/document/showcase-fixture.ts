@@ -36,6 +36,10 @@ export function createShowcaseProject(): ProjectDocument {
           { key: "maxLines", label: "Max lines", target: { nodeId: "pc-title", prop: "maxLines" } },
           { key: "width", label: "Width", target: { nodeId: "pc-root", prop: "width" } },
         ],
+        variants: [
+          { key: "danger", name: "Danger", values: { background: { hex: "#F9DEDC" }, title: "Danger zone", buyEnabled: false } },
+          { key: "compact", name: "Compact", values: { inset: { top: 4, right: 4, bottom: 4, left: 4 }, priceSize: 12, width: 160 } },
+        ],
         root: {
           id: "pc-root",
           type: "Container",
@@ -56,6 +60,47 @@ export function createShowcaseProject(): ProjectDocument {
               ],
             },
           ],
+        },
+      },
+      {
+        id: "cmp_panel",
+        name: "Info Panel",
+        exposedProps: [{ key: "heading", label: "Heading", target: { nodeId: "pn-title", prop: "text" } }],
+        slotNodeId: "pn-slot",
+        root: {
+          id: "pn-root",
+          type: "Card",
+          props: {},
+          children: [
+            {
+              id: "pn-pad",
+              type: "Padding",
+              props: { padding: { top: 12, right: 12, bottom: 12, left: 12 } },
+              children: [
+                {
+                  id: "pn-col",
+                  type: "Column",
+                  props: { mainAxisAlignment: "start", crossAxisAlignment: "start", mainAxisSize: "min", spacing: 8 },
+                  children: [
+                    { id: "pn-title", type: "Text", props: { text: "Info", style: { fontWeight: 700 } }, children: [] },
+                    { id: "pn-slot", type: "Column", props: { mainAxisAlignment: "start", crossAxisAlignment: "start", mainAxisSize: "min", spacing: 4 }, children: [{ id: "pn-default", type: "Text", props: { text: "Always shown" }, children: [] }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        id: "cmp_frame",
+        name: "Frame",
+        exposedProps: [],
+        slotNodeId: "fr-root",
+        root: {
+          id: "fr-root",
+          type: "Container",
+          props: { padding: { top: 8, right: 8, bottom: 8, left: 8 }, decoration: { border: { width: 1, color: { hex: "#79747E" } }, borderRadius: 8 } },
+          children: [{ id: "fr-default", type: "Text", props: { text: "Default content" }, children: [] }],
         },
       },
     ],
@@ -267,6 +312,18 @@ export function createShowcaseProject(): ProjectDocument {
               },
               children: [],
             },
+            {
+              id: "s-panel",
+              type: "ComponentInstance",
+              props: { componentId: "cmp_panel", overrides: { heading: "News" } },
+              children: [
+                { id: "s-panel-t1", type: "Text", props: { text: "First item" }, children: [] },
+                { id: "s-panel-btn", type: "Button", props: { label: "Read", variant: "text", enabled: true, onPressed: { type: "call", name: "onRead" } }, children: [] },
+              ],
+            },
+            { id: "s-frame", type: "ComponentInstance", props: { componentId: "cmp_frame", overrides: {} }, children: [{ id: "s-frame-t", type: "Text", props: { text: "Framed" }, children: [] }] },
+            { id: "s-frame-empty", type: "ComponentInstance", props: { componentId: "cmp_frame", overrides: {} }, children: [] },
+            { id: "s-inst-danger", type: "ComponentInstance", props: { componentId: "cmp_product", variant: "danger", overrides: { price: "$0.00" } }, children: [] },
             { id: "s-inst-default", type: "ComponentInstance", props: { componentId: "cmp_product", overrides: {} }, children: [] },
           ],
         },

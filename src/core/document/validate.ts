@@ -1,16 +1,24 @@
 import type { ZodError } from "zod";
 import { projectStructureSchema, knownNodeBaseSchema, unknownNodeBaseSchema } from "./schema";
 import { isWidgetType, propsSchemas, type WidgetType } from "./props";
-import { getWidgetDefinition, type NodeReferences } from "./registry";
+import { getWidgetDefinition, overrideColorRefs, type NodeReferences } from "./registry";
 import { scaffoldReferences } from "./scaffold";
 import { findNode, walkNodes } from "./tree";
 import {
-  EXPOSED_KEY_PATTERN,
+  exposedKeyError,
   findComponentCycle,
   getComponent,
   overrideValueError,
   resolveExposure,
+  slotCandidateError,
+  getVariant,
+  isRoleValue,
+  slotChildError,
+  variantKeyError,
+  slotTakesList,
+  slotTarget,
 } from "./components";
+import { getPlacementError } from "./placement";
 import {
   CURRENT_SCHEMA_VERSION,
   type ComponentDefinition,
@@ -182,7 +190,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         if (def.allowedParents) {
           if (!parent) {
             issues.push({ path: where, message: `${node.type} must be placed inside ${def.allowedParents.join(" or ")}` });
-          } else if (parent.type !== "Unsupported" && !def.allowedParents.includes(parent.type)) {
+          } else if (parent.type !== "Unsupported" && parent.type !== "ComponentInstance" && !def.allowedParents.includes(parent.type)) {
             issues.push({ path: where, message: `${node.type} is not allowed inside ${parent.type}` });
           }
         }
@@ -209,6 +217,13 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
   }
 
   doc.components.forEach((component, i) => validateComponent(component, `components[${i}]`, issues));
+  doc.components.forEach((component, i) =>
+    (component.variants ?? []).forEach((variant, j) =>
+      overrideColorRefs(variant.values).forEach((id) => {
+        if (!colorIds.has(id)) issues.push({ path: `components[${i}].variants[${j}].values`, message: `unknown color token "${id}"` });
+      }),
+    ),
+  );
   const cycle = findComponentCycle(doc);
   if (cycle) {
     const names = cycle.map((id) => getComponent(doc, id)?.name ?? id);
@@ -229,6 +244,24 @@ export function validateInstance(
     issues.push({ path: `${where}.props.componentId`, message: `unknown component "${node.props.componentId}"` });
     return;
   }
+  if (node.props.variant !== undefined && !getVariant(component, node.props.variant)) {
+    issues.push({ path: `${where}.props.variant`, message: `component "${component.name}" has no variant "${node.props.variant}"` });
+  }
+  if (node.children.length > 0) {
+    const slot = slotChildError(component, "", 0);
+    if (slot && slotTarget(component) === null) issues.push({ path: `${where}.children`, message: slot });
+    else {
+      const target = slotTarget(component);
+      if (target && !slotTakesList(target) && node.children.length > 1) {
+        issues.push({ path: `${where}.children`, message: `the slot of "${component.name}" holds a single widget` });
+      }
+      node.children.forEach((child, i) => {
+        const type = child.type === "Unsupported" ? child.originalType : child.type;
+        const err = target ? getPlacementError({ ...target, children: [] }, type, 0) : null;
+        if (err) issues.push({ path: `${where}.children[${i}]`, message: err });
+      });
+    }
+  }
   for (const [key, value] of Object.entries(node.props.overrides)) {
     const exposed = component.exposedProps.find((e) => e.key === key);
     if (!exposed) {
@@ -243,12 +276,38 @@ export function validateInstance(
 }
 
 function validateComponent(component: ComponentDefinition, where: string, issues: ValidationIssue[]): void {
+  if (component.slotNodeId) {
+    const target = slotTarget(component);
+    if (!target) issues.push({ path: `${where}.slotNodeId`, message: `slot node "${component.slotNodeId}" does not exist in component "${component.name}"` });
+    else {
+      const problem = slotCandidateError(target);
+      if (problem) issues.push({ path: `${where}.slotNodeId`, message: problem });
+    }
+  }
+  const variantKeys = new Set<string>();
+  (component.variants ?? []).forEach((variant, i) => {
+    const at = `${where}.variants[${i}]`;
+    const keyProblem = variantKeyError(variant.key);
+    if (keyProblem) issues.push({ path: `${at}.key`, message: keyProblem });
+    if (variantKeys.has(variant.key)) issues.push({ path: `${at}.key`, message: `duplicate variant "${variant.key}"` });
+    variantKeys.add(variant.key);
+    for (const [paramKey, value] of Object.entries(variant.values)) {
+      const exposed = component.exposedProps.find((e) => e.key === paramKey);
+      const target = exposed ? findNode(component.root, exposed.target.nodeId) : null;
+      if (!exposed || !target) {
+        issues.push({ path: `${at}.values.${paramKey}`, message: `variant "${variant.key}" sets "${paramKey}", which is not a parameter of "${component.name}"` });
+        continue;
+      }
+      const error = overrideValueError(target, exposed.target.prop, value);
+      if (error) issues.push({ path: `${at}.values.${paramKey}`, message: error });
+      if (isRoleValue(value)) issues.push({ path: `${at}.values.${paramKey}`, message: "variant values become constant defaults in Dart and cannot use a theme color role" });
+    }
+  });
   const keys = new Set<string>();
   component.exposedProps.forEach((exposed, i) => {
     const at = `${where}.exposedProps[${i}]`;
-    if (!EXPOSED_KEY_PATTERN.test(exposed.key)) {
-      issues.push({ path: `${at}.key`, message: `parameter key "${exposed.key}" must start with a letter and contain only letters, digits or _` });
-    }
+    const keyProblem = exposedKeyError(exposed.key);
+    if (keyProblem) issues.push({ path: `${at}.key`, message: `parameter key "${exposed.key}": ${keyProblem}` });
     if (keys.has(exposed.key)) issues.push({ path: `${at}.key`, message: `duplicate parameter key "${exposed.key}"` });
     keys.add(exposed.key);
     const resolved = resolveExposure(component, exposed);

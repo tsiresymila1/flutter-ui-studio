@@ -167,6 +167,9 @@ export type AssetDefinition = {
 ## Actions
 `Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
 
+## Content slots and variants
+`ComponentDefinition.slotNodeId` (a container node of the component) and `variants: [{ key, name, values }]` are optional and additive; `ComponentInstanceProps.variant` selects one. An instance may have `children`: they fill the slot (`expandInstances`/`materializeInstance`), checked with the slot node's own placement rules (`placementErrorInProject`). Value precedence: definition < variant < instance override. Variant `key` is lowerCamelCase (Dart named constructor); values are validated like overrides and cannot be color roles.
+
 ## Color roles and assets
 `ColorValue` is `{ hex } | { tokenId } | { role }`; `role` is one of `COLOR_ROLES` (Material 3 `ColorScheme` fields) and resolves through the canvas scheme (`resolveColorHex(color, theme, scheme)`). Assets are metadata in `document.assets` (`addAsset`/`renameAsset`/`deleteAsset`); bytes live in the `AssetStore` (IndexedDB database `flutter-ui-studio-assets`, key `projectId/assetId`). `Image` props: `asset` xor `url`, `fit`, `width`, `height`, `borderRadius`, `semanticLabel`; `asset` is a reference checked like tokens.
 

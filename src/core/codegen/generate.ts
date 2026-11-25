@@ -6,7 +6,10 @@ import {
   type Action,
   dimensionSchema,
   edgeInsetsSchema,
+  getVariant,
   resolveExposure,
+  slotTakesList,
+  slotTarget,
   validateInvariants,
   type ColorValue,
   type ComponentDefinition,
@@ -94,6 +97,8 @@ type Ctx = {
   usesTokens: boolean;
   /** Generating a Dart constant (token file, parameter default): `Theme.of(context)` is not available. */
   constOnly: boolean;
+  /** While generating a component body: the node that receives the instance's `child`/`children`. */
+  slotNodeId: string | undefined;
   usedComponents: Set<string>;
   /** The file being generated navigates with go_router (imports it). */
   usesRouter: boolean;
@@ -186,7 +191,10 @@ function textStyleExpr(style: TextStyleProps | undefined, ctx: Ctx, nodeId: stri
 }
 
 function childArg(node: WidgetNode, ctx: Ctx): DartArg[] {
-  return node.children[0] ? [named("child", genNode(node.children[0], ctx))] : [];
+  const own = node.children[0] ? genNode(node.children[0], ctx) : null;
+  // The component's content slot: the instance's `child` replaces the default content, if there is one.
+  if (ctx.slotNodeId === node.id) return [named("child", own ? raw(`child ?? ${printExpr(own, 0, 0)}`) : raw("child"))];
+  return own ? [named("child", own)] : [];
 }
 
 /** Interleaves `gap` between items (used where Flutter has no `spacing:` parameter). */
@@ -201,6 +209,11 @@ function spaced(items: DartExpr[], gap: DartExpr | null): DartExpr[] {
 }
 
 function childrenArg(node: WidgetNode, ctx: Ctx, gap: DartExpr | null = null): DartArg[] {
+  if (ctx.slotNodeId === node.id) {
+    // The component's content slot: the instance's `children` follow the component's own children.
+    if (node.children.length === 0) return [named("children", raw("children"))];
+    return [named("children", list([...spaced(node.children.map((c) => genNode(c, ctx)), gap), raw("...children")]))];
+  }
   if (node.children.length === 0) return [];
   return [named("children", list(spaced(node.children.map((c) => genNode(c, ctx)), gap)))];
 }
@@ -693,12 +706,21 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
   }
   ctx.usedComponents.add(node.props.componentId);
   const args: DartArg[] = [];
+  const component = ctx.doc.components.find((c) => c.id === node.props.componentId);
+  const slot = slotTarget(component);
   for (const spec of specs) {
     if (!(spec.key in node.props.overrides)) continue;
     const expr = paramValueExpr(spec, node.props.overrides[spec.key], ctx, node.id);
     if (expr) args.push(named(spec.name, expr));
   }
-  return call(className, args);
+  // The instance's own widgets go last, as Flutter's `child`/`children` conventionally do.
+  if (node.children.length > 0) {
+    if (!slot) diagnose(ctx, "error", "codegen/missing-slot", `Instance has content but "${component?.name ?? node.props.componentId}" has no content slot; the content was not exported.`, node.id);
+    else if (slotTakesList(slot)) args.push(named("children", list(node.children.map((c) => genNode(c, ctx)))));
+    else args.push(named("child", genNode(node.children[0], ctx)));
+  }
+  const variant = component ? getVariant(component, node.props.variant) : undefined;
+  return call(variant ? `${className}.${variant.key}` : className, args);
 }
 
 /* ------------------------------------------------------------------- files */
@@ -861,27 +883,37 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
 function generateComponentFile(component: ComponentDefinition, className: string, specs: ParamSpec[], ctx: Ctx): ExportFile {
   beginFile(ctx, { componentId: component.id });
   ctx.bindings = new Map(specs.map((s) => [bindKey(s.nodeId, s.path), s.name]));
+  const slot = slotTarget(component);
+  ctx.slotNodeId = slot?.id;
 
+  const slotParam = slot ? (slotTakesList(slot) ? "this.children = const []" : "this.child") : null;
+  // The default constructor uses the definition's values; every variant is a named constructor with its own defaults.
+  const constructors = [{ name: className, values: {} as Record<string, unknown> }, ...(component.variants ?? []).map((v) => ({ name: `${className}.${v.key}`, values: v.values }))];
   ctx.constOnly = true;
-  const defaults = specs.map((s) => ({ spec: s, expr: paramValueExpr(s, s.current, ctx, s.nodeId) ?? raw("null") }));
+  const ctor = constructors.map(({ name, values }) => {
+    const defaults = specs.map((s) => ({ spec: s, expr: paramValueExpr(s, s.key in values ? values[s.key] : s.current, ctx, s.nodeId) ?? raw("null") }));
+    if (specs.length === 0 && !slotParam) return [`  const ${name}({super.key});`];
+    return [
+      `  const ${name}({`,
+      "    super.key,",
+      // Default values must be constant expressions; Dart does not infer `const` for constructor calls there.
+      ...defaults.map(({ spec, expr }) => {
+        const printed = printExpr(expr, 4, 4 + `this.${spec.name} = const `.length);
+        return `    this.${spec.name} = ${/^(Color|EdgeInsets)\b/.test(printed) ? "const " : ""}${printed},`;
+      }),
+      ...(slotParam ? [`    ${slotParam},`] : []),
+      "  });",
+    ];
+  }).flatMap((lines, i) => (i === 0 ? lines : ["", ...lines]));
   ctx.constOnly = false;
   const root = printExpr(genNode(component.root, ctx), 4, 4 + "return ".length);
   ctx.bindings = null;
+  ctx.slotNodeId = undefined;
 
-  const ctor =
-    specs.length === 0
-      ? [`  const ${className}({super.key});`]
-      : [
-          `  const ${className}({`,
-          "    super.key,",
-          // Default values must be constant expressions; Dart does not infer `const` for constructor calls there.
-          ...defaults.map(({ spec, expr }) => {
-            const printed = printExpr(expr, 4, 4 + `this.${spec.name} = const `.length);
-            return `    this.${spec.name} = ${/^(Color|EdgeInsets)\b/.test(printed) ? "const " : ""}${printed},`;
-          }),
-          "  });",
-        ];
-  const fields = specs.map((s) => `  final ${paramType(s)} ${s.name};`);
+  const fields = [
+    ...specs.map((s) => `  final ${paramType(s)} ${s.name};`),
+    ...(slot ? [slotTakesList(slot) ? "  final List<Widget> children;" : "  final Widget? child;"] : []),
+  ];
 
   const content = [
     ...importBlock(ctx, "widgets"),
@@ -1064,6 +1096,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     componentId: undefined,
     usesTokens: false,
     constOnly: false,
+    slotNodeId: undefined,
     usedComponents: new Set(),
     usesRouter: false,
     routes: routePaths(doc, names.screens),
@@ -1108,6 +1141,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
       class: names.components.get(c.id),
       file: fileOf(names.components.get(c.id), "widgets"),
       parameters: (ctx.params.get(c.id) ?? []).map((p) => ({ key: p.key, name: p.name, type: paramType(p) })),
+      variants: (c.variants ?? []).map((v) => ({ key: v.key, name: v.name })),
     })),
   };
   files.push({ path: "flutter_ui_studio_manifest.json", content: `${JSON.stringify(manifest, null, 2)}\n` });

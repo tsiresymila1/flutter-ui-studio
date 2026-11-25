@@ -9,6 +9,8 @@ import type { WidgetNode } from "./types";
  */
 export function getPlacementError(parent: WidgetNode, childType: string, existingChildren: number): string | null {
   if (parent.type === "Unsupported") return "Unsupported widgets cannot receive children";
+  // An instance's children go into its component's slot; that needs the component, so commands check it (`slotChildError`).
+  if (parent.type === "ComponentInstance") return null;
   const parentDef = getWidgetDefinition(parent.type as WidgetType);
   if (parentDef.childRule === "none") return `${parent.type} cannot have children`;
   if (parentDef.childRule === "single" && existingChildren >= 1) return `${parent.type} already has a child`;

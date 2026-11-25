@@ -3,8 +3,12 @@
 import { Component, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
+  addComponentVariant,
   createComponentFromNode,
   deleteComponent,
+  deleteComponentVariant,
+  setVariantValue,
+  updateComponentVariant,
   renameComponent,
   unexposeComponentProp,
   updateComponentParam,
@@ -20,7 +24,8 @@ import {
 } from "@/core/document";
 import { addInstance, runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
-import { TextControl } from "@/features/inspector/controls";
+import { ClearButton, TextControl } from "@/features/inspector/controls";
+import { ControlField } from "@/features/inspector/control-field";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 
@@ -128,6 +133,7 @@ export function ComponentsPanel() {
         )}
 
         {active && <ParametersSection component={active} />}
+        {active && <VariantsSection component={active} />}
       </div>
     </div>
   );
@@ -194,6 +200,105 @@ function ParametersSection({ component }: { component: ComponentDefinition }) {
           })}
         </ul>
       )}
+    </section>
+  );
+}
+
+function VariantsSection({ component }: { component: ComponentDefinition }) {
+  const theme = useEditorStore(selectDoc).theme;
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const variants = component.variants ?? [];
+  const add = () => {
+    const err = runInline((d) => addComponentVariant(d, component.id, name));
+    setError(err);
+    if (!err) setName("");
+  };
+  return (
+    <section aria-label={`Variants of ${component.name}`} className="mt-4 border-t border-[var(--studio-border)] pt-3">
+      <h3 className="studio-section-title mb-1">Variants of {component.name}</h3>
+      <p className="mb-2 text-[11px] leading-relaxed text-[var(--studio-muted)]">
+        A variant is a named preset of parameter values (for example “Danger” or “Compact”). It exports as a named constructor, e.g. <code>{component.name.replace(/\s+/g, "")}.danger()</code>. Set only what differs from the default.
+      </p>
+      <div className="mb-2 flex gap-1.5">
+        <input
+          className="studio-input flex-1"
+          aria-label="New variant name"
+          placeholder="Variant name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && add()}
+        />
+        <button type="button" className="studio-btn studio-btn-border" aria-label="Add variant" onClick={add} disabled={name.trim() === ""}>
+          <Plus size={13} aria-hidden /> Add
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="mb-2 text-[11px] text-[var(--studio-danger)]">
+          {error}
+        </p>
+      )}
+      <ul className="grid gap-2">
+        {variants.map((variant) => (
+          <li key={variant.key} className="grid gap-1.5 rounded-md border border-[var(--studio-border)] p-2">
+            <div className="flex items-center gap-1.5">
+              <TextControl id={`variant-name-${variant.key}`} label={`Variant name ${variant.key}`} value={variant.name} onCommit={(v) => runInline((d) => updateComponentVariant(d, component.id, variant.key, { name: String(v) }))} />
+              <button
+                type="button"
+                className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]"
+                aria-label={`Delete variant ${variant.name}`}
+                title={`Delete variant ${variant.name}`}
+                onClick={() => void runInline((d) => deleteComponentVariant(d, component.id, variant.key))}
+              >
+                <Trash2 size={12} aria-hidden />
+              </button>
+            </div>
+            <div className="grid grid-cols-[48px_1fr] items-start gap-x-2">
+              <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">Dart</span>
+              <TextControl id={`variant-key-${variant.key}`} label={`Variant constructor ${variant.key}`} value={variant.key} onCommit={(v) => runInline((d) => updateComponentVariant(d, component.id, variant.key, { key: String(v) }))} />
+            </div>
+            {component.exposedProps.length === 0 ? (
+              <p className="text-[11px] text-[var(--studio-muted)]">Expose some parameters first; a variant sets their values.</p>
+            ) : (
+              component.exposedProps.map((exposed) => {
+                const res = resolveExposure(component, exposed);
+                if (!res.ok) return null;
+                const isSet = exposed.key in variant.values;
+                const id = `variant-${variant.key}-${exposed.key}`;
+                return (
+                  <div key={exposed.key} className="grid grid-cols-[84px_1fr] items-start gap-x-2 gap-y-1">
+                    <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">{exposed.label}</span>
+                    <div className="flex min-w-0 items-start gap-1">
+                      <div className="min-w-0 flex-1">
+                        {isSet ? (
+                          <ControlField
+                            id={id}
+                            label={`${variant.name} ${exposed.label}`}
+                            control={res.descriptor.control}
+                            value={variant.values[exposed.key]}
+                            theme={theme}
+                            onCommit={(v) => runInline((d) => setVariantValue(d, component.id, variant.key, exposed.key, v))}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
+                            aria-label={`Set ${exposed.label} for ${variant.name}`}
+                            onClick={() => void runInline((d) => setVariantValue(d, component.id, variant.key, exposed.key, structuredClone(res.current)))}
+                          >
+                            + Set {exposed.label.toLowerCase()}
+                          </button>
+                        )}
+                      </div>
+                      {isSet && <ClearButton label={`Clear ${exposed.label} for ${variant.name}`} onClick={() => void runInline((d) => setVariantValue(d, component.id, variant.key, exposed.key, undefined))} />}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
