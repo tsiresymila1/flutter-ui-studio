@@ -279,6 +279,55 @@ export function createShowcaseProject(): ProjectDocument {
               ],
             },
             {
+              id: "s-data-box",
+              type: "SizedBox",
+              props: { height: 140 },
+              children: [
+                {
+                  id: "s-data-list",
+                  type: "ListView",
+                  props: {
+                    scrollDirection: "vertical",
+                    shrinkWrap: false,
+                    itemSpacing: 6,
+                    data: { fields: ["title", "price"], rows: [["Headphones", "$59"], ["Keyboard", "$89"], ["It's a \"quote\" & $5", "$0"]] },
+                  },
+                  children: [
+                    {
+                      id: "s-data-row",
+                      type: "Row",
+                      props: { mainAxisAlignment: "spaceBetween", crossAxisAlignment: "center", mainAxisSize: "max", spacing: 8 },
+                      children: [
+                        { id: "s-data-title", type: "Text", props: { text: "{{title}}" }, children: [] },
+                        { id: "s-data-price", type: "Text", props: { text: "Only {{price}}", style: { fontWeight: 700 } }, children: [] },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: "s-data-grid-box",
+              type: "SizedBox",
+              props: { height: 120 },
+              children: [
+                {
+                  id: "s-data-grid",
+                  type: "GridView",
+                  props: {
+                    scrollDirection: "vertical",
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 2,
+                    shrinkWrap: false,
+                    data: { fields: ["name", "photo"], rows: [["One", "https://example.com/1.jpg"], ["Two", "https://example.com/2.jpg"], ["Three", "https://example.com/3.jpg"], ["Four", "https://example.com/4.jpg"]] },
+                  },
+                  children: [{ id: "s-data-card", type: "Button", props: { label: "{{name}}", variant: "outlined", enabled: true }, children: [] }],
+                },
+              ],
+            },
+            {
               id: "s-grid-box",
               type: "SizedBox",
               props: { height: 160 },

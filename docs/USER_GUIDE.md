@@ -62,6 +62,9 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 ## 4g. Theme color roles
 Every color property has a **source** list: *Custom color*, your *Tokens*, or **Theme: primary / onPrimary / surface / …** (Material 3 `ColorScheme` roles). A role follows the app theme (seed color, light/dark) on the canvas and exports as `Theme.of(context).colorScheme.<role>`. Roles cannot be used in theme text styles or as a component parameter's default (Dart needs a constant there); use a custom color or token instead.
 
+## Lists and grids with data
+Select a ListView or GridView → **Data → + Set data**. Name the *fields* (`title, price`), then add rows. The widget's **first child is the item template**: it repeats once per row, and `{{title}}` in a Text, a Button label or an Image URL is replaced by the row's value (on the canvas and in the export). Other children are ignored (a diagnostic says so). Exported as `ListView.builder` (`ListView.separated` when item spacing is set) or `GridView.builder`, with the rows as a file-level constant (`const _rows1 = <Map<String, String>>[...]`). Values are sample data: replace the constant with your real list.
+
 ## Export as a Flutter project
 Export → **Flutter files + images (.zip)** now contains a runnable project: `pubspec.yaml` (go_router, assets, flutter_test and flutter_lints as needed), `lib/main.dart`, `lib/app.dart`, `test/widget_test.dart`, the screens/widgets/theme/actions/router files and `assets/images/`. Unzip it, run `flutter create .` once in that folder (it adds the android/ios/web folders and keeps these files), then `flutter pub get` and `flutter run`.
 

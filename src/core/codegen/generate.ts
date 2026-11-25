@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Diagnostic } from "@/core/diagnostics";
 import {
   BOX_FITS,
+  PLACEHOLDER_PATTERN,
+  type DataSet,
   colorValueSchema,
   type Action,
   dimensionSchema,
@@ -99,6 +101,12 @@ type Ctx = {
   usesTokens: boolean;
   /** Generating a Dart constant (token file, parameter default): `Theme.of(context)` is not available. */
   constOnly: boolean;
+  /** Sample-data constants (`const _rows1 = …`) emitted after the class of the file being generated. */
+  dataDecls: string[];
+  /** Inside a list/grid item template: where `{{field}}` placeholders read their values from. */
+  rowScope: { rows: string; index: string; fields: ReadonlySet<string> } | null;
+  /** Nesting depth of item templates (names the builder `index` variables). */
+  rowDepth: number;
   /** While generating a component body: the node that receives the instance's `child`/`children`. */
   slotNodeId: string | undefined;
   usedComponents: Set<string>;
@@ -312,6 +320,53 @@ function actionExpr(action: Action | undefined, signature: ActionSignature, fall
   return resolved ? (resolved.tearOff ?? `() => ${resolved.call}`) : fallback;
 }
 
+/** A string that may contain `{{field}}` placeholders: inside an item template they become `${_rows1[index]['field']}`. */
+function itemString(text: string, ctx: Ctx, nodeId: string): DartExpr {
+  const scope = ctx.rowScope;
+  if (!scope || !new RegExp(PLACEHOLDER_PATTERN.source).test(text)) return dartString(text);
+  const literal = (part: string) => (printExpr(dartString(part), 0, 0) as string).slice(1, -1);
+  let out = "";
+  let last = 0;
+  for (const m of text.matchAll(PLACEHOLDER_PATTERN)) {
+    out += literal(text.slice(last, m.index));
+    if (scope.fields.has(m[1])) out += `\${${scope.rows}[${scope.index}]['${m[1]}']}`;
+    else {
+      diagnose(ctx, "warning", "codegen/unknown-field", `Placeholder {{${m[1]}}} is not a field of the list data; exported as written.`, nodeId);
+      out += literal(m[0]);
+    }
+    last = (m.index ?? 0) + m[0].length;
+  }
+  out += literal(text.slice(last));
+  return raw(`'${out}'`);
+}
+
+/** Declares the rows of a data set as a file-level constant and returns its name. */
+function declareRows(data: DataSet, ctx: Ctx): string {
+  const name = `_rows${ctx.dataDecls.length + 1}`;
+  const rows = data.rows.map((row) => `  {${data.fields.map((f, i) => `'${f}': ${printExpr(dartString(row[i] ?? ""), 0, 0)}`).join(", ")}},`);
+  ctx.dataDecls.push([`const ${name} = <Map<String, String>>[`, ...rows, "];"].join("\n"));
+  return name;
+}
+
+/** `itemCount` + `itemBuilder` arguments for a list/grid with sample data (the first child is the template). */
+function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): DartArg[] | null {
+  const template = node.children[0];
+  if (!template) {
+    diagnose(ctx, "warning", "codegen/missing-template", `${node.type} has sample data but no child to use as the item template; exported without items.`, node.id);
+    return null;
+  }
+  if (node.children.length > 1) diagnose(ctx, "warning", "codegen/extra-template-children", `${node.type} with data repeats only its first child; the other ${node.children.length - 1} are not exported.`, node.id);
+  const rows = declareRows(data, ctx);
+  const outer = ctx.rowScope;
+  ctx.rowDepth += 1;
+  const index = ctx.rowDepth === 1 ? "index" : `index${ctx.rowDepth}`;
+  ctx.rowScope = { rows, index, fields: new Set(data.fields) };
+  const built = genNode(template, ctx);
+  ctx.rowScope = outer;
+  ctx.rowDepth -= 1;
+  return [named("itemCount", raw(`${rows}.length`)), named("itemBuilder", raw(`(context, ${index}) => ${printExpr(built, 0, 0)}`))];
+}
+
 function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
   const bind: Bind = (path) => ctx.bindings?.get(bindKey(node.id, path));
   /** The bound parameter name when `path` is a component parameter, else the literal expression. */
@@ -331,7 +386,7 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
   switch (node.type) {
     case "Text": {
       const p = node.props;
-      const args: DartArg[] = [positional(v("text", () => dartString(p.text)))];
+      const args: DartArg[] = [positional(v("text", () => itemString(p.text, ctx, node.id)))];
       const style = textStyleExpr(p.style, ctx, node.id, bind);
       if (style) args.push(named("style", style));
       if (p.textAlign) args.push(named("textAlign", dartEnum("TextAlign", p.textAlign, TEXT_ALIGN)));
@@ -372,7 +427,7 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.borderRadius !== undefined) {
         style.push(named("shape", call("RoundedRectangleBorder", [named("borderRadius", call("BorderRadius.circular", [positional(v("borderRadius", () => dartNumber(p.borderRadius as number)))]))])));
       }
-      const label = call("Text", [positional(v("label", () => dartString(p.label)))]);
+      const label = call("Text", [positional(v("label", () => itemString(p.label, ctx, node.id)))]);
       const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act(p.onPressed, "", "() {}")))];
       if (style.length) args.push(named("style", call(`${cls}.styleFrom`, style)));
       if (p.icon) {
@@ -489,7 +544,7 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
         }
       } else if (p.url) {
         ctor = "Image.network";
-        args.push(positional(dartString(p.url)));
+        args.push(positional(itemString(p.url, ctx, node.id)));
       } else {
         diagnose(ctx, "warning", "codegen/image-no-source", "Image has no asset or URL yet; exported as a Placeholder.", node.id);
       }
@@ -597,7 +652,12 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.padding) args.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
       if (p.shrinkWrap) args.push(named("shrinkWrap", raw("true")));
       const gap = p.itemSpacing > 0 ? call("SizedBox", [named(p.scrollDirection === "horizontal" ? "width" : "height", dartNumber(p.itemSpacing))]) : null;
-      args.push(...childrenArg(node, ctx, gap));
+      const built = p.data ? builderArgs(node, p.data, ctx) : null;
+      if (built) {
+        if (gap) return call("ListView.separated", [...args, ...built, named("separatorBuilder", raw(`(context, index) => ${printExpr(gap, 0, 0)}`))]);
+        return call("ListView.builder", [...args, ...built]);
+      }
+      if (!p.data) args.push(...childrenArg(node, ctx, gap));
       return call("ListView", args);
     }
     case "SingleChildScrollView": {
@@ -609,14 +669,21 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "GridView": {
       const p = node.props;
-      const args: DartArg[] = [named("crossAxisCount", dartNumber(p.crossAxisCount))];
-      if (p.scrollDirection === "horizontal") args.push(named("scrollDirection", raw("Axis.horizontal")));
-      if (p.mainAxisSpacing > 0) args.push(named("mainAxisSpacing", dartNumber(p.mainAxisSpacing)));
-      if (p.crossAxisSpacing > 0) args.push(named("crossAxisSpacing", dartNumber(p.crossAxisSpacing)));
-      if (p.childAspectRatio !== 1) args.push(named("childAspectRatio", dartNumber(p.childAspectRatio)));
-      if (p.padding) args.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
-      if (p.shrinkWrap) args.push(named("shrinkWrap", raw("true")));
-      args.push(...childrenArg(node, ctx));
+      const spacing: DartArg[] = [];
+      if (p.mainAxisSpacing > 0) spacing.push(named("mainAxisSpacing", dartNumber(p.mainAxisSpacing)));
+      if (p.crossAxisSpacing > 0) spacing.push(named("crossAxisSpacing", dartNumber(p.crossAxisSpacing)));
+      if (p.childAspectRatio !== 1) spacing.push(named("childAspectRatio", dartNumber(p.childAspectRatio)));
+      const common: DartArg[] = [];
+      if (p.scrollDirection === "horizontal") common.push(named("scrollDirection", raw("Axis.horizontal")));
+      if (p.padding) common.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
+      if (p.shrinkWrap) common.push(named("shrinkWrap", raw("true")));
+      const built = p.data ? builderArgs(node, p.data, ctx) : null;
+      if (built) {
+        const delegate = call("SliverGridDelegateWithFixedCrossAxisCount", [named("crossAxisCount", dartNumber(p.crossAxisCount)), ...spacing]);
+        return call("GridView.builder", [named("gridDelegate", delegate), ...common, ...built]);
+      }
+      const args: DartArg[] = [named("crossAxisCount", dartNumber(p.crossAxisCount)), ...spacing, ...common];
+      if (!p.data) args.push(...childrenArg(node, ctx));
       return call("GridView.count", args);
     }
     case "ComponentInstance":
@@ -762,6 +829,9 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string })
   ctx.usesTokens = false;
   ctx.usedComponents = new Set();
   ctx.usesRouter = false;
+  ctx.dataDecls = [];
+  ctx.rowScope = null;
+  ctx.rowDepth = 0;
   ctx.usesActions = false;
 }
 
@@ -878,6 +948,7 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     "  }",
     "}",
     "",
+    ...ctx.dataDecls.flatMap((d) => [d, ""]),
   ].join("\n");
   return { path: `lib/screens/${toSnakeCase(className)}.dart`, content };
 }
@@ -930,6 +1001,7 @@ function generateComponentFile(component: ComponentDefinition, className: string
     "  }",
     "}",
     "",
+    ...ctx.dataDecls.flatMap((d) => [d, ""]),
   ].join("\n");
   return { path: `lib/widgets/${toSnakeCase(className)}.dart`, content };
 }
@@ -1138,6 +1210,9 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     componentId: undefined,
     usesTokens: false,
     constOnly: false,
+    dataDecls: [],
+    rowScope: null,
+    rowDepth: 0,
     slotNodeId: undefined,
     usedComponents: new Set(),
     usesRouter: false,

@@ -1,10 +1,13 @@
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import {
+  dataRow,
+  fillPlaceholders,
   hexToCss,
   resolveColorHex,
   resolveTextStyle,
   selectableNodeId,
   type Alignment,
+  type DataSet,
   type AssetDefinition,
   type BoxDecoration,
   type ColorValue,
@@ -24,6 +27,8 @@ export type RenderContext = {
   /** Browser URLs of the imported images, by asset id (filled in asynchronously by the canvas). */
   assetUrls?: Readonly<Record<string, string>>;
   assets?: readonly AssetDefinition[];
+  /** Inside a list/grid item template: the current sample row, for `{{field}}` placeholders. */
+  item?: Readonly<Record<string, string>>;
 };
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
@@ -121,6 +126,14 @@ function renderChildren(node: WidgetNode, c: Constraints, ctx: RenderContext, ax
   return node.children.map((child) => renderNode(child, childConstraints(node, child, c), ctx, axis));
 }
 
+/** A list with sample data: its first child is the item template, rendered once per row. */
+function renderRows(node: WidgetNode, data: DataSet, c: Constraints, ctx: RenderContext, axis: "row" | "column"): ReactNode[] {
+  const template = node.children[0];
+  if (!template) return [];
+  // Same document id for every copy (selection maps to the template), so each copy gets its own React key.
+  return data.rows.map((_, i) => <Fragment key={i}>{renderNode(template, childConstraints(node, template, c), { ...ctx, item: dataRow(data, i) }, axis)}</Fragment>);
+}
+
 function gridAlign(a: Alignment): CSSProperties {
   const v = a.startsWith("top") ? "start" : a.startsWith("bottom") ? "end" : "center";
   const h = a.endsWith("Left") ? "start" : a.endsWith("Right") ? "end" : "center";
@@ -167,7 +180,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       if (node.props.softWrap === false) style.whiteSpace = "nowrap";
       return (
         <div key={node.id} {...attrs} style={style} aria-label={node.props.semanticsLabel}>
-          {node.props.text}
+          {fillPlaceholders(node.props.text, ctx.item)}
         </div>
       );
     }
@@ -227,7 +240,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       return (
         <div key={node.id} {...attrs} style={style}>
           {Icon && <Icon size={p.iconSize ?? 18} color={color(p.iconColor, ctx)} aria-hidden />}
-          {p.label}
+          {fillPlaceholders(p.label, ctx.item)}
         </div>
       );
     }
@@ -422,7 +435,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
     case "Image": {
       const p = node.props;
       const fill = measureFill(node, c);
-      const src = p.asset ? ctx.assetUrls?.[p.asset] : p.url;
+      const src = p.asset ? ctx.assetUrls?.[p.asset] : p.url === undefined ? undefined : fillPlaceholders(p.url, ctx.item);
       const natural = p.asset ? ctx.assets?.find((a) => a.id === p.asset) : undefined;
       const dim = (value: typeof p.width, fillAxis: boolean, naturalPx: number | undefined) =>
         fillAxis ? "100%" : typeof value === "number" ? px(value) : naturalPx !== undefined ? px(naturalPx) : "auto";
@@ -727,7 +740,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
-          {renderChildren(node, c, ctx, horizontal ? "row" : "column")}
+          {isList && node.props.data ? renderRows(node, node.props.data, c, ctx, horizontal ? "row" : "column") : renderChildren(node, c, ctx, horizontal ? "row" : "column")}
         </div>
       );
     }
@@ -752,9 +765,9 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       const cellRatio = horizontal ? 1 / p.childAspectRatio : p.childAspectRatio;
       return (
         <div key={node.id} {...attrs} style={style}>
-          {node.children.map((child) => (
-            <div key={child.id} style={{ aspectRatio: String(cellRatio), display: "flex", minWidth: 0, minHeight: 0, height: horizontal ? "100%" : undefined }}>
-              {renderNode(child, childConstraints(node, child, c), ctx)}
+          {(p.data ? Array.from({ length: node.children.length > 0 ? p.data.rows.length : 0 }, (_, i) => ({ child: node.children[0], i })) : node.children.map((child) => ({ child, i: -1 }))).map(({ child, i }) => (
+            <div key={`${child.id}:${i}`} style={{ aspectRatio: String(cellRatio), display: "flex", minWidth: 0, minHeight: 0, height: horizontal ? "100%" : undefined }}>
+              {renderNode(child, childConstraints(node, child, c), p.data && i >= 0 ? { ...ctx, item: dataRow(p.data, i) } : ctx)}
             </div>
           ))}
         </div>

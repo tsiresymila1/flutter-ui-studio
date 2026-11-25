@@ -226,6 +226,37 @@ class ShowcaseScreen extends StatelessWidget {
               ),
             ),
             SizedBox(
+              height: 140,
+              child: ListView.separated(
+                itemCount: _rows1.length,
+                itemBuilder: (context, index) => Row(
+  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  spacing: 8,
+  children: [
+    Text('${_rows1[index]['title']}'),
+    Text(
+      'Only ${_rows1[index]['price']}',
+      style: TextStyle(fontWeight: FontWeight.w700),
+    ),
+  ],
+),
+                separatorBuilder: (context, index) => SizedBox(height: 6),
+              ),
+            ),
+            SizedBox(
+              height: 120,
+              child: GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 2,
+                ),
+                itemCount: _rows2.length,
+                itemBuilder: (context, index) => OutlinedButton(onPressed: () {}, child: Text('${_rows2[index]['name']}')),
+              ),
+            ),
+            SizedBox(
               height: 160,
               child: GridView.count(
                 crossAxisCount: 3,
@@ -293,3 +324,16 @@ class ShowcaseScreen extends StatelessWidget {
     );
   }
 }
+
+const _rows1 = <Map<String, String>>[
+  {'title': 'Headphones', 'price': '\$59'},
+  {'title': 'Keyboard', 'price': '\$89'},
+  {'title': 'It\'s a "quote" & \$5', 'price': '\$0'},
+];
+
+const _rows2 = <Map<String, String>>[
+  {'name': 'One', 'photo': 'https://example.com/1.jpg'},
+  {'name': 'Two', 'photo': 'https://example.com/2.jpg'},
+  {'name': 'Three', 'photo': 'https://example.com/3.jpg'},
+  {'name': 'Four', 'photo': 'https://example.com/4.jpg'},
+];

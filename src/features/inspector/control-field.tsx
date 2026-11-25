@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import type {
   Action,
   ColorValue,
+  DataSet,
   Dimension,
   EdgeInsets,
   IconName,
@@ -60,6 +61,8 @@ export function ControlField({ id, label, control, value, theme, onCommit }: Con
       return <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={onCommit} />;
     case "icon":
       return <IconControl id={id} label={label} value={value as IconName | undefined} onCommit={onCommit} />;
+    case "dataset":
+      return <DatasetControl id={id} label={label} value={isObj(value) ? (value as DataSet) : undefined} onCommit={onCommit} />;
     case "asset":
       return <AssetControl id={id} label={label} value={typeof value === "string" ? value : undefined} onCommit={onCommit} />;
     case "radius":
@@ -381,6 +384,85 @@ function AssetControl({ id, label, value, onCommit }: { id: string; label: strin
         onValueChange={(v) => setError(onCommit(v === "" ? undefined : v))}
       />
       {assets.length === 0 && <p className="text-[11px] text-[var(--studio-muted)]">Import images in the Assets tab, or use a URL.</p>}
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+/** Sample rows of a list/grid: column names plus a small table; the first child of the widget is the item template. */
+function DatasetControl({ id, label, value, onCommit }: { id: string; label: string; value: DataSet | undefined; onCommit: (value: unknown) => string | null }) {
+  const data: DataSet = value ?? { fields: ["title"], rows: [] };
+  const [error, setError] = useState<string | null>(null);
+  const [fieldsDraft, setFieldsDraft] = useState<string | null>(null);
+  const commit = (next: DataSet): string | null => {
+    const err = onCommit(next);
+    setError(err);
+    return err;
+  };
+  const fieldsText = fieldsDraft ?? data.fields.join(", ");
+
+  const commitFields = (text: string) => {
+    const fields = text.split(",").map((f) => f.trim()).filter(Boolean);
+    // Keep each column's values when its name is kept at the same position; new columns start empty.
+    const rows = data.rows.map((row) => fields.map((_, i) => row[i] ?? ""));
+    commit({ fields, rows });
+  };
+
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
+        The first child is the item template: it repeats once per row. Write <code>{"{{title}}"}</code> in a Text, Button label or Image URL to use a value.
+      </p>
+      <div className="grid grid-cols-[52px_1fr] items-start gap-x-1.5">
+        <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">Fields</span>
+        <input
+          id={id}
+          className="studio-input"
+          aria-label={`${label} fields`}
+          placeholder="title, subtitle"
+          value={fieldsText}
+          onChange={(e) => {
+            setFieldsDraft(e.target.value);
+            const fields = e.target.value.split(",").map((f) => f.trim()).filter(Boolean);
+            if (fields.length > 0) commitFields(e.target.value);
+            else setError("Add at least one field name");
+          }}
+          onBlur={() => setFieldsDraft(null)}
+        />
+      </div>
+      <div className="grid gap-1">
+        {data.rows.map((row, r) => (
+          <div key={r} className="flex items-center gap-1">
+            <span className="w-4 shrink-0 text-center text-[10px] text-[var(--studio-muted)]">{r + 1}</span>
+            {data.fields.map((field, c) => (
+              <input
+                key={`${field}:${c}`}
+                className="studio-input min-w-0 flex-1"
+                aria-label={`${label} row ${r + 1} ${field}`}
+                placeholder={field}
+                value={row[c] ?? ""}
+                onChange={(e) => commit({ ...data, rows: data.rows.map((existing, i) => (i === r ? existing.map((cell, j) => (j === c ? e.target.value : cell)) : existing)) })}
+              />
+            ))}
+            <button
+              type="button"
+              className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]"
+              aria-label={`Remove ${label} row ${r + 1}`}
+              onClick={() => commit({ ...data, rows: data.rows.filter((_, i) => i !== r) })}
+            >
+              <Trash2 size={12} aria-hidden />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
+        aria-label={`Add ${label} row`}
+        onClick={() => commit({ ...data, rows: [...data.rows, data.fields.map((f) => `${f} ${data.rows.length + 1}`)] })}
+      >
+        <Plus size={12} aria-hidden /> Add row
+      </button>
       <FieldError id={`${id}-err`} message={error} />
     </div>
   );

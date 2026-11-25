@@ -2,6 +2,7 @@ import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import {
   actionSchema,
+  dataSetSchema,
   alignmentSchema,
   callActionSchema,
   borderSideSchema,
@@ -232,8 +233,10 @@ export const listViewPropsSchema = z.strictObject({
   scrollDirection: scrollDirectionSchema,
   padding: edgeInsetsSchema.optional(),
   shrinkWrap: z.boolean(),
-  /** Gap between items; exported as `SizedBox` separators. */
+  /** Gap between items; exported as `SizedBox` separators (or `ListView.separated`). */
   itemSpacing: nonNegative,
+  /** Sample rows: the first child is repeated per row (`ListView.builder`). */
+  data: dataSetSchema.optional(),
 });
 export const singleChildScrollViewPropsSchema = z.strictObject({
   scrollDirection: scrollDirectionSchema,
@@ -247,6 +250,8 @@ export const gridViewPropsSchema = z.strictObject({
   childAspectRatio: z.number().positive(),
   padding: edgeInsetsSchema.optional(),
   shrinkWrap: z.boolean(),
+  /** Sample rows: the first child is repeated per row (`GridView.builder`). */
+  data: dataSetSchema.optional(),
 });
 
 /**

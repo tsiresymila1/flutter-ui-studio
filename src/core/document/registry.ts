@@ -20,6 +20,8 @@ export type PropertyControl =
   | { kind: "radius" }
   /** A Material icon from the curated set, chosen from a searchable grid. */
   | { kind: "icon" }
+  /** Sample rows for a list/grid item template (`DataSet`), edited as a small table. */
+  | { kind: "dataset" }
   /** An imported asset, chosen from the project's assets (stored as the asset id). */
   | { kind: "asset" }
   /** What happens on an interaction: go to a screen, go back, or call a named function. `call` limits it to functions. */
@@ -119,6 +121,7 @@ const CLIPS = ["none", "hardEdge", "antiAlias", "antiAliasWithSaveLayer"];
 const SCROLL_DIRECTIONS = ["vertical", "horizontal"];
 const FONT_WEIGHT_OPTIONS: SelectOption[] = [100, 200, 300, 400, 500, 600, 700, 800, 900].map((v) => ({ value: v, label: String(v) }));
 const ICON_CONTROL: PropertyControl = { kind: "icon" };
+const SAMPLE_DATA = { fields: ["title", "subtitle"], rows: [["First item", "Details one"], ["Second item", "Details two"], ["Third item", "Details three"]] };
 const BLACK = { hex: "#000000" };
 const ALL_8 = { top: 8, right: 8, bottom: 8, left: 8 };
 
@@ -653,6 +656,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
       { path: "itemSpacing", label: "Item spacing", group: "layout", control: num(0) },
       { path: "shrinkWrap", label: "Shrink wrap", group: "size", control: { kind: "boolean" } },
+      { path: "data", label: "Data", group: "behavior", control: { kind: "dataset" }, optional: true, initial: SAMPLE_DATA },
     ],
     codegenKey: "ListView",
   },
@@ -695,6 +699,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "childAspectRatio", label: "Child ratio", group: "size", control: num(0.01, 0.1) },
       { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
       { path: "shrinkWrap", label: "Shrink wrap", group: "size", control: { kind: "boolean" } },
+      { path: "data", label: "Data", group: "behavior", control: { kind: "dataset" }, optional: true, initial: SAMPLE_DATA },
     ],
     codegenKey: "GridView",
   },

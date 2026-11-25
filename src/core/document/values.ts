@@ -211,3 +211,33 @@ export const appThemeSchema = z.strictObject({
   useMaterial3: z.boolean(),
   fontFamily: z.string().min(1).optional(),
 });
+
+/* ------------------------------------------------------------ sample data */
+
+export const DATA_FIELD_PATTERN = /^[a-z][A-Za-z0-9]*$/;
+/** `{{field}}` placeholders in the text of a list/grid item template. */
+export const PLACEHOLDER_PATTERN = /\{\{\s*([a-z][A-Za-z0-9]*)\s*\}\}/g;
+
+/**
+ * Sample rows for a `ListView`/`GridView`: its first child becomes the item template (`ListView.builder`),
+ * repeated once per row, with `{{field}}` placeholders replaced by the row's values.
+ */
+export const dataSetSchema = z
+  .strictObject({
+    fields: z.array(z.string().regex(DATA_FIELD_PATTERN, "Field names use lowerCamelCase: a lowercase letter then letters and digits")).min(1).max(8),
+    rows: z.array(z.array(z.string())).max(50),
+  })
+  .refine((d) => new Set(d.fields).size === d.fields.length, { message: "Field names must be unique", path: ["fields"] })
+  .refine((d) => d.rows.every((r) => r.length === d.fields.length), { message: "Every row needs one value per field", path: ["rows"] });
+export type DataSet = z.infer<typeof dataSetSchema>;
+
+/** Replaces `{{field}}` placeholders with the row's values; unknown fields stay as written. */
+export function fillPlaceholders(text: string, row: Readonly<Record<string, string>> | undefined): string {
+  if (!row) return text;
+  return text.replace(PLACEHOLDER_PATTERN, (whole, field: string) => (field in row ? row[field] : whole));
+}
+
+/** Row `index` of a data set as `{ field: value }`. */
+export function dataRow(data: DataSet, index: number): Record<string, string> {
+  return Object.fromEntries(data.fields.map((f, i) => [f, data.rows[index]?.[i] ?? ""]));
+}

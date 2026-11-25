@@ -167,6 +167,9 @@ export type AssetDefinition = {
 ## Actions
 `Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
 
+## Sample data for lists
+`ListView.data` / `GridView.data` = `{ fields: lowerCamelCase[1..8], rows: string[][≤50] }` (every row has one value per field, validated by `dataSetSchema`). The first child is the item template; `fillPlaceholders`/`dataRow` (values.ts) substitute `{{field}}` for the canvas. Additive and optional.
+
 ## Content slots and variants
 `ComponentDefinition.slotNodeId` (a container node of the component) and `variants: [{ key, name, values }]` are optional and additive; `ComponentInstanceProps.variant` selects one. An instance may have `children`: they fill the slot (`expandInstances`/`materializeInstance`), checked with the slot node's own placement rules (`placementErrorInProject`). Value precedence: definition < variant < instance override. Variant `key` is lowerCamelCase (Dart named constructor); values are validated like overrides and cannot be color roles.
 
