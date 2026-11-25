@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSampleProject, parseProject } from "@/core/document";
-import { addColorToken, addTextStyleToken, deleteColorToken, deleteTextStyleToken, setNodeProp, updateColorToken, updateTextStyleToken } from "./index";
+import { addColorToken, addTextStyleToken, deleteColorToken, deleteTextStyleToken, setAppTheme, setNodeProp, updateColorToken, updateTextStyleToken } from "./index";
 
 describe("theme tokens", () => {
   it("adds, renames and edits tokens; updating a token needs no node changes", () => {
@@ -44,5 +44,29 @@ describe("theme tokens", () => {
     const del = deleteTextStyleToken(added.doc, id);
     expect(del.ok && del.doc.theme.textStyles).toHaveLength(1);
     expect(updateTextStyleToken(doc, "nope", { name: "x" }).ok).toBe(false);
+  });
+});
+
+describe("setAppTheme", () => {
+  it("creates the app theme from defaults and merges later patches", () => {
+    const doc = createSampleProject();
+    const created = setAppTheme(doc, { seedColor: "#00796b" });
+    if (!created.ok) throw new Error(created.error.message);
+    expect(created.doc.theme.app).toEqual({ seedColor: "#00796B", themeMode: "system", useMaterial3: true });
+    const dark = setAppTheme(created.doc, { themeMode: "dark", fontFamily: "Inter" });
+    if (!dark.ok) throw new Error(dark.error.message);
+    expect(dark.doc.theme.app).toMatchObject({ seedColor: "#00796B", themeMode: "dark", fontFamily: "Inter" });
+    const cleared = setAppTheme(dark.doc, { fontFamily: "  " });
+    expect(cleared.ok && cleared.doc.theme.app?.fontFamily).toBeUndefined();
+  });
+
+  it("rejects invalid colors and removes the theme with null", () => {
+    const doc = createSampleProject();
+    expect(setAppTheme(doc, { seedColor: "red" }).ok).toBe(false);
+    expect(setAppTheme(doc, null).ok).toBe(false); // nothing to remove
+    const created = setAppTheme(doc, {});
+    if (!created.ok) throw new Error(created.error.message);
+    const removed = setAppTheme(created.doc, null);
+    expect(removed.ok && removed.doc.theme.app).toBeUndefined();
   });
 });

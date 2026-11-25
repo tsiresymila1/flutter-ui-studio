@@ -1,4 +1,4 @@
-import type { WidgetNode } from "@/core/document";
+import type { ComponentDefinition, WidgetNode } from "@/core/document";
 
 export type TreeRow = {
   node: WidgetNode;
@@ -48,8 +48,9 @@ export function navigateTree(rows: TreeRow[], currentId: string, key: string): T
   }
 }
 
-export function describeNode(node: WidgetNode): string {
+export function describeNode(node: WidgetNode, components: readonly ComponentDefinition[] = []): string {
   if (node.editor?.name) return node.editor.name;
+  if (node.type === "ComponentInstance") return components.find((c) => c.id === node.props.componentId)?.name ?? "Missing component";
   return node.type === "Unsupported" ? node.originalType : node.type;
 }
 
@@ -57,6 +58,8 @@ export function describeNode(node: WidgetNode): string {
 export function nodeHint(node: WidgetNode): string | null {
   if (node.type === "Text") return node.props.text || null;
   if (node.type === "Button") return node.props.label || null;
-  if (node.type === "Icon") return node.props.icon;
+  if (node.type === "Icon" || node.type === "IconButton") return node.props.icon;
+  if (node.type === "TextField") return node.props.labelText ?? node.props.hintText ?? null;
+  if (node.type === "ComponentInstance") return "component";
   return null;
 }

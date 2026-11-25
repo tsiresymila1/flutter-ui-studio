@@ -9,8 +9,10 @@ Flutter UI Studio runs entirely in your browser. Projects are stored locally (In
 4. Use the **Screens** tab to add, rename (double-click), duplicate or delete screens.
 
 ## 2. Add widgets
-- **Drag** a widget from the **Widgets** tab onto the canvas. The target highlights green (valid) or red (invalid) and the cursor label says why.
+- **Layers** live in the right dock, above the Inspector, so they stay visible while you use the **Widgets** tab on the left. **Drag** a widget from the **Widgets** tab onto the canvas **or onto a layer row** (top/bottom edge = before/after, middle = inside; empty space below the rows = end of the screen). The target highlights green (valid) or red (invalid) and the cursor label says why.
 - Dropping on a container adds inside it; dropping on a leaf widget adds after it.
+- **Move a widget:** drag it on the canvas, or drag its row in **Layers**. In Layers the row's top/bottom edge inserts before/after it (green line), its middle drops inside (green row). On the canvas the outer ~14px of a widget are its before/after edges; the middle drops inside a container, or after a leaf.
+- **Drag a component** from the **Components** tab onto the canvas to insert an instance, including inside a container. Screen roots and locked widgets cannot be dragged; moving a widget into itself or its descendants, or a component into itself, is refused with the reason in the label.
 - **Keyboard / no drag:** select a widget (canvas or Layers) and press the **+** button next to a library item. The widget goes inside the selected container, or after the selected widget.
 
 ## 3. Select and edit
@@ -20,6 +22,38 @@ Flutter UI Studio runs entirely in your browser. Projects are stored locally (In
 
 ## 4. Theme tokens
 The **Theme** tab holds color and text-style tokens. Apply them from the inspector (color source dropdown, “Text style”). Changing a token updates every widget using it. A token that is still used cannot be deleted.
+
+## 4b. Reusable components
+- Select a widget and press **Make component** (Inspector) or **From selection** (Components tab). The widget moves into a component and an *instance* takes its place.
+- **Edit component** opens the definition on the canvas (banner at the top, **Back to screen** to leave). Every instance updates when you change it.
+- To make it configurable, select a widget inside the component and press the ◆ button next to a property (text, number, size, color, spacing or on/off). That property becomes a **parameter**; name it in the Components tab.
+- Select an instance to set its parameters. Changed values are marked •; × resets one, **Reset overrides** resets all, **Detach** turns the instance into plain widgets.
+- A component cannot contain itself (directly or through other components). A component that is still used cannot be deleted.
+- Export: each component becomes a Dart widget class in `lib/widgets/`; parameters become typed constructor arguments with the component's values as defaults.
+
+## 4c. Actions (navigation, functions)
+- Select a Button, IconButton, Checkbox, Switch or TextField. In the Inspector, **Behavior → + Set on press / on change**.
+- **Go to screen** (push keeps the back button, replace swaps the screen), **Go back**, or **Call function** (a lowerCamelCase name such as `onLogin`).
+- Export: navigation uses **go_router** (`context.push('/details')`, `context.pop()`); the first screen is `/`; each function name becomes an empty stub in `lib/actions/app_actions.dart` for you to implement. Re-exporting regenerates that file.
+- Deleting a screen clears the navigation actions that pointed to it (undo brings both back). Checkbox, Switch and TextField only accept **Call function**.
+- Actions are not component parameters (yet): they live on the widget inside the component definition.
+
+## 4d. App theme and routes
+- **Theme tab → Add app theme**: pick a *seed color*, *theme mode* (system/light/dark), Material 3 and an optional font family. Export generates `ColorScheme.fromSeed` light and dark themes in `lib/theme/app_theme.dart`. The canvas previews it: buttons, switches, cards, bars and the page background follow `ColorScheme.fromSeed` (dark mode previews the dark scheme; "system" previews as light). Without an app theme the canvas keeps the Material baseline palette.
+- Several screens (or any navigation action) export a `go_router` setup in `lib/router/app_router.dart`; run `flutter pub add go_router` and start the app with `runApp(const App());` (`lib/app.dart`).
+- The library groups (Basic, Layout, Scroll) collapse with their header.
+
+## 4e. App bar, bottom navigation, floating button, drawer
+- Click an empty spot of the canvas (or **Screen** in the Inspector header) so no widget is selected: the Inspector shows the **screen** settings.
+- Add any of: **App bar** (title, center, back/menu button, colors, elevation, up to 4 action icons), **Bottom navigation** (2–5 items, selected index), **Floating action button** (icon, optional label = extended, start/center), **Drawer** (title and items). Each action icon / item can run an action (go to screen, go back, call function). Optional fields use **+ Set …** and × like widget properties.
+- The canvas draws them around the content and shrinks the space available to widgets (56 px app bar, 80 px navigation bar). Export: they become `Scaffold(appBar:, drawer:, floatingActionButton:, bottomNavigationBar:)` with `AppBar`, `Drawer`, `FloatingActionButton(.extended)` and the Material 3 `NavigationBar`. Drawer items close the drawer before running their action.
+- Deleting a screen clears chrome actions that navigated to it. Screen chrome is per screen (not in components).
+
+## 4f. Icons
+- Every icon property opens a **floating** picker (it is not clipped by the panel). Every icon property (Icon, IconButton, Button icon, TextField prefix/suffix, app bar, navigation, FAB, drawer) shows a **searchable grid** of 178 Material icons; type part of a name (`cart`, `arrow`). The canvas shows Lucide look-alikes; the export uses the real `Icons.<name>`.
+- Icon properties: `Icon`/`IconButton` size and color; `Button` icon size/color; `TextField` prefix/suffix color; app bar actions icon color/size; navigation and drawer items icon color/size; FAB icon size; bottom navigation items can show a different **selected icon**.
+- **App bar and drawer titles are `Text`s** with a **Title style**: pick a theme text style and/or set size, weight, italic, color, font, letter spacing, decoration.
+- Drop-downs use shadcn/ui `Select` (Radix) components.
 
 ## 5. Undo / redo
 Ctrl/⌘+Z and Ctrl/⌘+Shift+Z, or the toolbar buttons (tooltips name the action). Press `?` for all shortcuts.

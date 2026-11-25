@@ -1,6 +1,5 @@
 import {
   getPlacementError,
-  getScreen,
   locateNodeInProject,
   type ProjectDocument,
   type WidgetType,
@@ -13,21 +12,20 @@ export type InsertionTarget =
 /**
  * Decides where a new widget of `type` goes when the user points at `targetNodeId` (or nothing).
  * 1. into the target (appended), 2. after the target in its parent, 3. (if `ascend`) after each ancestor in turn.
- * With no target, the screen root is used.
+ * With no target, the active root (screen or component root widget) is used.
  */
 export function resolveInsertion(
   doc: ProjectDocument,
-  screenId: string,
+  rootId: string,
   type: WidgetType,
   targetNodeId: string | null,
   ascend: boolean,
 ): InsertionTarget {
-  const screen = getScreen(doc, screenId);
-  if (!screen) return { ok: false, reason: "No active screen" };
-
   if (!targetNodeId) {
-    const err = getPlacementError(screen.root, type, screen.root.children.length);
-    return err ? { ok: false, reason: err } : { ok: true, parentId: screen.root.id, index: screen.root.children.length, intoTarget: true };
+    const root = locateNodeInProject(doc, rootId)?.node;
+    if (!root) return { ok: false, reason: "No active screen" };
+    const err = getPlacementError(root, type, root.children.length);
+    return err ? { ok: false, reason: err } : { ok: true, parentId: root.id, index: root.children.length, intoTarget: true };
   }
 
   const loc = locateNodeInProject(doc, targetNodeId);

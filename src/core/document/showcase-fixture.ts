@@ -1,0 +1,291 @@
+import type { ProjectDocument } from "./types";
+
+const column = { mainAxisAlignment: "start", crossAxisAlignment: "stretch", mainAxisSize: "max", spacing: 12 } as const;
+
+/**
+ * A project that touches every widget and the richer properties added after the MVP, plus one component with
+ * parameters and an instance that overrides some of them. Readable ids on purpose.
+ */
+export function createShowcaseProject(): ProjectDocument {
+  const doc = {
+    schemaVersion: 1,
+    id: "prj_showcase",
+    name: "Showcase",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    theme: {
+      app: { seedColor: "#6750A4", themeMode: "system", useMaterial3: true, fontFamily: "Inter" },
+      colors: [
+        { id: "tok_primary", name: "primary", value: "#6750A4" },
+        { id: "tok_surface", name: "surface", value: "#FFFBFE" },
+      ],
+      textStyles: [{ id: "tok_title", name: "title", style: { fontSize: 22, fontWeight: 700 } }],
+    },
+    assets: [],
+    components: [
+      {
+        id: "cmp_product",
+        name: "Product Card",
+        exposedProps: [
+          { key: "title", label: "Title", target: { nodeId: "pc-title", prop: "text" } },
+          { key: "price", label: "Price", target: { nodeId: "pc-price", prop: "text" } },
+          { key: "priceSize", label: "Price size", target: { nodeId: "pc-price", prop: "style.fontSize" } },
+          { key: "background", label: "Background", target: { nodeId: "pc-root", prop: "decoration.color" } },
+          { key: "inset", label: "Padding", target: { nodeId: "pc-root", prop: "padding" } },
+          { key: "buyEnabled", label: "Buy enabled", target: { nodeId: "pc-buy", prop: "enabled" } },
+          { key: "maxLines", label: "Max lines", target: { nodeId: "pc-title", prop: "maxLines" } },
+          { key: "width", label: "Width", target: { nodeId: "pc-root", prop: "width" } },
+        ],
+        root: {
+          id: "pc-root",
+          type: "Container",
+          props: {
+            width: 220,
+            padding: { top: 12, right: 12, bottom: 12, left: 12 },
+            decoration: { color: { hex: "#FFFFFF" }, borderRadius: 12, boxShadow: [{ color: { hex: "#33000000" }, offsetX: 0, offsetY: 2, blurRadius: 6, spreadRadius: 0 }] },
+          },
+          children: [
+            {
+              id: "pc-col",
+              type: "Column",
+              props: { mainAxisAlignment: "start", crossAxisAlignment: "start", mainAxisSize: "min", spacing: 4 },
+              children: [
+                { id: "pc-title", type: "Text", props: { text: "Product", maxLines: 2, style: { tokenId: "tok_title" } }, children: [] },
+                { id: "pc-price", type: "Text", props: { text: "$9.99", style: { fontSize: 16, color: { tokenId: "tok_primary" } } }, children: [] },
+                { id: "pc-buy", type: "Button", props: { label: "Buy", variant: "filled", enabled: true, icon: "shopping_cart", onPressed: { type: "call", name: "onBuy" } }, children: [] },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    screens: [
+      {
+        id: "scr_showcase",
+        name: "Showcase",
+        width: 393,
+        height: 852,
+        scaffold: {
+          backgroundColor: { tokenId: "tok_surface" },
+          appBar: {
+            title: "Showcase",
+            titleStyle: { fontSize: 20, fontWeight: 700, color: { tokenId: "tok_primary" } },
+            centerTitle: true,
+            automaticallyImplyLeading: true,
+            elevation: 2,
+            actions: [
+              { icon: "search", color: { tokenId: "tok_primary" }, size: 28, tooltip: "Search", onPressed: { type: "call", name: "onSearch" } },
+              { icon: "settings", onPressed: { type: "navigate", screenId: "scr_details", mode: "push" } },
+            ],
+          },
+          drawer: {
+            title: "Menu",
+            titleStyle: { tokenId: "tok_title", fontSize: 26 },
+            items: [
+              { icon: "home", label: "Home", onTap: { type: "navigate", screenId: "scr_showcase", mode: "replace" } },
+              { icon: "settings", label: "Settings", onTap: { type: "call", name: "onOpenSettings" } },
+              { icon: "person", label: "Profile" },
+            ],
+          },
+          bottomNav: {
+            selectedIndex: 0,
+            items: [
+              { icon: "home", selectedIcon: "dashboard", label: "Home", onTap: { type: "navigate", screenId: "scr_showcase", mode: "replace" } },
+              { icon: "search", label: "Details", onTap: { type: "navigate", screenId: "scr_details", mode: "replace" } },
+              { icon: "person", iconColor: { hex: "#B3261E" }, iconSize: 28, label: "Profile", onTap: { type: "call", name: "onProfileTab" } },
+            ],
+          },
+          fab: { icon: "add", iconSize: 20, label: "New", location: "endFloat", onPressed: { type: "call", name: "onCreate" } },
+        },
+        root: {
+          id: "s-root",
+          type: "Column",
+          props: column,
+          children: [
+            {
+              id: "s-box",
+              type: "Container",
+              props: {
+                constraints: { maxWidth: 300 },
+                padding: { top: 16, right: 16, bottom: 16, left: 16 },
+                clipBehavior: "hardEdge",
+                decoration: {
+                  gradient: { from: { tokenId: "tok_primary" }, to: { hex: "#D0BCFF" }, begin: "topLeft", end: "bottomRight" },
+                  border: { width: 1, color: { hex: "#79747E" } },
+                  borderRadius: { topLeft: 24, topRight: 8, bottomRight: 24, bottomLeft: 8 },
+                  boxShadow: [{ color: { hex: "#40000000" }, offsetX: 0, offsetY: 4, blurRadius: 8, spreadRadius: 1 }],
+                },
+              },
+              children: [
+                {
+                  id: "s-text",
+                  type: "Text",
+                  props: {
+                    text: "Styled",
+                    softWrap: false,
+                    semanticsLabel: "Styled text",
+                    style: { fontFamily: "Roboto", decoration: "underline", wordSpacing: 2, letterSpacing: 0.5, color: { hex: "#FFFFFF" } },
+                  },
+                  children: [],
+                },
+              ],
+            },
+            { id: "s-avatar", type: "Container", props: { width: 48, height: 48, decoration: { color: { tokenId: "tok_primary" }, shape: "circle" } }, children: [] },
+            {
+              id: "s-btn",
+              type: "Button",
+              props: {
+                label: "Continue",
+                variant: "outlined",
+                enabled: true,
+                icon: "arrow_forward",
+                iconSize: 20,
+                iconColor: { tokenId: "tok_primary" },
+                onPressed: { type: "navigate", screenId: "scr_details", mode: "push" },
+                backgroundColor: { tokenId: "tok_surface" },
+                foregroundColor: { tokenId: "tok_primary" },
+                side: { width: 2, color: { tokenId: "tok_primary" } },
+                borderRadius: 8,
+                elevation: 0,
+                fontSize: 16,
+                fontWeight: 600,
+                padding: { top: 12, right: 24, bottom: 12, left: 24 },
+                minWidth: "infinity",
+                minHeight: 48,
+              },
+              children: [],
+            },
+            {
+              id: "s-row",
+              type: "Row",
+              props: { mainAxisAlignment: "spaceBetween", crossAxisAlignment: "center", mainAxisSize: "max", spacing: 0 },
+              children: [
+                { id: "s-ib", type: "IconButton", props: { icon: "favorite", variant: "filledTonal", enabled: true, tooltip: "Like", onPressed: { type: "call", name: "onLike" } }, children: [] },
+                { id: "s-switch", type: "Switch", props: { value: true, enabled: true, activeColor: { tokenId: "tok_primary" }, onChanged: { type: "call", name: "onAlertsChanged" } }, children: [] },
+                { id: "s-check", type: "Checkbox", props: { value: false, enabled: false }, children: [] },
+              ],
+            },
+            { id: "s-div", type: "Divider", props: { thickness: 2, height: 24, indent: 16, endIndent: 16, color: { hex: "#CAC4D0" } }, children: [] },
+            {
+              id: "s-field",
+              type: "TextField",
+              props: {
+                labelText: "Email",
+                hintText: "you@example.com",
+                helperText: "We never share it",
+                prefixIcon: "mail",
+                prefixIconColor: { tokenId: "tok_primary" },
+                border: "outline",
+                filled: true,
+                fillColor: { hex: "#F3EDF7" },
+                obscureText: false,
+                enabled: true,
+                keyboardType: "email",
+                onChanged: { type: "call", name: "onEmailChanged" },
+                onSubmitted: { type: "call", name: "onEmailSubmitted" },
+              },
+              children: [],
+            },
+            {
+              id: "s-card",
+              type: "Card",
+              props: { elevation: 2, margin: { top: 8, right: 8, bottom: 8, left: 8 }, borderRadius: 16, clipBehavior: "antiAlias" },
+              children: [
+                {
+                  id: "s-op",
+                  type: "Opacity",
+                  props: { opacity: 0.8 },
+                  children: [
+                    {
+                      id: "s-ar",
+                      type: "AspectRatio",
+                      props: { aspectRatio: 1.5 },
+                      children: [{ id: "s-ar-box", type: "Container", props: { decoration: { color: { hex: "#EADDFF" } } }, children: [] }],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: "s-wrap",
+              type: "Wrap",
+              props: { direction: "horizontal", alignment: "start", runAlignment: "start", crossAxisAlignment: "center", spacing: 8, runSpacing: 4 },
+              children: [
+                { id: "s-chip1", type: "Text", props: { text: "One" }, children: [] },
+                { id: "s-chip2", type: "Text", props: { text: "Two" }, children: [] },
+              ],
+            },
+            {
+              id: "s-list-box",
+              type: "SizedBox",
+              props: { height: 120 },
+              children: [
+                {
+                  id: "s-list",
+                  type: "ListView",
+                  props: { scrollDirection: "vertical", shrinkWrap: false, itemSpacing: 8, padding: { top: 8, right: 8, bottom: 8, left: 8 } },
+                  children: [
+                    { id: "s-li1", type: "Text", props: { text: "Item 1" }, children: [] },
+                    { id: "s-li2", type: "Text", props: { text: "Item 2" }, children: [] },
+                  ],
+                },
+              ],
+            },
+            {
+              id: "s-grid-box",
+              type: "SizedBox",
+              props: { height: 160 },
+              children: [
+                {
+                  id: "s-grid",
+                  type: "GridView",
+                  props: { scrollDirection: "vertical", crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 4, childAspectRatio: 1.2, shrinkWrap: false },
+                  children: [{ id: "s-g1", type: "Icon", props: { icon: "star", semanticLabel: "Star" }, children: [] }],
+                },
+              ],
+            },
+            {
+              id: "s-scroll",
+              type: "SingleChildScrollView",
+              props: { scrollDirection: "horizontal", padding: { top: 0, right: 8, bottom: 0, left: 8 } },
+              children: [{ id: "s-sc-row", type: "Row", props: { mainAxisAlignment: "start", crossAxisAlignment: "center", mainAxisSize: "min", spacing: 8 }, children: [] }],
+            },
+            {
+              id: "s-center",
+              type: "Center",
+              props: { widthFactor: 0.5 },
+              children: [{ id: "s-align", type: "Align", props: { alignment: "bottomRight", heightFactor: 2 }, children: [] }],
+            },
+            {
+              id: "s-inst",
+              type: "ComponentInstance",
+              props: {
+                componentId: "cmp_product",
+                overrides: { title: "Headphones", price: "$129", priceSize: 20, background: { tokenId: "tok_surface" }, inset: { top: 8, right: 16, bottom: 8, left: 16 }, buyEnabled: false, width: "infinity" },
+              },
+              children: [],
+            },
+            { id: "s-inst-default", type: "ComponentInstance", props: { componentId: "cmp_product", overrides: {} }, children: [] },
+          ],
+        },
+      },
+      {
+        id: "scr_details",
+        name: "Details",
+        width: 393,
+        height: 852,
+        scaffold: { appBar: { title: "Details", centerTitle: false, automaticallyImplyLeading: true, actions: [] }, fab: { icon: "edit", location: "centerFloat" } },
+        root: {
+          id: "d-root",
+          type: "Column",
+          props: column,
+          children: [
+            { id: "d-back", type: "Button", props: { label: "Back", variant: "text", enabled: true, onPressed: { type: "back" } }, children: [] },
+            { id: "d-home", type: "Button", props: { label: "Home", variant: "filled", enabled: true, onPressed: { type: "navigate", screenId: "scr_showcase", mode: "replace" } }, children: [] },
+          ],
+        },
+      },
+    ],
+  };
+  return doc as unknown as ProjectDocument;
+}

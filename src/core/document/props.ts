@@ -1,15 +1,24 @@
 import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import {
+  actionSchema,
   alignmentSchema,
+  callActionSchema,
+  borderSideSchema,
   boxDecorationSchema,
+  clipBehaviorSchema,
   colorValueSchema,
   crossAxisAlignmentSchema,
   dimensionSchema,
   edgeInsetsSchema,
+  fontWeightSchema,
   mainAxisAlignmentSchema,
+  radiusSchema,
+  scrollDirectionSchema,
   textStyleSchema,
 } from "./values";
+
+const nonNegative = z.number().min(0);
 
 export const textPropsSchema = z.strictObject({
   text: z.string(),
@@ -17,28 +26,64 @@ export const textPropsSchema = z.strictObject({
   textAlign: z.enum(["left", "center", "right", "justify", "start", "end"]).optional(),
   maxLines: z.number().int().min(1).optional(),
   overflow: z.enum(["clip", "ellipsis", "fade"]).optional(),
+  softWrap: z.boolean().optional(),
+  semanticsLabel: z.string().optional(),
 });
 
 export const iconPropsSchema = z.strictObject({
   icon: iconNameSchema,
   size: z.number().positive().optional(),
   color: colorValueSchema.optional(),
+  semanticLabel: z.string().optional(),
 });
 
 export const buttonPropsSchema = z.strictObject({
   label: z.string(),
   variant: z.enum(["elevated", "filled", "outlined", "text"]),
   enabled: z.boolean(),
+  /** Runs when the button is pressed (ignored while disabled). */
+  onPressed: actionSchema.optional(),
+  /** Leading icon (`ElevatedButton.icon` & co). */
+  icon: iconNameSchema.optional(),
+  iconSize: z.number().positive().optional(),
+  iconColor: colorValueSchema.optional(),
+  /** `ButtonStyle` overrides, emitted through `Button.styleFrom`. */
+  backgroundColor: colorValueSchema.optional(),
+  foregroundColor: colorValueSchema.optional(),
+  borderRadius: nonNegative.optional(),
+  elevation: nonNegative.optional(),
+  padding: edgeInsetsSchema.optional(),
+  minWidth: dimensionSchema.optional(),
+  minHeight: dimensionSchema.optional(),
+  side: borderSideSchema.optional(),
+  fontSize: z.number().positive().optional(),
+  fontWeight: fontWeightSchema.optional(),
 });
 
-export const containerPropsSchema = z.strictObject({
-  width: dimensionSchema.optional(),
-  height: dimensionSchema.optional(),
-  padding: edgeInsetsSchema.optional(),
-  margin: edgeInsetsSchema.optional(),
-  alignment: alignmentSchema.optional(),
-  decoration: boxDecorationSchema.optional(),
+export const boxConstraintsSchema = z.strictObject({
+  minWidth: dimensionSchema.optional(),
+  maxWidth: dimensionSchema.optional(),
+  minHeight: dimensionSchema.optional(),
+  maxHeight: dimensionSchema.optional(),
 });
+export type BoxConstraintsProps = z.infer<typeof boxConstraintsSchema>;
+
+export const containerPropsSchema = z
+  .strictObject({
+    width: dimensionSchema.optional(),
+    height: dimensionSchema.optional(),
+    constraints: boxConstraintsSchema.optional(),
+    padding: edgeInsetsSchema.optional(),
+    margin: edgeInsetsSchema.optional(),
+    alignment: alignmentSchema.optional(),
+    decoration: boxDecorationSchema.optional(),
+    clipBehavior: clipBehaviorSchema.optional(),
+  })
+  // Flutter asserts `decoration != null || clipBehavior == Clip.none`.
+  .refine((p) => p.clipBehavior === undefined || p.clipBehavior === "none" || p.decoration !== undefined, {
+    message: "clipBehavior needs a decoration",
+    path: ["clipBehavior"],
+  });
 
 export const flexPropsSchema = z.strictObject({
   mainAxisAlignment: mainAxisAlignmentSchema,
@@ -54,11 +99,19 @@ export const sizedBoxPropsSchema = z.strictObject({
   height: dimensionSchema.optional(),
 });
 
-export const centerPropsSchema = z.strictObject({});
-export const alignPropsSchema = z.strictObject({ alignment: alignmentSchema });
+export const centerPropsSchema = z.strictObject({
+  widthFactor: nonNegative.optional(),
+  heightFactor: nonNegative.optional(),
+});
+export const alignPropsSchema = z.strictObject({
+  alignment: alignmentSchema,
+  widthFactor: nonNegative.optional(),
+  heightFactor: nonNegative.optional(),
+});
 export const stackPropsSchema = z.strictObject({
   alignment: alignmentSchema,
   fit: z.enum(["loose", "expand"]),
+  clipBehavior: clipBehaviorSchema.optional(),
 });
 export const positionedPropsSchema = z.strictObject({
   left: z.number().optional(),
@@ -72,6 +125,124 @@ const flex = z.number().int().min(1);
 export const expandedPropsSchema = z.strictObject({ flex });
 export const flexiblePropsSchema = z.strictObject({ flex, fit: z.enum(["loose", "tight"]) });
 export const spacerPropsSchema = z.strictObject({ flex });
+
+export const dividerPropsSchema = z.strictObject({
+  thickness: nonNegative.optional(),
+  /** Total vertical space the divider occupies (`Divider.height`). */
+  height: nonNegative.optional(),
+  indent: nonNegative.optional(),
+  endIndent: nonNegative.optional(),
+  color: colorValueSchema.optional(),
+});
+
+export const iconButtonPropsSchema = z.strictObject({
+  icon: iconNameSchema,
+  variant: z.enum(["standard", "filled", "filledTonal", "outlined"]),
+  size: z.number().positive().optional(),
+  color: colorValueSchema.optional(),
+  tooltip: z.string().optional(),
+  enabled: z.boolean(),
+  onPressed: actionSchema.optional(),
+});
+
+export const KEYBOARD_TYPES = ["text", "multiline", "number", "phone", "email", "url"] as const;
+
+export const textFieldPropsSchema = z
+  .strictObject({
+    labelText: z.string().optional(),
+    hintText: z.string().optional(),
+    helperText: z.string().optional(),
+    errorText: z.string().optional(),
+    prefixIcon: iconNameSchema.optional(),
+    prefixIconColor: colorValueSchema.optional(),
+    suffixIcon: iconNameSchema.optional(),
+    suffixIconColor: colorValueSchema.optional(),
+    border: z.enum(["outline", "underline", "none"]),
+    filled: z.boolean(),
+    fillColor: colorValueSchema.optional(),
+    obscureText: z.boolean(),
+    enabled: z.boolean(),
+    keyboardType: z.enum(KEYBOARD_TYPES).optional(),
+    minLines: z.number().int().min(1).optional(),
+    maxLines: z.number().int().min(1).optional(),
+    textAlign: z.enum(["left", "center", "right", "start", "end"]).optional(),
+    /** Called with the new text on every edit / when the user submits. */
+    onChanged: callActionSchema.optional(),
+    onSubmitted: callActionSchema.optional(),
+  })
+  // Flutter asserts both in the TextField constructor.
+  .refine((p) => !p.obscureText || (p.maxLines ?? 1) === 1, { message: "obscureText requires maxLines: 1", path: ["maxLines"] })
+  .refine((p) => p.minLines === undefined || p.maxLines === undefined || p.minLines <= p.maxLines, {
+    message: "minLines cannot exceed maxLines",
+    path: ["minLines"],
+  });
+
+export const checkboxPropsSchema = z.strictObject({
+  value: z.boolean(),
+  enabled: z.boolean(),
+  activeColor: colorValueSchema.optional(),
+  /** Called with the new value. */
+  onChanged: callActionSchema.optional(),
+});
+export const switchPropsSchema = z.strictObject({
+  value: z.boolean(),
+  enabled: z.boolean(),
+  activeColor: colorValueSchema.optional(),
+  /** Called with the new value. */
+  onChanged: callActionSchema.optional(),
+});
+
+export const cardPropsSchema = z.strictObject({
+  elevation: nonNegative.optional(),
+  color: colorValueSchema.optional(),
+  margin: edgeInsetsSchema.optional(),
+  borderRadius: radiusSchema.optional(),
+  clipBehavior: clipBehaviorSchema.optional(),
+});
+export const opacityPropsSchema = z.strictObject({ opacity: z.number().min(0).max(1) });
+export const aspectRatioPropsSchema = z.strictObject({ aspectRatio: z.number().positive() });
+
+const wrapAlignment = z.enum(["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"]);
+export const wrapPropsSchema = z.strictObject({
+  direction: scrollDirectionSchema,
+  alignment: wrapAlignment,
+  runAlignment: wrapAlignment,
+  crossAxisAlignment: z.enum(["start", "center", "end"]),
+  spacing: nonNegative,
+  runSpacing: nonNegative,
+});
+
+export const listViewPropsSchema = z.strictObject({
+  scrollDirection: scrollDirectionSchema,
+  padding: edgeInsetsSchema.optional(),
+  shrinkWrap: z.boolean(),
+  /** Gap between items; exported as `SizedBox` separators. */
+  itemSpacing: nonNegative,
+});
+export const singleChildScrollViewPropsSchema = z.strictObject({
+  scrollDirection: scrollDirectionSchema,
+  padding: edgeInsetsSchema.optional(),
+});
+export const gridViewPropsSchema = z.strictObject({
+  scrollDirection: scrollDirectionSchema,
+  crossAxisCount: z.number().int().min(1),
+  mainAxisSpacing: nonNegative,
+  crossAxisSpacing: nonNegative,
+  childAspectRatio: z.number().positive(),
+  padding: edgeInsetsSchema.optional(),
+  shrinkWrap: z.boolean(),
+});
+
+/**
+ * JSON value (override payloads). Typed as `unknown` on purpose: the recursive JSON type makes immer's
+ * `Draft<ProjectDocument>` explode. Runtime validation is still `z.json()`.
+ */
+export const jsonValueSchema = z.json() as unknown as z.ZodType<unknown>;
+export const componentInstancePropsSchema = z.strictObject({
+  componentId: z.string().min(1),
+  /** Keyed by `ComponentDefinition.exposedProps[].key`. Validated against the target prop at layer 3. */
+  overrides: z.record(z.string(), jsonValueSchema),
+});
 
 /**
  * Every implemented widget. Adding a widget = one schema here + one registry entry.
@@ -93,6 +264,19 @@ export const propsSchemas = {
   Expanded: expandedPropsSchema,
   Flexible: flexiblePropsSchema,
   Spacer: spacerPropsSchema,
+  Divider: dividerPropsSchema,
+  IconButton: iconButtonPropsSchema,
+  TextField: textFieldPropsSchema,
+  Checkbox: checkboxPropsSchema,
+  Switch: switchPropsSchema,
+  Card: cardPropsSchema,
+  Opacity: opacityPropsSchema,
+  AspectRatio: aspectRatioPropsSchema,
+  Wrap: wrapPropsSchema,
+  ListView: listViewPropsSchema,
+  SingleChildScrollView: singleChildScrollViewPropsSchema,
+  GridView: gridViewPropsSchema,
+  ComponentInstance: componentInstancePropsSchema,
 } as const;
 
 export type WidgetType = keyof typeof propsSchemas;
@@ -105,6 +289,7 @@ export type ContainerProps = PropsMap["Container"];
 export type FlexProps = PropsMap["Row"];
 export type PaddingProps = PropsMap["Padding"];
 export type SizedBoxProps = PropsMap["SizedBox"];
+export type ComponentInstanceProps = PropsMap["ComponentInstance"];
 
 export const WIDGET_TYPES = Object.keys(propsSchemas) as WidgetType[];
 

@@ -1,11 +1,10 @@
 import type { ZodType } from "zod";
-import { ICON_NAMES } from "./icons";
-import { propsSchemas, WIDGET_TYPES, type PropsMap, type WidgetType } from "./props";
+import { KEYBOARD_TYPES, propsSchemas, WIDGET_TYPES, type PropsMap, type WidgetType } from "./props";
 import { ALIGNMENTS } from "./values";
-import type { ColorValue, TextStyleProps } from "./values";
+import type { Action, BoxDecoration, ColorValue, TextStyleProps } from "./values";
 
 export type ChildRule = "none" | "single" | "multi";
-export type WidgetCategory = "basic" | "layout" | "scroll";
+export type WidgetCategory = "basic" | "layout" | "scroll" | "component";
 export type PropertyGroup = "layout" | "size" | "style" | "text" | "behavior";
 
 export type SelectOption = { value: string | number; label: string };
@@ -18,7 +17,25 @@ export type PropertyControl =
   | { kind: "color" }
   | { kind: "dimension" }
   | { kind: "edgeInsets" }
-  | { kind: "textStyleToken" };
+  | { kind: "radius" }
+  /** A Material icon from the curated set, chosen from a searchable grid. */
+  | { kind: "icon" }
+  /** What happens on an interaction: go to a screen, go back, or call a named function. `call` limits it to functions. */
+  | { kind: "action"; allow: "any" | "call" }
+  | { kind: "textStyleToken" }
+  /** A plain object whose fields are all required (border side, gradient, shadow…). Committed as a whole. */
+  | { kind: "object"; fields: ObjectField[] }
+  /** An ordered list of objects (e.g. box shadows). */
+  | { kind: "list"; itemLabel: string; item: ObjectField[]; initialItem: unknown };
+
+/** `optional` fields start unset (shown as "+ Set …") and can be cleared; `initial` is applied when set. */
+export type ObjectField = { key: string; label: string; control: PropertyControl; optional?: boolean; initial?: unknown };
+
+/** Control kinds a component author can turn into a parameter (Dart type in parentheses). */
+export const EXPOSABLE_CONTROLS = ["text", "number", "boolean", "color", "dimension", "edgeInsets"] as const;
+export type ExposableControlKind = (typeof EXPOSABLE_CONTROLS)[number];
+export const isExposableControl = (c: PropertyControl): c is Extract<PropertyControl, { kind: ExposableControlKind }> =>
+  (EXPOSABLE_CONTROLS as readonly string[]).includes(c.kind);
 
 /** Describes one editable property. `path` is dotted (e.g. `style.fontSize`) into the node's props. */
 export type PropertyDescriptor = {
@@ -35,6 +52,7 @@ export type NodeReferences = {
   colorTokenIds: string[];
   textStyleTokenIds: string[];
   assetIds: string[];
+  screenIds: string[];
 };
 
 export type WidgetDefinition<T extends WidgetType = WidgetType> = {
@@ -57,6 +75,8 @@ export type WidgetDefinition<T extends WidgetType = WidgetType> = {
 
 const opt = (values: readonly string[]): SelectOption[] => values.map((v) => ({ value: v, label: v }));
 
+const screenRefs = (a: Action | undefined): string[] => (a?.type === "navigate" ? [a.screenId] : []);
+
 const colorRefs = (c: ColorValue | undefined): string[] => (c && "tokenId" in c ? [c.tokenId] : []);
 
 function styleRefs(style: TextStyleProps | undefined): Partial<NodeReferences> {
@@ -67,15 +87,47 @@ function styleRefs(style: TextStyleProps | undefined): Partial<NodeReferences> {
   };
 }
 
+function decorationRefs(d: BoxDecoration | undefined): string[] {
+  if (!d) return [];
+  return [
+    ...colorRefs(d.color),
+    ...colorRefs(d.gradient?.from),
+    ...colorRefs(d.gradient?.to),
+    ...colorRefs(d.border?.color),
+    ...(d.boxShadow ?? []).flatMap((s) => colorRefs(s.color)),
+  ];
+}
+
+/** Color token ids stored inside component-instance overrides (`{ tokenId }` objects). */
+function overrideColorRefs(overrides: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const v of Object.values(overrides)) {
+    if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+      const keys = Object.keys(v);
+      const id = (v as Record<string, unknown>).tokenId;
+      if (keys.length === 1 && typeof id === "string") out.push(id);
+    }
+  }
+  return out;
+}
+
 const MAIN_AXIS = ["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"];
 const CROSS_AXIS = ["start", "center", "end", "stretch"];
+const CLIPS = ["none", "hardEdge", "antiAlias", "antiAliasWithSaveLayer"];
+const SCROLL_DIRECTIONS = ["vertical", "horizontal"];
+const FONT_WEIGHT_OPTIONS: SelectOption[] = [100, 200, 300, 400, 500, 600, 700, 800, 900].map((v) => ({ value: v, label: String(v) }));
+const ICON_CONTROL: PropertyControl = { kind: "icon" };
+const BLACK = { hex: "#000000" };
+const ALL_8 = { top: 8, right: 8, bottom: 8, left: 8 };
+
+const num = (min?: number, step = 1, integer?: boolean): PropertyControl => ({ kind: "number", min, step, integer });
 
 function flexProperties(): PropertyDescriptor[] {
   return [
     { path: "mainAxisAlignment", label: "Main axis", group: "layout", control: { kind: "select", options: opt(MAIN_AXIS) } },
     { path: "crossAxisAlignment", label: "Cross axis", group: "layout", control: { kind: "select", options: opt(CROSS_AXIS) } },
     { path: "mainAxisSize", label: "Main size", group: "size", control: { kind: "select", options: opt(["min", "max"]) } },
-    { path: "spacing", label: "Spacing", group: "layout", control: { kind: "number", min: 0, step: 1 } },
+    { path: "spacing", label: "Spacing", group: "layout", control: num(0) },
   ];
 }
 
@@ -85,6 +137,26 @@ const flexDefaults = () => ({
   mainAxisSize: "max" as const,
   spacing: 0,
 });
+
+const SHADOW_FIELDS: ObjectField[] = [
+  { key: "color", label: "Color", control: { kind: "color" } },
+  { key: "offsetX", label: "Offset X", control: num() },
+  { key: "offsetY", label: "Offset Y", control: num() },
+  { key: "blurRadius", label: "Blur", control: num(0) },
+  { key: "spreadRadius", label: "Spread", control: num() },
+];
+
+const BORDER_FIELDS: ObjectField[] = [
+  { key: "width", label: "Width", control: num(0, 0.5) },
+  { key: "color", label: "Color", control: { kind: "color" } },
+];
+
+const GRADIENT_FIELDS: ObjectField[] = [
+  { key: "from", label: "From", control: { kind: "color" } },
+  { key: "to", label: "To", control: { kind: "color" } },
+  { key: "begin", label: "Begin", control: { kind: "select", options: opt(ALIGNMENTS) } },
+  { key: "end", label: "End", control: { kind: "select", options: opt(ALIGNMENTS) } },
+];
 
 const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
   Text: {
@@ -99,21 +171,20 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     properties: [
       { path: "text", label: "Content", group: "text", control: { kind: "text", multiline: true } },
       { path: "style.tokenId", label: "Text style", group: "text", control: { kind: "textStyleToken" }, optional: true, initial: "" },
-      { path: "style.fontSize", label: "Font size", group: "text", control: { kind: "number", min: 1, step: 1 }, optional: true, initial: 14 },
-      {
-        path: "style.fontWeight",
-        label: "Weight",
-        group: "text",
-        control: { kind: "select", options: [100, 200, 300, 400, 500, 600, 700, 800, 900].map((v) => ({ value: v, label: String(v) })) },
-        optional: true,
-        initial: 400,
-      },
+      { path: "style.fontSize", label: "Font size", group: "text", control: num(1), optional: true, initial: 14 },
+      { path: "style.fontWeight", label: "Weight", group: "text", control: { kind: "select", options: FONT_WEIGHT_OPTIONS }, optional: true, initial: 400 },
       { path: "style.fontStyle", label: "Style", group: "text", control: { kind: "select", options: opt(["normal", "italic"]) }, optional: true, initial: "normal" },
-      { path: "style.color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#000000" } },
-      { path: "style.height", label: "Line height", group: "text", control: { kind: "number", min: 0.1, step: 0.1 }, optional: true, initial: 1.2 },
+      { path: "style.fontFamily", label: "Font family", group: "text", control: { kind: "text" }, optional: true, initial: "Roboto" },
+      { path: "style.color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+      { path: "style.decoration", label: "Decoration", group: "style", control: { kind: "select", options: opt(["none", "underline", "overline", "lineThrough"]) }, optional: true, initial: "underline" },
+      { path: "style.height", label: "Line height", group: "text", control: num(0.1, 0.1), optional: true, initial: 1.2 },
+      { path: "style.letterSpacing", label: "Letter spacing", group: "text", control: num(undefined, 0.1), optional: true, initial: 0.5 },
+      { path: "style.wordSpacing", label: "Word spacing", group: "text", control: num(undefined, 0.5), optional: true, initial: 2 },
       { path: "textAlign", label: "Align", group: "text", control: { kind: "select", options: opt(["left", "center", "right", "justify", "start", "end"]) }, optional: true, initial: "left" },
-      { path: "maxLines", label: "Max lines", group: "behavior", control: { kind: "number", min: 1, step: 1, integer: true }, optional: true, initial: 1 },
+      { path: "maxLines", label: "Max lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
       { path: "overflow", label: "Overflow", group: "behavior", control: { kind: "select", options: opt(["clip", "ellipsis", "fade"]) }, optional: true, initial: "ellipsis" },
+      { path: "softWrap", label: "Soft wrap", group: "behavior", control: { kind: "boolean" }, optional: true, initial: true },
+      { path: "semanticsLabel", label: "Semantics", group: "behavior", control: { kind: "text" }, optional: true, initial: "" },
     ],
     codegenKey: "Text",
     collectReferences: (p) => styleRefs(p.style),
@@ -128,9 +199,10 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     defaultProps: () => ({ icon: "star" }),
     childRule: "none",
     properties: [
-      { path: "icon", label: "Icon", group: "style", control: { kind: "select", options: opt(ICON_NAMES) } },
-      { path: "size", label: "Size", group: "size", control: { kind: "number", min: 1, step: 1 }, optional: true, initial: 24 },
-      { path: "color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#000000" } },
+      { path: "icon", label: "Icon", group: "style", control: ICON_CONTROL },
+      { path: "size", label: "Size", group: "size", control: num(1), optional: true, initial: 24 },
+      { path: "color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+      { path: "semanticLabel", label: "Semantic label", group: "behavior", control: { kind: "text" }, optional: true, initial: "" },
     ],
     codegenKey: "Icon",
     collectReferences: (p) => ({ colorTokenIds: colorRefs(p.color) }),
@@ -139,7 +211,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     type: "Button",
     displayName: "Button",
     category: "basic",
-    description: "Material button (elevated, filled, outlined, or text).",
+    description: "Material button (elevated, filled, outlined, or text) with optional icon and style overrides.",
     icon: "MousePointerClick",
     propsSchema: propsSchemas.Button,
     defaultProps: () => ({ label: "Button", variant: "elevated" as const, enabled: true }),
@@ -147,15 +219,33 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     properties: [
       { path: "label", label: "Label", group: "text", control: { kind: "text" } },
       { path: "variant", label: "Variant", group: "style", control: { kind: "select", options: opt(["elevated", "filled", "outlined", "text"]) } },
+      { path: "icon", label: "Icon", group: "style", control: ICON_CONTROL, optional: true, initial: "add" },
+      { path: "iconSize", label: "Icon size", group: "style", control: num(1), optional: true, initial: 18 },
+      { path: "iconColor", label: "Icon color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "onPressed", label: "On press", group: "behavior", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+      { path: "backgroundColor", label: "Background", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
+      { path: "foregroundColor", label: "Foreground", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#FFFFFF" } },
+      { path: "side", label: "Border", group: "style", control: { kind: "object", fields: BORDER_FIELDS }, optional: true, initial: { width: 1, color: { hex: "#79747E" } } },
+      { path: "borderRadius", label: "Radius", group: "style", control: num(0), optional: true, initial: 20 },
+      { path: "elevation", label: "Elevation", group: "style", control: num(0, 0.5), optional: true, initial: 2 },
+      { path: "fontSize", label: "Font size", group: "text", control: num(1), optional: true, initial: 14 },
+      { path: "fontWeight", label: "Weight", group: "text", control: { kind: "select", options: FONT_WEIGHT_OPTIONS }, optional: true, initial: 500 },
+      { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: { top: 12, right: 24, bottom: 12, left: 24 } },
+      { path: "minWidth", label: "Min width", group: "size", control: { kind: "dimension" }, optional: true, initial: 64 },
+      { path: "minHeight", label: "Min height", group: "size", control: { kind: "dimension" }, optional: true, initial: 40 },
     ],
     codegenKey: "Button",
+    collectReferences: (p) => ({
+      colorTokenIds: [...colorRefs(p.backgroundColor), ...colorRefs(p.foregroundColor), ...colorRefs(p.side?.color), ...colorRefs(p.iconColor)],
+      screenIds: screenRefs(p.onPressed),
+    }),
   },
   Container: {
     type: "Container",
     displayName: "Container",
     category: "layout",
-    description: "A box with optional size, padding, margin, alignment and decoration.",
+    description: "A box with optional size, constraints, padding, margin, alignment and decoration.",
     icon: "Square",
     propsSchema: propsSchemas.Container,
     defaultProps: () => ({ width: 100, height: 100, decoration: { color: { hex: "#E0E0E0" } } }),
@@ -163,20 +253,30 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     properties: [
       { path: "width", label: "Width", group: "size", control: { kind: "dimension" }, optional: true, initial: 100 },
       { path: "height", label: "Height", group: "size", control: { kind: "dimension" }, optional: true, initial: 100 },
-      { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: { top: 8, right: 8, bottom: 8, left: 8 } },
-      { path: "margin", label: "Margin", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: { top: 8, right: 8, bottom: 8, left: 8 } },
+      { path: "constraints.minWidth", label: "Min width", group: "size", control: { kind: "dimension" }, optional: true, initial: 0 },
+      { path: "constraints.maxWidth", label: "Max width", group: "size", control: { kind: "dimension" }, optional: true, initial: 300 },
+      { path: "constraints.minHeight", label: "Min height", group: "size", control: { kind: "dimension" }, optional: true, initial: 0 },
+      { path: "constraints.maxHeight", label: "Max height", group: "size", control: { kind: "dimension" }, optional: true, initial: 300 },
+      { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
+      { path: "margin", label: "Margin", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
       { path: "alignment", label: "Alignment", group: "layout", control: { kind: "select", options: opt(ALIGNMENTS) }, optional: true, initial: "center" },
+      { path: "clipBehavior", label: "Clip", group: "behavior", control: { kind: "select", options: opt(CLIPS) }, optional: true, initial: "hardEdge" },
       { path: "decoration.color", label: "Background", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#E0E0E0" } },
-      { path: "decoration.borderRadius", label: "Radius", group: "style", control: { kind: "number", min: 0, step: 1 }, optional: true, initial: 8 },
+      { path: "decoration.gradient", label: "Gradient", group: "style", control: { kind: "object", fields: GRADIENT_FIELDS }, optional: true, initial: { from: { hex: "#6750A4" }, to: { hex: "#D0BCFF" }, begin: "topLeft", end: "bottomRight" } },
+      { path: "decoration.shape", label: "Shape", group: "style", control: { kind: "select", options: opt(["rectangle", "circle"]) }, optional: true, initial: "rectangle" },
+      { path: "decoration.borderRadius", label: "Radius", group: "style", control: { kind: "radius" }, optional: true, initial: 8 },
+      { path: "decoration.border", label: "Border", group: "style", control: { kind: "object", fields: BORDER_FIELDS }, optional: true, initial: { width: 1, color: { hex: "#79747E" } } },
+      {
+        path: "decoration.boxShadow",
+        label: "Shadows",
+        group: "style",
+        control: { kind: "list", itemLabel: "Shadow", item: SHADOW_FIELDS, initialItem: { color: { hex: "#40000000" }, offsetX: 0, offsetY: 2, blurRadius: 6, spreadRadius: 0 } },
+        optional: true,
+        initial: [{ color: { hex: "#40000000" }, offsetX: 0, offsetY: 2, blurRadius: 6, spreadRadius: 0 }],
+      },
     ],
     codegenKey: "Container",
-    collectReferences: (p) => ({
-      colorTokenIds: [
-        ...colorRefs(p.decoration?.color),
-        ...colorRefs(p.decoration?.border?.color),
-        ...(p.decoration?.boxShadow ?? []).flatMap((s) => colorRefs(s.color)),
-      ],
-    }),
+    collectReferences: (p) => ({ colorTokenIds: decorationRefs(p.decoration) }),
   },
   Row: {
     type: "Row",
@@ -209,7 +309,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     description: "Insets its child by the given padding.",
     icon: "Frame",
     propsSchema: propsSchemas.Padding,
-    defaultProps: () => ({ padding: { top: 8, right: 8, bottom: 8, left: 8 } }),
+    defaultProps: () => ({ padding: { ...ALL_8 } }),
     childRule: "single",
     properties: [{ path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" } }],
     codegenKey: "Padding",
@@ -238,7 +338,10 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     propsSchema: propsSchemas.Center,
     defaultProps: () => ({}),
     childRule: "single",
-    properties: [],
+    properties: [
+      { path: "widthFactor", label: "Width factor", group: "size", control: num(0, 0.1), optional: true, initial: 1 },
+      { path: "heightFactor", label: "Height factor", group: "size", control: num(0, 0.1), optional: true, initial: 1 },
+    ],
     codegenKey: "Center",
   },
   Align: {
@@ -250,7 +353,11 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     propsSchema: propsSchemas.Align,
     defaultProps: () => ({ alignment: "center" as const }),
     childRule: "single",
-    properties: [{ path: "alignment", label: "Alignment", group: "layout", control: { kind: "select", options: opt(ALIGNMENTS) } }],
+    properties: [
+      { path: "alignment", label: "Alignment", group: "layout", control: { kind: "select", options: opt(ALIGNMENTS) } },
+      { path: "widthFactor", label: "Width factor", group: "size", control: num(0, 0.1), optional: true, initial: 1 },
+      { path: "heightFactor", label: "Height factor", group: "size", control: num(0, 0.1), optional: true, initial: 1 },
+    ],
     codegenKey: "Align",
   },
   Stack: {
@@ -265,6 +372,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     properties: [
       { path: "alignment", label: "Alignment", group: "layout", control: { kind: "select", options: opt(ALIGNMENTS) } },
       { path: "fit", label: "Fit", group: "size", control: { kind: "select", options: opt(["loose", "expand"]) } },
+      { path: "clipBehavior", label: "Clip", group: "behavior", control: { kind: "select", options: opt(CLIPS) }, optional: true, initial: "none" },
     ],
     codegenKey: "Stack",
   },
@@ -279,12 +387,12 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     childRule: "single",
     allowedParents: ["Stack"],
     properties: [
-      { path: "left", label: "Left", group: "layout", control: { kind: "number", step: 1 }, optional: true, initial: 0 },
-      { path: "top", label: "Top", group: "layout", control: { kind: "number", step: 1 }, optional: true, initial: 0 },
-      { path: "right", label: "Right", group: "layout", control: { kind: "number", step: 1 }, optional: true, initial: 0 },
-      { path: "bottom", label: "Bottom", group: "layout", control: { kind: "number", step: 1 }, optional: true, initial: 0 },
-      { path: "width", label: "Width", group: "size", control: { kind: "number", min: 0, step: 1 }, optional: true, initial: 100 },
-      { path: "height", label: "Height", group: "size", control: { kind: "number", min: 0, step: 1 }, optional: true, initial: 100 },
+      { path: "left", label: "Left", group: "layout", control: num(), optional: true, initial: 0 },
+      { path: "top", label: "Top", group: "layout", control: num(), optional: true, initial: 0 },
+      { path: "right", label: "Right", group: "layout", control: num(), optional: true, initial: 0 },
+      { path: "bottom", label: "Bottom", group: "layout", control: num(), optional: true, initial: 0 },
+      { path: "width", label: "Width", group: "size", control: num(0), optional: true, initial: 100 },
+      { path: "height", label: "Height", group: "size", control: num(0), optional: true, initial: 100 },
     ],
     codegenKey: "Positioned",
   },
@@ -298,7 +406,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     defaultProps: () => ({ flex: 1 }),
     childRule: "single",
     allowedParents: ["Row", "Column"],
-    properties: [{ path: "flex", label: "Flex", group: "layout", control: { kind: "number", min: 1, step: 1, integer: true } }],
+    properties: [{ path: "flex", label: "Flex", group: "layout", control: num(1, 1, true) }],
     codegenKey: "Expanded",
   },
   Flexible: {
@@ -312,7 +420,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     childRule: "single",
     allowedParents: ["Row", "Column"],
     properties: [
-      { path: "flex", label: "Flex", group: "layout", control: { kind: "number", min: 1, step: 1, integer: true } },
+      { path: "flex", label: "Flex", group: "layout", control: num(1, 1, true) },
       { path: "fit", label: "Fit", group: "layout", control: { kind: "select", options: opt(["loose", "tight"]) } },
     ],
     codegenKey: "Flexible",
@@ -327,8 +435,258 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     defaultProps: () => ({ flex: 1 }),
     childRule: "none",
     allowedParents: ["Row", "Column"],
-    properties: [{ path: "flex", label: "Flex", group: "layout", control: { kind: "number", min: 1, step: 1, integer: true } }],
+    properties: [{ path: "flex", label: "Flex", group: "layout", control: num(1, 1, true) }],
     codegenKey: "Spacer",
+  },
+  Divider: {
+    type: "Divider",
+    displayName: "Divider",
+    category: "basic",
+    description: "A thin horizontal line.",
+    icon: "Minus",
+    propsSchema: propsSchemas.Divider,
+    defaultProps: () => ({}),
+    childRule: "none",
+    properties: [
+      { path: "thickness", label: "Thickness", group: "size", control: num(0, 0.5), optional: true, initial: 1 },
+      { path: "height", label: "Space", group: "size", control: num(0), optional: true, initial: 16 },
+      { path: "indent", label: "Indent", group: "layout", control: num(0), optional: true, initial: 16 },
+      { path: "endIndent", label: "End indent", group: "layout", control: num(0), optional: true, initial: 16 },
+      { path: "color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#CAC4D0" } },
+    ],
+    codegenKey: "Divider",
+    collectReferences: (p) => ({ colorTokenIds: colorRefs(p.color) }),
+  },
+  IconButton: {
+    type: "IconButton",
+    displayName: "IconButton",
+    category: "basic",
+    description: "A tappable icon (standard, filled, tonal or outlined).",
+    icon: "CircleDot",
+    propsSchema: propsSchemas.IconButton,
+    defaultProps: () => ({ icon: "favorite" as const, variant: "standard" as const, enabled: true }),
+    childRule: "none",
+    properties: [
+      { path: "icon", label: "Icon", group: "style", control: ICON_CONTROL },
+      { path: "variant", label: "Variant", group: "style", control: { kind: "select", options: opt(["standard", "filled", "filledTonal", "outlined"]) } },
+      { path: "size", label: "Icon size", group: "size", control: num(1), optional: true, initial: 24 },
+      { path: "color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+      { path: "tooltip", label: "Tooltip", group: "behavior", control: { kind: "text" }, optional: true, initial: "" },
+      { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "onPressed", label: "On press", group: "behavior", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+    ],
+    codegenKey: "IconButton",
+    collectReferences: (p) => ({ colorTokenIds: colorRefs(p.color), screenIds: screenRefs(p.onPressed) }),
+  },
+  TextField: {
+    type: "TextField",
+    displayName: "TextField",
+    category: "basic",
+    description: "A Material text input with label, hint, helper/error text and icons.",
+    icon: "TextCursorInput",
+    propsSchema: propsSchemas.TextField,
+    defaultProps: () => ({ labelText: "Label", border: "outline" as const, filled: false, obscureText: false, enabled: true }),
+    childRule: "none",
+    properties: [
+      { path: "labelText", label: "Label", group: "text", control: { kind: "text" }, optional: true, initial: "Label" },
+      { path: "hintText", label: "Hint", group: "text", control: { kind: "text" }, optional: true, initial: "Hint" },
+      { path: "helperText", label: "Helper text", group: "text", control: { kind: "text" }, optional: true, initial: "Helper" },
+      { path: "errorText", label: "Error text", group: "text", control: { kind: "text" }, optional: true, initial: "Error" },
+      { path: "prefixIcon", label: "Prefix icon", group: "style", control: ICON_CONTROL, optional: true, initial: "search" },
+      { path: "prefixIconColor", label: "Prefix color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+      { path: "suffixIcon", label: "Suffix icon", group: "style", control: ICON_CONTROL, optional: true, initial: "visibility" },
+      { path: "suffixIconColor", label: "Suffix color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+      { path: "border", label: "Border", group: "style", control: { kind: "select", options: opt(["outline", "underline", "none"]) } },
+      { path: "filled", label: "Filled", group: "style", control: { kind: "boolean" } },
+      { path: "fillColor", label: "Fill color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#F3EDF7" } },
+      { path: "textAlign", label: "Text align", group: "text", control: { kind: "select", options: opt(["left", "center", "right", "start", "end"]) }, optional: true, initial: "left" },
+      { path: "keyboardType", label: "Keyboard", group: "behavior", control: { kind: "select", options: opt(KEYBOARD_TYPES) }, optional: true, initial: "text" },
+      { path: "obscureText", label: "Obscure text", group: "behavior", control: { kind: "boolean" } },
+      { path: "minLines", label: "Min lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
+      { path: "maxLines", label: "Max lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
+      { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextChanged" } },
+      { path: "onSubmitted", label: "On submit", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextSubmitted" } },
+    ],
+    codegenKey: "TextField",
+    collectReferences: (p) => ({ colorTokenIds: [...colorRefs(p.fillColor), ...colorRefs(p.prefixIconColor), ...colorRefs(p.suffixIconColor)] }),
+  },
+  Checkbox: {
+    type: "Checkbox",
+    displayName: "Checkbox",
+    category: "basic",
+    description: "A Material checkbox.",
+    icon: "SquareCheck",
+    propsSchema: propsSchemas.Checkbox,
+    defaultProps: () => ({ value: false, enabled: true }),
+    childRule: "none",
+    properties: [
+      { path: "value", label: "Checked", group: "behavior", control: { kind: "boolean" } },
+      { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
+      { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onCheckChanged" } },
+    ],
+    codegenKey: "Checkbox",
+    collectReferences: (p) => ({ colorTokenIds: colorRefs(p.activeColor) }),
+  },
+  Switch: {
+    type: "Switch",
+    displayName: "Switch",
+    category: "basic",
+    description: "A Material on/off switch.",
+    icon: "ToggleLeft",
+    propsSchema: propsSchemas.Switch,
+    defaultProps: () => ({ value: false, enabled: true }),
+    childRule: "none",
+    properties: [
+      { path: "value", label: "On", group: "behavior", control: { kind: "boolean" } },
+      { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+      { path: "activeColor", label: "Active color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#6750A4" } },
+      { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onSwitchChanged" } },
+    ],
+    codegenKey: "Switch",
+    collectReferences: (p) => ({ colorTokenIds: colorRefs(p.activeColor) }),
+  },
+  Card: {
+    type: "Card",
+    displayName: "Card",
+    category: "layout",
+    description: "A Material card: elevated rounded surface around one child.",
+    icon: "RectangleHorizontal",
+    propsSchema: propsSchemas.Card,
+    defaultProps: () => ({}),
+    childRule: "single",
+    properties: [
+      { path: "color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: { hex: "#FFFFFF" } },
+      { path: "elevation", label: "Elevation", group: "style", control: num(0, 0.5), optional: true, initial: 1 },
+      { path: "borderRadius", label: "Radius", group: "style", control: { kind: "radius" }, optional: true, initial: 12 },
+      { path: "margin", label: "Margin", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: { top: 4, right: 4, bottom: 4, left: 4 } },
+      { path: "clipBehavior", label: "Clip", group: "behavior", control: { kind: "select", options: opt(CLIPS) }, optional: true, initial: "antiAlias" },
+    ],
+    codegenKey: "Card",
+    collectReferences: (p) => ({ colorTokenIds: colorRefs(p.color) }),
+  },
+  Opacity: {
+    type: "Opacity",
+    displayName: "Opacity",
+    category: "layout",
+    description: "Makes its child partially transparent.",
+    icon: "Eclipse",
+    propsSchema: propsSchemas.Opacity,
+    defaultProps: () => ({ opacity: 0.5 }),
+    childRule: "single",
+    properties: [{ path: "opacity", label: "Opacity", group: "style", control: num(0, 0.05) }],
+    codegenKey: "Opacity",
+  },
+  AspectRatio: {
+    type: "AspectRatio",
+    displayName: "AspectRatio",
+    category: "layout",
+    description: "Sizes its child to a width / height ratio.",
+    icon: "Ratio",
+    propsSchema: propsSchemas.AspectRatio,
+    defaultProps: () => ({ aspectRatio: 1.5 }),
+    childRule: "single",
+    properties: [{ path: "aspectRatio", label: "Ratio (w/h)", group: "size", control: num(0.01, 0.1) }],
+    codegenKey: "AspectRatio",
+  },
+  Wrap: {
+    type: "Wrap",
+    displayName: "Wrap",
+    category: "layout",
+    description: "Lays out children in runs and wraps to the next line when full.",
+    icon: "WrapText",
+    propsSchema: propsSchemas.Wrap,
+    defaultProps: () => ({
+      direction: "horizontal" as const,
+      alignment: "start" as const,
+      runAlignment: "start" as const,
+      crossAxisAlignment: "start" as const,
+      spacing: 8,
+      runSpacing: 8,
+    }),
+    childRule: "multi",
+    properties: [
+      { path: "direction", label: "Direction", group: "layout", control: { kind: "select", options: opt(SCROLL_DIRECTIONS) } },
+      { path: "alignment", label: "Alignment", group: "layout", control: { kind: "select", options: opt(MAIN_AXIS) } },
+      { path: "runAlignment", label: "Run alignment", group: "layout", control: { kind: "select", options: opt(MAIN_AXIS) } },
+      { path: "crossAxisAlignment", label: "Cross axis", group: "layout", control: { kind: "select", options: opt(["start", "center", "end"]) } },
+      { path: "spacing", label: "Spacing", group: "layout", control: num(0) },
+      { path: "runSpacing", label: "Run spacing", group: "layout", control: num(0) },
+    ],
+    codegenKey: "Wrap",
+  },
+  ListView: {
+    type: "ListView",
+    displayName: "ListView",
+    category: "scroll",
+    description: "A scrollable list. Needs a bounded main axis unless shrinkWrap is on.",
+    icon: "List",
+    propsSchema: propsSchemas.ListView,
+    defaultProps: () => ({ scrollDirection: "vertical" as const, shrinkWrap: false, itemSpacing: 0 }),
+    childRule: "multi",
+    properties: [
+      { path: "scrollDirection", label: "Direction", group: "layout", control: { kind: "select", options: opt(SCROLL_DIRECTIONS) } },
+      { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
+      { path: "itemSpacing", label: "Item spacing", group: "layout", control: num(0) },
+      { path: "shrinkWrap", label: "Shrink wrap", group: "size", control: { kind: "boolean" } },
+    ],
+    codegenKey: "ListView",
+  },
+  SingleChildScrollView: {
+    type: "SingleChildScrollView",
+    displayName: "ScrollView",
+    category: "scroll",
+    description: "Makes one child scrollable (SingleChildScrollView).",
+    icon: "ScrollText",
+    propsSchema: propsSchemas.SingleChildScrollView,
+    defaultProps: () => ({ scrollDirection: "vertical" as const }),
+    childRule: "single",
+    properties: [
+      { path: "scrollDirection", label: "Direction", group: "layout", control: { kind: "select", options: opt(SCROLL_DIRECTIONS) } },
+      { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
+    ],
+    codegenKey: "SingleChildScrollView",
+  },
+  GridView: {
+    type: "GridView",
+    displayName: "GridView",
+    category: "scroll",
+    description: "A scrollable grid with a fixed number of columns (GridView.count).",
+    icon: "Grid3x3",
+    propsSchema: propsSchemas.GridView,
+    defaultProps: () => ({
+      scrollDirection: "vertical" as const,
+      crossAxisCount: 2,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 1,
+      shrinkWrap: false,
+    }),
+    childRule: "multi",
+    properties: [
+      { path: "scrollDirection", label: "Direction", group: "layout", control: { kind: "select", options: opt(SCROLL_DIRECTIONS) } },
+      { path: "crossAxisCount", label: "Columns", group: "layout", control: num(1, 1, true) },
+      { path: "mainAxisSpacing", label: "Main spacing", group: "layout", control: num(0) },
+      { path: "crossAxisSpacing", label: "Cross spacing", group: "layout", control: num(0) },
+      { path: "childAspectRatio", label: "Child ratio", group: "size", control: num(0.01, 0.1) },
+      { path: "padding", label: "Padding", group: "layout", control: { kind: "edgeInsets" }, optional: true, initial: ALL_8 },
+      { path: "shrinkWrap", label: "Shrink wrap", group: "size", control: { kind: "boolean" } },
+    ],
+    codegenKey: "GridView",
+  },
+  ComponentInstance: {
+    type: "ComponentInstance",
+    displayName: "Component",
+    category: "component",
+    description: "An instance of a reusable component. Parameters are edited from the instance inspector.",
+    icon: "Component",
+    propsSchema: propsSchemas.ComponentInstance,
+    defaultProps: () => ({ componentId: "", overrides: {} }),
+    childRule: "none",
+    properties: [],
+    codegenKey: "ComponentInstance",
+    collectReferences: (p) => ({ colorTokenIds: overrideColorRefs(p.overrides) }),
   },
 };
 
@@ -340,4 +698,13 @@ export function getWidgetDefinition<T extends WidgetType>(type: T): WidgetDefini
 
 export function listWidgetDefinitions(): WidgetDefinition[] {
   return WIDGET_TYPES.map((t) => definitions[t] as unknown as WidgetDefinition);
+}
+
+/** Widgets the user can drop from the library (instances are inserted from the Components panel). */
+export function listLibraryDefinitions(): WidgetDefinition[] {
+  return listWidgetDefinitions().filter((d) => d.category !== "component");
+}
+
+export function findProperty(type: WidgetType, path: string): PropertyDescriptor | undefined {
+  return definitions[type].properties.find((p) => p.path === path);
 }

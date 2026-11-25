@@ -1,0 +1,38 @@
+// Functions called by widget actions. Implement them here or move the logic into your own code.
+// This file is regenerated on every export: copy your implementations out before exporting again.
+
+void onAlertsChanged(bool? value) {
+  // TODO: implement onAlertsChanged
+}
+
+void onBuy() {
+  // TODO: implement onBuy
+}
+
+void onCreate() {
+  // TODO: implement onCreate
+}
+
+void onEmailChanged(String value) {
+  // TODO: implement onEmailChanged
+}
+
+void onEmailSubmitted(String value) {
+  // TODO: implement onEmailSubmitted
+}
+
+void onLike() {
+  // TODO: implement onLike
+}
+
+void onOpenSettings() {
+  // TODO: implement onOpenSettings
+}
+
+void onProfileTab() {
+  // TODO: implement onProfileTab
+}
+
+void onSearch() {
+  // TODO: implement onSearch
+}

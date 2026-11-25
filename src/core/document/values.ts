@@ -62,6 +62,9 @@ export const textStyleSchema = z.strictObject({
   color: colorValueSchema.optional(),
   height: z.number().positive().optional(),
   letterSpacing: z.number().optional(),
+  wordSpacing: z.number().optional(),
+  decoration: z.enum(["none", "underline", "overline", "lineThrough"]).optional(),
+  fontFamily: nonEmpty.max(100).optional(),
 });
 export type TextStyleProps = z.infer<typeof textStyleSchema>;
 
@@ -74,13 +77,45 @@ export const shadowSchema = z.strictObject({
 });
 export type Shadow = z.infer<typeof shadowSchema>;
 
-export const boxDecorationSchema = z.strictObject({
-  color: colorValueSchema.optional(),
-  border: z.strictObject({ width: nonNegative, color: colorValueSchema }).optional(),
-  borderRadius: nonNegative.optional(),
-  boxShadow: z.array(shadowSchema).optional(),
+export const borderSideSchema = z.strictObject({ width: nonNegative, color: colorValueSchema });
+export type BorderSide = z.infer<typeof borderSideSchema>;
+
+/** Uniform radius, or one radius per corner (`BorderRadius.only`). */
+export const radiusSchema = z.union([
+  nonNegative,
+  z.strictObject({ topLeft: nonNegative, topRight: nonNegative, bottomRight: nonNegative, bottomLeft: nonNegative }),
+]);
+export type Radius = z.infer<typeof radiusSchema>;
+
+/** Two-stop `LinearGradient`. */
+export const gradientSchema = z.strictObject({
+  from: colorValueSchema,
+  to: colorValueSchema,
+  begin: alignmentSchema,
+  end: alignmentSchema,
 });
+export type Gradient = z.infer<typeof gradientSchema>;
+
+export const boxDecorationSchema = z
+  .strictObject({
+    color: colorValueSchema.optional(),
+    gradient: gradientSchema.optional(),
+    border: borderSideSchema.optional(),
+    borderRadius: radiusSchema.optional(),
+    shape: z.enum(["rectangle", "circle"]).optional(),
+    boxShadow: z.array(shadowSchema).optional(),
+  })
+  // Flutter asserts this in the BoxDecoration constructor.
+  .refine((d) => !(d.shape === "circle" && d.borderRadius !== undefined), {
+    message: "borderRadius cannot be combined with shape: circle",
+    path: ["borderRadius"],
+  });
 export type BoxDecoration = z.infer<typeof boxDecorationSchema>;
+
+export const clipBehaviorSchema = z.enum(["none", "hardEdge", "antiAlias", "antiAliasWithSaveLayer"]);
+export type ClipBehavior = z.infer<typeof clipBehaviorSchema>;
+
+export const scrollDirectionSchema = z.enum(["vertical", "horizontal"]);
 
 export const mainAxisAlignmentSchema = z.enum([
   "start",
@@ -93,3 +128,47 @@ export const mainAxisAlignmentSchema = z.enum([
 export const crossAxisAlignmentSchema = z.enum(["start", "center", "end", "stretch"]);
 export type MainAxisAlignment = z.infer<typeof mainAxisAlignmentSchema>;
 export type CrossAxisAlignment = z.infer<typeof crossAxisAlignmentSchema>;
+
+/* ------------------------------------------------------------------ actions */
+
+/** Dart keywords and core names a generated top-level function must not take. */
+const DART_RESERVED = new Set(
+  (
+    "abstract as assert async await break case catch class const continue covariant default deferred do dynamic else enum " +
+    "export extends extension external factory false final finally for Function get hide if implements import in interface " +
+    "is late library mixin new null of on operator part required rethrow return sealed set show static super switch sync " +
+    "this throw true try typedef var void when while with yield main print"
+  ).split(" "),
+);
+
+export const DART_FUNCTION_NAME = /^[a-z][A-Za-z0-9]*$/;
+
+/** Why `name` cannot be the name of a generated Dart function, or `null` when it can. */
+export function functionNameError(name: string): string | null {
+  if (!DART_FUNCTION_NAME.test(name)) return "Use lowerCamelCase: a lowercase letter followed by letters and digits";
+  if (DART_RESERVED.has(name)) return `"${name}" is reserved in Dart`;
+  return null;
+}
+
+const functionNameSchema = z.string().superRefine((name, ctx) => {
+  const error = functionNameError(name);
+  if (error) ctx.addIssue({ code: "custom", message: error });
+});
+
+/** What happens when the user acts on a widget. Always data, never code: the export turns it into Dart. */
+export const callActionSchema = z.strictObject({ type: z.literal("call"), name: functionNameSchema });
+export const actionSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("navigate"), screenId: z.string().min(1), mode: z.enum(["push", "replace"]) }),
+  z.strictObject({ type: z.literal("back") }),
+  callActionSchema,
+]);
+export type Action = z.infer<typeof actionSchema>;
+export type CallAction = z.infer<typeof callActionSchema>;
+
+/** App-level Material theme: becomes `ThemeData`/`ColorScheme.fromSeed` in the exported app. */
+export const appThemeSchema = z.strictObject({
+  seedColor: hexColorSchema,
+  themeMode: z.enum(["light", "dark", "system"]),
+  useMaterial3: z.boolean(),
+  fontFamily: z.string().min(1).optional(),
+});

@@ -1,4 +1,5 @@
 import type { PropsMap, WidgetType } from "./props";
+import type { ScaffoldConfig } from "./scaffold";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
 
@@ -33,7 +34,8 @@ export type TextStyleToken = {
   name: string;
   style: Omit<import("./values").TextStyleProps, "tokenId">;
 };
-export type ThemeDefinition = { colors: ColorToken[]; textStyles: TextStyleToken[] };
+export type AppTheme = { seedColor: string; themeMode: "light" | "dark" | "system"; useMaterial3: boolean; fontFamily?: string };
+export type ThemeDefinition = { colors: ColorToken[]; textStyles: TextStyleToken[]; app?: AppTheme };
 
 export type AssetDefinition = {
   id: string;
@@ -63,6 +65,8 @@ export type ScreenDocument = {
   width: number;
   height: number;
   root: WidgetNode;
+  /** App bar, bottom navigation, floating action button, drawer and page background. */
+  scaffold?: ScaffoldConfig;
 };
 
 export const CURRENT_SCHEMA_VERSION = 1 as const;

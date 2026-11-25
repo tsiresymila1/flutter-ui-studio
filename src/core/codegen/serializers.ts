@@ -1,4 +1,4 @@
-import { ICON_NAMES, hexToFlutterArgb, type Alignment, type Dimension, type EdgeInsets } from "@/core/document";
+import { ICON_NAMES, hexToFlutterArgb, type Alignment, type Dimension, type EdgeInsets, type Radius } from "@/core/document";
 import { call, named, raw, type DartArg, type DartExpr } from "./dart-ast";
 
 /** Dart single-quoted string literal. Escapes `\`, `'`, `$` (interpolation), and control characters. */
@@ -68,6 +68,15 @@ export function dartIcon(name: string): DartExpr {
   return raw(`Icons.${name}`);
 }
 
+/** `BorderRadius.circular(n)` for a uniform radius, `BorderRadius.only(...)` per corner. */
+export function dartRadius(r: Radius): DartExpr {
+  if (typeof r === "number") return call("BorderRadius.circular", [{ value: dartNumber(r) }]);
+  const corners = (["topLeft", "topRight", "bottomLeft", "bottomRight"] as const)
+    .filter((k) => r[k] !== 0)
+    .map((k) => named(k, call("Radius.circular", [{ value: dartNumber(r[k]) }])));
+  return corners.length ? call("BorderRadius.only", corners) : raw("BorderRadius.zero");
+}
+
 /** Maps a validated enum value onto a Dart enum member through an explicit allow-list. */
 export function dartEnum(enumName: string, value: string, allowed: readonly string[]): DartExpr {
   if (!allowed.includes(value)) throw new Error(`Invalid ${enumName} value: ${value}`);
@@ -79,6 +88,19 @@ export const CROSS_AXIS = ["start", "center", "end", "stretch"] as const;
 export const MAIN_AXIS_SIZE = ["min", "max"] as const;
 export const TEXT_ALIGN = ["left", "center", "right", "justify", "start", "end"] as const;
 export const TEXT_OVERFLOW = ["clip", "ellipsis", "fade"] as const;
+export const TEXT_DECORATION = ["none", "underline", "overline", "lineThrough"] as const;
+export const CLIP = ["none", "hardEdge", "antiAlias", "antiAliasWithSaveLayer"] as const;
+export const WRAP_ALIGNMENT = ["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly"] as const;
+export const WRAP_CROSS = ["start", "center", "end"] as const;
+export const KEYBOARD_TYPE_DART: Record<string, string> = {
+  text: "TextInputType.text",
+  multiline: "TextInputType.multiline",
+  number: "TextInputType.number",
+  phone: "TextInputType.phone",
+  email: "TextInputType.emailAddress",
+  url: "TextInputType.url",
+};
+export const TEXT_FIELD_ALIGN = ["left", "center", "right", "start", "end"] as const;
 
 /** Converts a human name into a valid, lowerCamelCase Dart identifier. */
 const RESERVED = new Set(["abstract", "as", "assert", "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "do", "dynamic", "else", "enum", "export", "extends", "extension", "external", "factory", "false", "final", "finally", "for", "get", "if", "implements", "import", "in", "interface", "is", "late", "library", "mixin", "new", "null", "on", "operator", "part", "required", "rethrow", "return", "set", "static", "super", "switch", "this", "throw", "true", "try", "typedef", "var", "void", "while", "with", "yield"]);

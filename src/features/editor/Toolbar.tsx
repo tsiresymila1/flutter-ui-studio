@@ -26,6 +26,7 @@ import { buildDartExport } from "@/features/code/useDartExport";
 import { saveNow } from "@/features/projects/autosave";
 import { downloadTextFile, basename } from "@/shared/download";
 import { IconButton } from "@/shared/ui";
+import { SimpleSelect } from "@/components/ui/select";
 import {
   selectActiveScreen,
   selectCanRedo,
@@ -48,7 +49,7 @@ function SaveIndicator() {
   }[status];
   const Icon = info.icon;
   return (
-    <div className="flex items-center gap-1.5 text-[11px]" role="status" aria-live="polite" style={{ color: info.color }} title={error ?? undefined}>
+    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px]" role="status" aria-live="polite" style={{ color: info.color }} title={error ?? undefined}>
       <Icon size={13} aria-hidden className={status === "saving" ? "animate-spin" : undefined} />
       <span>{info.text}</span>
       {status === "error" && (
@@ -147,12 +148,12 @@ export function Toolbar({
   const nameDraft = nameEdit ?? doc.name;
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] px-2">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="hidden text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-accent)] lg:inline">Flutter UI Studio</span>
+    <header className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-[var(--studio-border)] bg-[var(--studio-panel)] px-2">
+      <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+        <span className="hidden shrink-0 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-accent)] xl:inline">Flutter UI Studio</span>
         <input
           aria-label="Project name"
-          className="studio-input h-7 w-40 border-transparent bg-transparent font-medium hover:border-[var(--studio-border)]"
+          className="studio-input h-7 w-36 shrink-0 border-transparent bg-transparent font-medium hover:border-[var(--studio-border)]"
           value={nameDraft}
           onChange={(e) => setNameEdit(e.target.value)}
           onBlur={() => {
@@ -164,37 +165,30 @@ export function Toolbar({
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
         <button type="button" className="studio-btn" onClick={onOpenProjects} aria-label="Open projects">
-          <FolderOpen size={14} aria-hidden /> Projects
+          <FolderOpen size={14} aria-hidden /> <span className="hidden lg:inline">Projects</span>
         </button>
         <SaveIndicator />
       </div>
 
-      <div className="mx-auto flex items-center gap-1">
+      <div className="mx-auto flex shrink-0 items-center gap-1 whitespace-nowrap">
         <IconButton label={undoLabel ? `Undo ${undoLabel} (Ctrl/⌘+Z)` : "Undo (Ctrl/⌘+Z)"} icon={Undo2} disabled={!canUndo} onClick={undo} />
         <IconButton label={redoLabel ? `Redo ${redoLabel} (Ctrl/⌘+Shift+Z)` : "Redo (Ctrl/⌘+Shift+Z)"} icon={Redo2} disabled={!canRedo} onClick={redo} />
         <span className="mx-1 h-5 w-px bg-[var(--studio-border)]" aria-hidden />
-        <select
-          aria-label="Device preset"
-          className="studio-input h-7 w-auto"
+        <SimpleSelect
+          label="Device preset"
+          className="h-7 w-auto min-w-[170px]"
           value={deviceId}
-          onChange={(e) => {
-            const d = DEVICE_PRESETS.find((p) => p.id === e.target.value);
+          options={[
+            ...DEVICE_PRESETS.map((d) => ({ value: d.id, label: `${d.name} (${d.width}×${d.height})` })),
+            ...(deviceId === CUSTOM_DEVICE_ID ? [{ value: CUSTOM_DEVICE_ID, label: `Custom (${screen.width}×${screen.height})` }] : []),
+          ]}
+          onValueChange={(next) => {
+            const d = DEVICE_PRESETS.find((p) => p.id === next);
             if (!d) return;
             run((doc2) => setScreenSize(doc2, screen.id, d.width, d.height));
             requestFit();
           }}
-        >
-          {DEVICE_PRESETS.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name} ({d.width}×{d.height})
-            </option>
-          ))}
-          {deviceId === CUSTOM_DEVICE_ID && (
-            <option value={CUSTOM_DEVICE_ID}>
-              Custom ({screen.width}×{screen.height})
-            </option>
-          )}
-        </select>
+        />
         <span className="mx-1 h-5 w-px bg-[var(--studio-border)]" aria-hidden />
         <IconButton label="Zoom out (Ctrl/⌘+−)" icon={ZoomOut} onClick={() => setZoom(zoom / 1.25)} />
         <button type="button" className="studio-btn w-12 tabular-nums" aria-label={`Zoom ${Math.round(zoom * 100)}%. Reset to 100%`} title="Reset to 100% (Ctrl/⌘+0)" onClick={() => setZoom(1)}>
@@ -204,12 +198,12 @@ export function Toolbar({
         <IconButton label="Fit screen to viewport (Ctrl/⌘+1)" icon={Maximize} onClick={requestFit} />
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
         <IconButton label="Toggle left panel" icon={PanelLeft} pressed={panels.left} onClick={panels.toggleLeft} />
         <IconButton label="Toggle code panel" icon={PanelBottom} pressed={bottomOpen} onClick={() => (bottomOpen ? setBottomOpen(false) : openBottom("code"))} />
         <IconButton label="Toggle inspector" icon={PanelRight} pressed={panels.right} onClick={panels.toggleRight} />
         <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
-        <button type="button" className="studio-btn" disabled title="Flutter Web preview — coming soon" aria-label="Preview (coming soon)">
+        <button type="button" className="studio-btn hidden xl:inline-flex" disabled title="Flutter Web preview — coming soon" aria-label="Preview (coming soon)">
           <Play size={13} aria-hidden /> Preview
           <span className="rounded bg-[var(--studio-panel-2)] px-1 text-[10px] text-[var(--studio-muted)]">soon</span>
         </button>

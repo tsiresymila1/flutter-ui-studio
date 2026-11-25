@@ -1,0 +1,262 @@
+import { z } from "zod";
+import { iconNameSchema } from "./icons";
+import type { ObjectField, PropertyControl } from "./registry";
+import { actionSchema, colorValueSchema, textStyleSchema } from "./values";
+
+/**
+ * Screen chrome that Flutter puts in `Scaffold` slots. Structured data rather than widget trees: each part has a
+ * fixed shape, so it can be validated, edited in one inspector and exported as the matching Material widget.
+ */
+
+const optionalColor = colorValueSchema.optional();
+
+export const appBarActionSchema = z.strictObject({
+  icon: iconNameSchema,
+  /** `Icon(color:, size:)`; unset follows the app bar's foreground color and the default 24. */
+  color: optionalColor,
+  size: z.number().positive().optional(),
+  tooltip: z.string().optional(),
+  onPressed: actionSchema.optional(),
+});
+
+export const appBarSchema = z.strictObject({
+  title: z.string(),
+  /** Style of the title `Text` (theme text style and/or explicit fields). */
+  titleStyle: textStyleSchema.optional(),
+  centerTitle: z.boolean(),
+  /** Flutter shows a back/menu button on its own when the screen can pop or has a drawer. */
+  automaticallyImplyLeading: z.boolean(),
+  backgroundColor: optionalColor,
+  foregroundColor: optionalColor,
+  elevation: z.number().min(0).optional(),
+  actions: z.array(appBarActionSchema).max(4).default([]),
+});
+
+export const navItemSchema = z.strictObject({
+  icon: iconNameSchema,
+  iconColor: optionalColor,
+  iconSize: z.number().positive().optional(),
+  label: z.string().min(1),
+  onTap: actionSchema.optional(),
+});
+
+/** A bottom navigation destination: like a drawer item, plus the icon shown while it is selected (`selectedIcon`). */
+export const bottomNavItemSchema = navItemSchema.extend({ selectedIcon: iconNameSchema.optional() });
+
+export const bottomNavSchema = z
+  .strictObject({
+    // Flutter asserts: a NavigationBar needs 2..5 destinations.
+    items: z.array(bottomNavItemSchema).min(2).max(5),
+    selectedIndex: z.number().int().min(0),
+    backgroundColor: optionalColor,
+  })
+  .refine((p) => p.selectedIndex < p.items.length, { message: "selectedIndex must point at an item", path: ["selectedIndex"] });
+
+export const fabSchema = z.strictObject({
+  icon: iconNameSchema,
+  iconSize: z.number().positive().optional(),
+  /** When set, the button is `FloatingActionButton.extended`. */
+  label: z.string().min(1).optional(),
+  location: z.enum(["endFloat", "centerFloat"]),
+  backgroundColor: optionalColor,
+  foregroundColor: optionalColor,
+  onPressed: actionSchema.optional(),
+});
+
+export const drawerSchema = z.strictObject({
+  title: z.string(),
+  titleStyle: textStyleSchema.optional(),
+  items: z.array(navItemSchema).max(10).default([]),
+});
+
+export const scaffoldSchema = z.strictObject({
+  appBar: appBarSchema.optional(),
+  bottomNav: bottomNavSchema.optional(),
+  fab: fabSchema.optional(),
+  drawer: drawerSchema.optional(),
+  backgroundColor: optionalColor,
+});
+
+export type AppBarConfig = z.infer<typeof appBarSchema>;
+export type BottomNavConfig = z.infer<typeof bottomNavSchema>;
+export type FabConfig = z.infer<typeof fabSchema>;
+export type DrawerConfig = z.infer<typeof drawerSchema>;
+export type NavItem = z.infer<typeof navItemSchema>;
+export type BottomNavItem = z.infer<typeof bottomNavItemSchema>;
+export type ScaffoldConfig = z.infer<typeof scaffoldSchema>;
+export type ScaffoldPart = keyof ScaffoldConfig;
+
+/** Simulated heights (px) of the chrome, shared by the canvas and the layout validator. */
+export const APP_BAR_HEIGHT = 56;
+export const NAV_BAR_HEIGHT = 80;
+
+export function scaffoldInsets(scaffold: ScaffoldConfig | undefined): { top: number; bottom: number } {
+  return { top: scaffold?.appBar ? APP_BAR_HEIGHT : 0, bottom: scaffold?.bottomNav ? NAV_BAR_HEIGHT : 0 };
+}
+
+/* ------------------------------------------------------------- editing */
+
+const icon = (): PropertyControl => ({ kind: "icon" });
+const text: PropertyControl = { kind: "text" };
+const bool: PropertyControl = { kind: "boolean" };
+const color: PropertyControl = { kind: "color" };
+
+const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => ({ value: w, label: String(w) }));
+
+/** Editable fields of a `TextStyle` (title text of the app bar and the drawer header). */
+export const TEXT_STYLE_FIELDS: ObjectField[] = [
+  { key: "tokenId", label: "Theme style", control: { kind: "textStyleToken" } },
+  { key: "fontSize", label: "Size", control: { kind: "number", min: 1, step: 1 }, optional: true, initial: 22 },
+  { key: "fontWeight", label: "Weight", control: { kind: "select", options: WEIGHTS }, optional: true, initial: 500 },
+  { key: "fontStyle", label: "Style", control: { kind: "select", options: [{ value: "normal", label: "normal" }, { value: "italic", label: "italic" }] }, optional: true, initial: "normal" },
+  { key: "color", label: "Color", control: color, optional: true, initial: { hex: "#1C1B1F" } },
+  { key: "fontFamily", label: "Font", control: text, optional: true, initial: "Roboto" },
+  { key: "letterSpacing", label: "Letter space", control: { kind: "number", step: 0.1 }, optional: true, initial: 0 },
+  {
+    key: "decoration",
+    label: "Decoration",
+    control: { kind: "select", options: ["none", "underline", "overline", "lineThrough"].map((d) => ({ value: d, label: d })) },
+    optional: true,
+    initial: "underline",
+  },
+];
+
+const NAV_ITEM_FIELDS: ObjectField[] = [
+  { key: "icon", label: "Icon", control: icon() },
+  { key: "iconColor", label: "Icon color", control: color, optional: true, initial: { hex: "#1C1B1F" } },
+  { key: "iconSize", label: "Icon size", control: { kind: "number", min: 8, step: 1 }, optional: true, initial: 24 },
+  { key: "label", label: "Label", control: text },
+  { key: "onTap", label: "On tap", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+];
+
+export type ScaffoldPartSpec = {
+  key: Exclude<ScaffoldPart, "backgroundColor">;
+  label: string;
+  hint: string;
+  /** Value used when the part is added. */
+  initial: () => unknown;
+  fields: ObjectField[];
+};
+
+/** Inspector descriptors for the four Scaffold slots. `backgroundColor` is edited as a plain color. */
+export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
+  {
+    key: "appBar",
+    label: "App bar",
+    hint: "Top bar with a title and action icons (AppBar).",
+    initial: () => ({ title: "Title", centerTitle: false, automaticallyImplyLeading: true, actions: [] }),
+    fields: [
+      { key: "title", label: "Title", control: text },
+      { key: "titleStyle", label: "Title style", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 22 } },
+      { key: "centerTitle", label: "Center title", control: bool },
+      { key: "automaticallyImplyLeading", label: "Back / menu button", control: bool },
+      { key: "backgroundColor", label: "Background", control: color, optional: true, initial: { hex: "#FFFFFF" } },
+      { key: "foregroundColor", label: "Foreground", control: color, optional: true, initial: { hex: "#1C1B1F" } },
+      { key: "elevation", label: "Elevation", control: { kind: "number", min: 0, step: 0.5 }, optional: true, initial: 2 },
+      {
+        key: "actions",
+        label: "Actions",
+        control: {
+          kind: "list",
+          itemLabel: "Action",
+          initialItem: { icon: "search" },
+          item: [
+            { key: "icon", label: "Icon", control: icon() },
+            { key: "color", label: "Icon color", control: color, optional: true, initial: { hex: "#1C1B1F" } },
+            { key: "size", label: "Icon size", control: { kind: "number", min: 8, step: 1 }, optional: true, initial: 24 },
+            { key: "tooltip", label: "Tooltip", control: text, optional: true, initial: "" },
+            { key: "onPressed", label: "On press", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    key: "bottomNav",
+    label: "Bottom navigation",
+    hint: "Material 3 NavigationBar with 2–5 destinations.",
+    initial: () => ({
+      selectedIndex: 0,
+      items: [
+        { icon: "home", label: "Home" },
+        { icon: "search", label: "Search" },
+      ],
+    }),
+    fields: [
+      { key: "selectedIndex", label: "Selected", control: { kind: "number", min: 0, max: 4, integer: true } },
+      { key: "backgroundColor", label: "Background", control: color, optional: true, initial: { hex: "#F3EDF7" } },
+      {
+        key: "items",
+        label: "Items",
+        control: {
+          kind: "list",
+          itemLabel: "Item",
+          initialItem: { icon: "star", label: "Item" },
+          item: [NAV_ITEM_FIELDS[0], { key: "selectedIcon", label: "Selected icon", control: icon(), optional: true, initial: "star" }, ...NAV_ITEM_FIELDS.slice(1)],
+        },
+      },
+    ],
+  },
+  {
+    key: "fab",
+    label: "Floating action button",
+    hint: "Round action button floating above the content (FloatingActionButton).",
+    initial: () => ({ icon: "add", location: "endFloat" }),
+    fields: [
+      { key: "icon", label: "Icon", control: icon() },
+      { key: "iconSize", label: "Icon size", control: { kind: "number", min: 8, step: 1 }, optional: true, initial: 24 },
+      { key: "label", label: "Label", control: text, optional: true, initial: "Add" },
+      {
+        key: "location",
+        label: "Location",
+        control: { kind: "select", options: [{ value: "endFloat", label: "End" }, { value: "centerFloat", label: "Center" }] },
+      },
+      { key: "backgroundColor", label: "Background", control: color, optional: true, initial: { hex: "#EADDFF" } },
+      { key: "foregroundColor", label: "Foreground", control: color, optional: true, initial: { hex: "#21005D" } },
+      { key: "onPressed", label: "On press", control: { kind: "action", allow: "any" }, optional: true, initial: { type: "back" } },
+    ],
+  },
+  {
+    key: "drawer",
+    label: "Drawer",
+    hint: "Side menu opened from the app bar (Drawer).",
+    initial: () => ({ title: "Menu", items: [{ icon: "home", label: "Home" }] }),
+    fields: [
+      { key: "title", label: "Title", control: text },
+      { key: "titleStyle", label: "Title style", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 24 } },
+      { key: "items", label: "Items", control: { kind: "list", itemLabel: "Item", initialItem: { icon: "star", label: "Item" }, item: NAV_ITEM_FIELDS } },
+    ],
+  },
+];
+
+/** Token and screen ids a scaffold refers to (colors may be tokens; text styles may use a theme style; actions may navigate to screens). */
+export function scaffoldReferences(scaffold: unknown): { colorTokenIds: string[]; textStyleTokenIds: string[]; screenIds: string[] } {
+  const out = { colorTokenIds: [] as string[], textStyleTokenIds: [] as string[], screenIds: [] as string[] };
+  const walk = (value: unknown, key?: string): void => {
+    if (Array.isArray(value)) return value.forEach((v) => walk(v));
+    if (typeof value !== "object" || value === null) return;
+    const record = value as Record<string, unknown>;
+    // In a text style, `tokenId` names a theme text style; everywhere else it is a color token.
+    const isTextStyle = key === "titleStyle";
+    if (typeof record.tokenId === "string") (isTextStyle ? out.textStyleTokenIds : out.colorTokenIds).push(record.tokenId);
+    if (record.type === "navigate" && typeof record.screenId === "string") out.screenIds.push(record.screenId);
+    for (const [k, v] of Object.entries(record)) if (!(isTextStyle && k === "tokenId")) walk(v, k);
+  };
+  walk(scaffold);
+  return out;
+}
+
+/** Copy of `value` without any `navigate` action that targets `screenId` (used when that screen is deleted). */
+export function withoutNavigationTo<T>(value: T, screenId: string): T {
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (typeof v !== "object" || v === null) return v;
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(v)) {
+      const isTarget = typeof child === "object" && child !== null && (child as { type?: unknown; screenId?: unknown }).type === "navigate" && (child as { screenId?: unknown }).screenId === screenId;
+      if (!isTarget) out[key] = strip(child);
+    }
+    return out;
+  };
+  return strip(value) as T;
+}

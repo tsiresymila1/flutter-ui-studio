@@ -4,7 +4,12 @@ import {
   createScreen,
   createId,
   regenerateIds,
+  walkNodes,
+  withoutNavigationTo,
+  scaffoldReferences,
+  scaffoldSchema,
   type ProjectDocument,
+  type ScaffoldPart,
 } from "@/core/document";
 import { fail, succeed, type CommandResult } from "./result";
 
@@ -31,7 +36,25 @@ export function deleteScreen(doc: ProjectDocument, screenId: string): CommandRes
   if (index < 0) return fail("not-found", `Screen ${screenId} not found`);
   if (doc.screens.length === 1) return fail("last-screen", "A project needs at least one screen");
   const fallback = doc.screens[index === 0 ? 1 : index - 1].id;
-  const next = produce(doc, (d) => void d.screens.splice(index, 1));
+  const next = produce(doc, (d) => {
+    d.screens.splice(index, 1);
+    // Actions that navigated to this screen have nowhere to go any more: clear them (undo restores them with the screen).
+    const clear = (root: Parameters<typeof walkNodes>[0]) =>
+      walkNodes(root, (n) => {
+        if (n.type === "Unsupported") return;
+        const props = n.props as Record<string, unknown>;
+        for (const [key, value] of Object.entries(props)) {
+          if (typeof value === "object" && value !== null && (value as { type?: unknown; screenId?: unknown }).type === "navigate" && (value as { screenId?: unknown }).screenId === screenId) {
+            delete props[key];
+          }
+        }
+      });
+    d.screens.forEach((s) => {
+      clear(s.root);
+      if (s.scaffold) s.scaffold = withoutNavigationTo(s.scaffold, screenId);
+    });
+    d.components.forEach((c) => clear(c.root));
+  });
   return succeed(next, { label: "Delete screen", activeScreenId: fallback, selectNodeId: null });
 }
 
@@ -72,4 +95,34 @@ export function renameProject(doc: ProjectDocument, name: string): CommandResult
   const trimmed = name.trim();
   if (trimmed === "") return fail("invalid-props", "Project name cannot be empty");
   return succeed(produce(doc, (d) => void (d.name = trimmed)), { label: "Rename project", coalesceKey: "project-name" });
+}
+
+/** Replaces one Scaffold part of a screen (`undefined` removes it). The result must still be a valid scaffold with resolvable references. */
+export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: ScaffoldPart, value: unknown): CommandResult {
+  const screen = doc.screens.find((s) => s.id === screenId);
+  if (!screen) return fail("not-found", `Screen ${screenId} not found`);
+  // Drop `undefined` fields (cleared optionals) so the stored document stays plain JSON.
+  const clean = value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as unknown);
+  const merged: Record<string, unknown> = { ...(screen.scaffold ?? {}) };
+  if (clean === undefined) delete merged[part];
+  else merged[part] = clean;
+  const parsed = scaffoldSchema.safeParse(merged);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return fail("invalid-props", `${issue.path.length ? `${issue.path.join(".")}: ` : ""}${issue.message}`);
+  }
+  const refs = scaffoldReferences(parsed.data);
+  const colors = new Set(doc.theme.colors.map((t) => t.id));
+  const screens = new Set(doc.screens.map((s) => s.id));
+  for (const id of refs.colorTokenIds) if (!colors.has(id)) return fail("invalid-reference", `unknown color token "${id}"`);
+  const styles = new Set(doc.theme.textStyles.map((t) => t.id));
+  for (const id of refs.textStyleTokenIds) if (!styles.has(id)) return fail("invalid-reference", `unknown text style token "${id}"`);
+  for (const id of refs.screenIds) if (!screens.has(id)) return fail("invalid-reference", `action navigates to unknown screen "${id}"`);
+  const next = produce(doc, (d) => {
+    const target = d.screens.find((s) => s.id === screenId);
+    if (!target) return;
+    if (Object.keys(parsed.data).length === 0) delete target.scaffold;
+    else target.scaffold = parsed.data;
+  });
+  return succeed(next, { label: `Edit ${part === "backgroundColor" ? "page background" : part}`, coalesceKey: `scaffold:${screenId}:${part}` });
 }

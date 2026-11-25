@@ -41,7 +41,9 @@ Ordering rules:
 
 ## Post-MVP (not required for release)
 - [ ] T014 — Assets and image handling *(needs T010, T012, T017)*
-- [ ] T015 — Reusable components and variants *(needs T008, T013, T016)*
+- [x] T015 — Reusable components and parameters *(needs T008, T013, T016; variants not built)*
+- [x] T023 — Widget property enrichment (Flutter API coverage) and new widgets
+- [x] T024 — Actions (navigation, back, named function calls) and drag-to-move
 - [ ] T018 — Flutter Web preview integration
 - [ ] T021 — Performance, large trees, and reliability
 

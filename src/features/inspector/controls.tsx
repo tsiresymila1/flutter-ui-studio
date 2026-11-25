@@ -3,6 +3,7 @@
 import { Infinity as InfinityIcon, Link2, Unlink2, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { ColorValue, Dimension, EdgeInsets, PropertyControl, ThemeDefinition } from "@/core/document";
+import { SimpleSelect } from "@/components/ui/select";
 
 export type ControlProps<V> = {
   id: string;
@@ -122,23 +123,16 @@ export function SelectControl({
   const [error, setError] = useState<string | null>(null);
   return (
     <>
-      <select
+      <SimpleSelect
         id={id}
-        aria-label={label}
-        className="studio-input"
-        value={value === undefined ? "" : String(value)}
-        onChange={(e) => {
-          const opt = options.find((o) => String(o.value) === e.target.value);
-          setError(onCommit(opt ? opt.value : e.target.value));
+        label={label}
+        value={value === undefined ? undefined : String(value)}
+        options={options.map((o) => ({ value: String(o.value), label: o.label }))}
+        onValueChange={(next) => {
+          const opt = options.find((o) => String(o.value) === next);
+          setError(onCommit(opt ? opt.value : next));
         }}
-      >
-        {value === undefined && <option value="">—</option>}
-        {options.map((o) => (
-          <option key={String(o.value)} value={String(o.value)}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      />
       <FieldError id={`${id}-err`} message={error} />
     </>
   );
@@ -178,22 +172,12 @@ export function ColorControl({
   return (
     <div className="grid gap-1">
       {theme.colors.length > 0 && (
-        <select
-          aria-label={`${label} source`}
-          className="studio-input"
+        <SimpleSelect
+          label={`${label} source`}
           value={tokenId || customValue}
-          onChange={(e) => {
-            const v = e.target.value;
-            setError(onCommit(v === customValue ? { hex: tokenValue?.value ?? "#000000" } : { tokenId: v }));
-          }}
-        >
-          <option value={customValue}>Custom color</option>
-          {theme.colors.map((t) => (
-            <option key={t.id} value={t.id}>
-              Token: {t.name}
-            </option>
-          ))}
-        </select>
+          options={[{ value: customValue, label: "Custom color" }, ...theme.colors.map((t) => ({ value: t.id, label: `Token: ${t.name}` }))]}
+          onValueChange={(v) => setError(onCommit(v === customValue ? { hex: tokenValue?.value ?? "#000000" } : { tokenId: v }))}
+        />
       )}
       {!tokenId && (
         <div className="flex items-center gap-1.5">

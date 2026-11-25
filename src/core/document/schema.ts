@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { scaffoldSchema } from "./scaffold";
 import { CURRENT_SCHEMA_VERSION } from "./types";
-import { hexColorSchema, textStyleSchema } from "./values";
+import { appThemeSchema, hexColorSchema, textStyleSchema } from "./values";
 
 const id = z.string().min(1);
 
 export const themeSchema = z.strictObject({
+  app: appThemeSchema.optional(),
   colors: z.array(z.strictObject({ id, name: z.string().min(1), value: hexColorSchema })),
   textStyles: z.array(
     z.strictObject({ id, name: z.string().min(1), style: textStyleSchema.omit({ tokenId: true }) }),
@@ -44,6 +46,7 @@ export const projectStructureSchema = z.strictObject({
       width: z.number().positive(),
       height: z.number().positive(),
       root: z.unknown(),
+      scaffold: scaffoldSchema.optional(),
     }),
   ),
   assets: z.array(assetSchema),

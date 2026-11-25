@@ -1,0 +1,365 @@
+"use client";
+
+import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type {
+  Action,
+  ColorValue,
+  Dimension,
+  EdgeInsets,
+  IconName,
+  ObjectField,
+  PropertyControl,
+  Radius,
+  ThemeDefinition,
+} from "@/core/document";
+import {
+  BooleanControl,
+  ClearButton,
+  ColorControl,
+  DimensionControl,
+  EdgeInsetsControl,
+  FieldError,
+  NumberInput,
+  SelectControl,
+  TextControl,
+} from "./controls";
+import { selectDoc, useEditorStore } from "@/features/editor/store";
+import { SimpleSelect } from "@/components/ui/select";
+import { IconControl } from "./icon-control";
+
+export type ControlFieldProps = {
+  id: string;
+  label: string;
+  control: PropertyControl;
+  value: unknown;
+  theme: ThemeDefinition;
+  /** Returns an error message to show inline, or `null` when the edit was accepted. */
+  onCommit: (value: unknown) => string | null;
+};
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Renders the editor for one value according to its descriptor `control`. Recursive for `object` / `list`. */
+export function ControlField({ id, label, control, value, theme, onCommit }: ControlFieldProps): ReactNode {
+  switch (control.kind) {
+    case "text":
+      return <TextControl id={id} label={label} value={String(value ?? "")} onCommit={onCommit} multiline={control.multiline} />;
+    case "number":
+      return <NumberInput id={id} label={label} value={value as number | undefined} spec={control} onCommit={onCommit} />;
+    case "select":
+      return <SelectControl id={id} label={label} value={value as string | number | undefined} options={control.options} onCommit={onCommit} />;
+    case "boolean":
+      return <BooleanControl id={id} label={label} value={Boolean(value)} onCommit={onCommit} />;
+    case "color":
+      return <ColorControl id={id} label={label} value={value as ColorValue | undefined} theme={theme} onCommit={onCommit} />;
+    case "dimension":
+      return <DimensionControl id={id} label={label} value={value as Dimension | undefined} onCommit={onCommit} />;
+    case "edgeInsets":
+      return <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={onCommit} />;
+    case "icon":
+      return <IconControl id={id} label={label} value={value as IconName | undefined} onCommit={onCommit} />;
+    case "radius":
+      return <RadiusControl id={id} label={label} value={value as Radius | undefined} onCommit={onCommit} />;
+    case "object":
+      return <ObjectFields id={id} label={label} fields={control.fields} value={isObj(value) ? value : {}} theme={theme} onCommit={onCommit} />;
+    case "list":
+      return (
+        <ListControl
+          id={id}
+          label={label}
+          itemLabel={control.itemLabel}
+          fields={control.item}
+          initialItem={control.initialItem}
+          value={Array.isArray(value) ? value : []}
+          theme={theme}
+          onCommit={onCommit}
+        />
+      );
+    case "action":
+      return <ActionControl id={id} label={label} allow={control.allow} value={isObj(value) ? (value as Action) : undefined} onCommit={onCommit} />;
+    case "textStyleToken":
+      return (
+        <SimpleSelect
+          id={id}
+          label={label}
+          value={typeof value === "string" ? value : ""}
+          options={[{ value: "", label: "None" }, ...theme.textStyles.map((t) => ({ value: t.id, label: t.name }))]}
+          onValueChange={(v) => onCommit(v === "" ? undefined : v)}
+        />
+      );
+  }
+}
+
+/** Fields of a plain object, committed as a whole so the schema can validate it atomically. */
+function ObjectFields({
+  id,
+  label,
+  fields,
+  value,
+  theme,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  fields: ObjectField[];
+  value: Obj;
+  theme: ThemeDefinition;
+  onCommit: (value: unknown) => string | null;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="grid gap-1.5 rounded-md border border-[var(--studio-border)] p-1.5">
+      {fields.map((field) => {
+        const isSet = value[field.key] !== undefined;
+        const commitField = (v: unknown): string | null => {
+          const next = { ...value };
+          if (v === undefined) delete next[field.key];
+          else next[field.key] = v;
+          const err = onCommit(next);
+          setError(err);
+          return err;
+        };
+        return (
+          <div key={field.key} className="grid grid-cols-[72px_1fr] items-start gap-x-1.5">
+            <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">{field.label}</span>
+            <div className="flex min-w-0 items-start gap-1">
+              <div className="min-w-0 flex-1">
+                {field.optional && !isSet ? (
+                  <button
+                    type="button"
+                    className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
+                    aria-label={`Set ${label} ${field.label}`}
+                    onClick={() => commitField(structuredClone(field.initial))}
+                  >
+                    + Set {field.label.toLowerCase()}
+                  </button>
+                ) : (
+                  <ControlField id={`${id}-${field.key}`} label={`${label} ${field.label}`} control={field.control} value={value[field.key]} theme={theme} onCommit={commitField} />
+                )}
+              </div>
+              {field.optional && isSet && <ClearButton label={`Clear ${label} ${field.label}`} onClick={() => commitField(undefined)} />}
+            </div>
+          </div>
+        );
+      })}
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+function ListControl({
+  id,
+  label,
+  itemLabel,
+  fields,
+  initialItem,
+  value,
+  theme,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  itemLabel: string;
+  fields: ObjectField[];
+  initialItem: unknown;
+  value: unknown[];
+  theme: ThemeDefinition;
+  onCommit: (value: unknown) => string | null;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const commit = (next: unknown[]) => {
+    // An empty list is represented by removing the property, which keeps documents minimal.
+    const err = onCommit(next.length === 0 ? undefined : next);
+    setError(err);
+    return err;
+  };
+  return (
+    <div className="grid gap-1.5">
+      {value.map((item, index) => (
+        <div key={index} className="grid gap-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-[var(--studio-muted)]">
+              {itemLabel} {index + 1}
+            </span>
+            <button
+              type="button"
+              className="studio-btn studio-icon-btn h-6 w-6 text-[var(--studio-muted)]"
+              aria-label={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}
+              title={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}
+              onClick={() => commit(value.filter((_, i) => i !== index))}
+            >
+              <Trash2 size={12} aria-hidden />
+            </button>
+          </div>
+          <ObjectFields
+            id={`${id}-${index}`}
+            label={`${label} ${index + 1}`}
+            fields={fields}
+            value={isObj(item) ? item : {}}
+            theme={theme}
+            onCommit={(v) => commit(value.map((existing, i) => (i === index ? v : existing)))}
+          />
+        </div>
+      ))}
+      <button
+        type="button"
+        className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
+        aria-label={`Add ${itemLabel.toLowerCase()}`}
+        onClick={() => commit([...value, structuredClone(initialItem)])}
+      >
+        <Plus size={12} aria-hidden /> Add {itemLabel.toLowerCase()}
+      </button>
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+const CORNERS = [
+  ["topLeft", "TL"],
+  ["topRight", "TR"],
+  ["bottomRight", "BR"],
+  ["bottomLeft", "BL"],
+] as const;
+
+/** One uniform radius, or four independent corners. */
+function RadiusControl({
+  id,
+  label,
+  value,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  value: Radius | undefined;
+  onCommit: (value: unknown) => string | null;
+}) {
+  const perCorner = typeof value === "object" && value !== null;
+  const [error, setError] = useState<string | null>(null);
+  const uniform = typeof value === "number" ? value : perCorner ? value.topLeft : 0;
+
+  const toggle = () => {
+    const next = perCorner ? uniform : { topLeft: uniform, topRight: uniform, bottomRight: uniform, bottomLeft: uniform };
+    setError(onCommit(next));
+  };
+
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-start gap-1.5">
+        {perCorner ? (
+          <div className="grid flex-1 grid-cols-4 gap-1">
+            {CORNERS.map(([key, short]) => (
+              <label key={key} className="grid gap-0.5 text-center text-[10px] uppercase text-[var(--studio-muted)]">
+                {short}
+                <NumberInput
+                  id={`${id}-${key}`}
+                  label={`${label} ${key}`}
+                  value={value[key]}
+                  spec={{ min: 0, step: 1 }}
+                  compact
+                  onCommit={(n) => {
+                    const err = onCommit({ ...value, [key]: n });
+                    setError(err);
+                    return err;
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <NumberInput id={id} label={label} value={uniform} spec={{ min: 0, step: 1 }} onCommit={onCommit} />
+          </div>
+        )}
+        <button
+          type="button"
+          className="studio-btn studio-icon-btn studio-btn-border shrink-0 self-end"
+          aria-pressed={perCorner}
+          aria-label={perCorner ? `${label}: use one radius for all corners` : `${label}: edit corners separately`}
+          title={perCorner ? "One radius for all corners" : "Edit corners separately"}
+          onClick={toggle}
+        >
+          {perCorner ? <SquareDashed size={14} aria-hidden /> : <Square size={14} aria-hidden />}
+        </button>
+      </div>
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+const ACTION_TYPES = [
+  { value: "navigate", label: "Go to screen" },
+  { value: "back", label: "Go back" },
+  { value: "call", label: "Call function" },
+] as const;
+
+/** Action editor: what happens when the user taps / changes the widget. */
+function ActionControl({
+  id,
+  label,
+  allow,
+  value,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  allow: "any" | "call";
+  value: Action | undefined;
+  onCommit: (value: unknown) => string | null;
+}) {
+  const screens = useEditorStore(selectDoc).screens;
+  const [error, setError] = useState<string | null>(null);
+  const commit = (next: Action) => {
+    const err = onCommit(next);
+    setError(err);
+    return err;
+  };
+  const current: Action = value ?? (allow === "call" ? { type: "call", name: "" } : { type: "back" });
+  const types = ACTION_TYPES.filter((t) => allow === "any" || t.value === "call");
+
+  const changeType = (type: string): string | null => {
+    if (type === "navigate") {
+      const first = screens[0];
+      return first ? commit({ type: "navigate", screenId: first.id, mode: "push" }) : "This project has no screen to go to";
+    }
+    if (type === "call") return commit({ type: "call", name: "onAction" });
+    return commit({ type: "back" });
+  };
+
+  return (
+    <div className="grid gap-1.5">
+      <SelectControl id={`${id}-type`} label={`${label} type`} value={current.type} options={types.map((t) => ({ value: t.value, label: t.label }))} onCommit={(v) => changeType(String(v))} />
+      {current.type === "navigate" && (
+        <>
+          <SelectControl
+            id={`${id}-screen`}
+            label={`${label} screen`}
+            value={current.screenId}
+            options={screens.map((s) => ({ value: s.id, label: s.name }))}
+            onCommit={(v) => commit({ ...current, screenId: String(v) })}
+          />
+          <SelectControl
+            id={`${id}-mode`}
+            label={`${label} navigation mode`}
+            value={current.mode}
+            options={[
+              { value: "push", label: "Push (keeps back button)" },
+              { value: "replace", label: "Replace current screen" },
+            ]}
+            onCommit={(v) => commit({ ...current, mode: v === "replace" ? "replace" : "push" })}
+          />
+        </>
+      )}
+      {current.type === "call" && (
+        <>
+          <TextControl id={`${id}-name`} label={`${label} function name`} value={current.name} onCommit={(v) => commit({ type: "call", name: String(v) })} />
+          <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
+            Export creates an empty <code>{current.name || "function"}</code> in <code>lib/actions/app_actions.dart</code>; write its body there.
+          </p>
+        </>
+      )}
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}

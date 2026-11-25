@@ -3,7 +3,7 @@ import { createSampleProject } from "@/core/document";
 import { resolveInsertion } from "./insertion";
 
 const doc = createSampleProject();
-const screen = "scr_home";
+const screen = "node-root"; // the active root widget
 
 describe("resolveInsertion", () => {
   it("uses the screen root when nothing is targeted", () => {

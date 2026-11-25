@@ -35,6 +35,25 @@ Initial export can be a Dart file per screen plus `README.md` describing require
 - Padding -> `Padding(padding: EdgeInsets.all(...), child: ...)`
 - Container -> `Container(width: ..., decoration: ..., child: ...)`
 
+## Components
+Each `ComponentDefinition` becomes `lib/widgets/<snake_name>.dart`: a `StatelessWidget` whose constructor parameters are the exposed props. Parameter Dart types come from the property control (`text` → `String`, `number` → `double`/`int`, `boolean` → `bool`, `color` → `Color`, `dimension` → `double`, `edgeInsets` → `EdgeInsets`); the definition's current value is the (const) default. Inside the body, every use of an exposed prop emits the parameter name instead of the literal. An instance emits only its overrides (`ProductCard(title: 'x')`). Screens and components import the widget files they use; class names are unique across screens and components. The manifest lists components and their parameters.
+
+## Actions
+Widget interactions are data (`Action`, see `docs/EDITOR_MODEL.md`), never code. `Button`/`IconButton` `onPressed` and `Checkbox`/`Switch`/`TextField` `onChanged` (+ `TextField.onSubmitted`) emit:
+- `navigate` → `() => context.push('/details')` (`context.pushReplacement` for mode `replace`) with `package:go_router/go_router.dart` imported.
+- `back` → `() => context.pop()`.
+- `call` → a tear-off of a function stub (`onPressed: onLogin`) generated into `lib/actions/app_actions.dart` (`void onLogin() {}` for buttons, `(bool? value)` for Checkbox/Switch, `(String value)` for TextField). One stub per name; the same name with two parameter lists is a `codegen/action-signature` error. The file is regenerated on every export, so copy implementations out.
+A widget without an action keeps the empty handler (`() {}`); a disabled widget keeps `null`. The manifest lists stubs under `actions`.
+
+## Screen scaffold
+`screen.scaffold` becomes `Scaffold(backgroundColor:, appBar: AppBar(...), drawer: Drawer(ListView(DrawerHeader, ListTile…)), body: SafeArea(...), floatingActionButton: FloatingActionButton[.extended](...), floatingActionButtonLocation:, bottomNavigationBar: NavigationBar(...))`. Navigation bar taps are `(index) => <VoidCallback?>[...][index]?.call()`; drawer items run `Navigator.of(context).pop();` before their action. Actions follow the rules above, so chrome that calls functions adds stubs to `app_actions.dart`. A screen without scaffold keeps `Scaffold(body: SafeArea(...))`.
+
+## Routing and app theme
+- **Routes (go_router).** When the project has more than one screen or any navigation action, `lib/router/app_router.dart` exports `final GoRouter appRouter` with one `GoRoute` per screen: the first screen is `/`, the others `/<file name without _screen>` (suffixed with a number on collision). The manifest lists `routes` and adds `go_router` to `dependencies.packages`.
+- **App theme.** `theme.app` (`seedColor`, `themeMode`, `useMaterial3`, optional `fontFamily`) generates `lib/theme/app_theme.dart` (`AppTheme.light()`/`dark()` using `ColorScheme.fromSeed`, plus `themeMode`).
+- **App widget.** `lib/app.dart` (`class App`) is generated when a router or an app theme exists: `MaterialApp.router(routerConfig: appRouter, ...)`, or `MaterialApp(home: ...)` for one screen. Start it with `runApp(const App());`.
+- Color/text tokens (`AppColors`, `AppTextStyles`) are independent of the app theme.
+
 ## Safety and correctness
 - Escape Dart strings correctly.
 - Do not interpolate arbitrary values as raw Dart source.

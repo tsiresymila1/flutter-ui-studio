@@ -10,19 +10,37 @@ import {
   type CommandResult,
   type History,
 } from "@/core/commands";
-import { createProject, getScreen, locateNodeInProject, type ProjectDocument, type ScreenDocument } from "@/core/document";
+import { useMemo } from "react";
+import {
+  createProject,
+  getComponent,
+  getScreen,
+  locateNodeInProject,
+  type ProjectDocument,
+  type ScaffoldConfig,
+  type ScreenDocument,
+  type WidgetNode,
+} from "@/core/document";
 
-export type LeftTab = "widgets" | "screens" | "layers" | "theme" | "assets" | "components";
+export type LeftTab = "widgets" | "screens" | "theme" | "assets" | "components";
 export type BottomTab = "code" | "diagnostics";
 export type SaveStatus = "idle" | "dirty" | "saving" | "saved" | "error";
 
-export type DropFeedback = { nodeId: string; valid: boolean; reason: string | null } | null;
+/** `nodeId` is highlighted on the canvas; `row` tells the Layers tree where to draw its insertion marker. */
+export type DropFeedback = {
+  nodeId: string;
+  valid: boolean;
+  reason: string | null;
+  row?: { targetId: string; placement: "before" | "inside" | "after" };
+} | null;
 
 export type EditorState = {
   /** `false` until a project has been loaded from local storage (or created). */
   ready: boolean;
   history: History<ProjectDocument>;
   activeScreenId: string;
+  /** When set, the canvas, layers and insertion target this component's definition instead of the screen. */
+  activeComponentId: string | null;
   selectedNodeId: string | null;
   hoveredNodeId: string | null;
   dropFeedback: DropFeedback;
@@ -44,6 +62,8 @@ export type EditorState = {
   hover: (nodeId: string | null) => void;
   setDropFeedback: (feedback: DropFeedback) => void;
   setActiveScreen: (screenId: string) => void;
+  /** Opens a component definition for editing (`null` goes back to the active screen). */
+  setActiveComponent: (componentId: string | null) => void;
   setZoom: (zoom: number) => void;
   requestFit: () => void;
   setLeftTab: (tab: LeftTab) => void;
@@ -63,11 +83,12 @@ export const clampZoom = (z: number): number => Math.min(MAX_ZOOM, Math.max(MIN_
 
 let noticeCounter = 0;
 
-function sanitize(state: Pick<EditorState, "activeScreenId" | "selectedNodeId">, doc: ProjectDocument) {
+function sanitize(state: Pick<EditorState, "activeScreenId" | "activeComponentId" | "selectedNodeId">, doc: ProjectDocument) {
   const activeScreenId = getScreen(doc, state.activeScreenId) ? state.activeScreenId : doc.screens[0]?.id ?? "";
+  const activeComponentId = state.activeComponentId && getComponent(doc, state.activeComponentId) ? state.activeComponentId : null;
   const selectedNodeId =
     state.selectedNodeId && locateNodeInProject(doc, state.selectedNodeId) ? state.selectedNodeId : null;
-  return { activeScreenId, selectedNodeId };
+  return { activeScreenId, activeComponentId, selectedNodeId };
 }
 
 function createInitialState(): Pick<EditorState, "history" | "activeScreenId"> {
@@ -78,6 +99,7 @@ function createInitialState(): Pick<EditorState, "history" | "activeScreenId"> {
 export const useEditorStore = create<EditorState>((set, get) => ({
   ready: false,
   ...createInitialState(),
+  activeComponentId: null,
   selectedNodeId: null,
   hoveredNodeId: null,
   dropFeedback: null,
@@ -102,6 +124,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       const wanted = {
         activeScreenId: result.meta.activeScreenId ?? s.activeScreenId,
+        // Switching screen (add/duplicate/delete) leaves component editing.
+        activeComponentId: result.meta.activeScreenId ? null : s.activeComponentId,
         selectedNodeId: result.meta.selectNodeId !== undefined ? result.meta.selectNodeId : s.selectedNodeId,
       };
       return {
@@ -132,7 +156,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   hover: (hoveredNodeId) => set({ hoveredNodeId }),
   setDropFeedback: (dropFeedback) => set({ dropFeedback }),
   setActiveScreen: (screenId) =>
-    set((s) => (getScreen(s.history.present, screenId) ? { activeScreenId: screenId, selectedNodeId: null } : s)),
+    set((s) =>
+      getScreen(s.history.present, screenId) ? { activeScreenId: screenId, activeComponentId: null, selectedNodeId: null, fitRequest: s.fitRequest + 1 } : s,
+    ),
+  setActiveComponent: (componentId) =>
+    set((s) => {
+      if (componentId === null) return { activeComponentId: null, selectedNodeId: null, fitRequest: s.fitRequest + 1 };
+      const component = getComponent(s.history.present, componentId);
+      return component ? { activeComponentId: componentId, selectedNodeId: null, fitRequest: s.fitRequest + 1 } : s;
+    }),
   setZoom: (zoom) => set({ zoom: clampZoom(zoom) }),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
   setLeftTab: (leftTab) => set({ leftTab }),
@@ -146,6 +178,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ready: true,
       history: createHistory(doc),
       activeScreenId: doc.screens[0]?.id ?? "",
+      activeComponentId: null,
       selectedNodeId: null,
       hoveredNodeId: null,
       dropFeedback: null,
@@ -171,3 +204,49 @@ export const selectCanUndo = (s: EditorState): boolean => canUndo(s.history);
 export const selectCanRedo = (s: EditorState): boolean => canRedo(s.history);
 export const selectUndoLabel = (s: EditorState): string | null => s.history.past[s.history.past.length - 1]?.label ?? null;
 export const selectRedoLabel = (s: EditorState): string | null => s.history.future[0]?.label ?? null;
+
+/* ------------------------------------------------------------- active root */
+
+/** What the canvas/layers currently edit: a screen, or a component definition. */
+export type ActiveRoot = {
+  kind: "screen" | "component";
+  id: string;
+  name: string;
+  root: WidgetNode;
+  width: number;
+  /** `null` for components: they are as tall as their content. */
+  height: number | null;
+  /** Screen chrome (app bar, bottom navigation…); never set for components. */
+  scaffold?: ScaffoldConfig;
+  /** Position of the screen in the project; the first one is the app's home. */
+  screenIndex?: number;
+};
+
+export function deriveActiveRoot(doc: ProjectDocument, screenId: string, componentId: string | null): ActiveRoot {
+  const component = componentId ? getComponent(doc, componentId) : null;
+  if (component) return { kind: "component", id: component.id, name: component.name, root: component.root, width: COMPONENT_PREVIEW_WIDTH, height: null };
+  const screen = getScreen(doc, screenId) ?? doc.screens[0];
+  return {
+    kind: "screen",
+    id: screen.id,
+    name: screen.name,
+    root: screen.root,
+    width: screen.width,
+    height: screen.height,
+    scaffold: screen.scaffold,
+    screenIndex: doc.screens.indexOf(screen),
+  };
+}
+
+export const COMPONENT_PREVIEW_WIDTH = 393;
+
+/** Id of the root widget of whatever is being edited (outside React, e.g. in actions). */
+export const activeRootNodeId = (s: EditorState): string => deriveActiveRoot(s.history.present, s.activeScreenId, s.activeComponentId).root.id;
+
+/** Stable across renders while neither the document nor the target changes (selectors must not allocate). */
+export function useActiveRoot(): ActiveRoot {
+  const doc = useEditorStore(selectDoc);
+  const screenId = useEditorStore((s) => s.activeScreenId);
+  const componentId = useEditorStore((s) => s.activeComponentId);
+  return useMemo(() => deriveActiveRoot(doc, screenId, componentId), [doc, screenId, componentId]);
+}

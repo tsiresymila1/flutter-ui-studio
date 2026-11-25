@@ -1,0 +1,64 @@
+import 'package:flutter/material.dart';
+
+import '../actions/app_actions.dart';
+import '../theme/app_tokens.dart';
+
+class ProductCard extends StatelessWidget {
+  const ProductCard({
+    super.key,
+    this.title = 'Product',
+    this.price = '\$9.99',
+    this.priceSize = 16,
+    this.background = Color(0xFFFFFFFF),
+    this.inset = EdgeInsets.all(12),
+    this.buyEnabled = true,
+    this.maxLines = 2,
+    this.width = 220,
+  });
+
+  final String title;
+  final String price;
+  final double priceSize;
+  final Color background;
+  final EdgeInsets inset;
+  final bool buyEnabled;
+  final int maxLines;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      padding: inset,
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x33000000),
+            offset: Offset(0, 2),
+            blurRadius: 6,
+            spreadRadius: 0,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          Text(title, style: AppTextStyles.title, maxLines: maxLines),
+          Text(
+            price,
+            style: TextStyle(fontSize: priceSize, color: AppColors.primary),
+          ),
+          FilledButton.icon(
+            onPressed: buyEnabled ? onBuy : null,
+            icon: Icon(Icons.shopping_cart),
+            label: Text('Buy'),
+          ),
+        ],
+      ),
+    );
+  }
+}

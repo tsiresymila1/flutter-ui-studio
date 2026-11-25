@@ -1,9 +1,10 @@
 "use client";
 
-import { Component, Image as ImageIcon, Layers, Palette, Shapes, Smartphone, type LucideIcon } from "lucide-react";
+import { Component, Image as ImageIcon, Palette, Shapes, Smartphone, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { Canvas } from "@/features/canvas/Canvas";
+import { ComponentsPanel } from "@/features/components/ComponentsPanel";
 import { BottomPanel } from "@/features/code/CodePanel";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
 import { bootstrapEditor } from "@/features/projects/project-actions";
@@ -24,7 +25,6 @@ import { useEditorShortcuts } from "./useEditorShortcuts";
 const TABS: { id: LeftTab; label: string; icon: LucideIcon }[] = [
   { id: "widgets", label: "Widgets", icon: Shapes },
   { id: "screens", label: "Screens", icon: Smartphone },
-  { id: "layers", label: "Layers", icon: Layers },
   { id: "theme", label: "Theme", icon: Palette },
   { id: "assets", label: "Assets", icon: ImageIcon },
   { id: "components", label: "Components", icon: Component },
@@ -78,14 +78,6 @@ function LeftDock() {
           </div>
         )}
         {tab === "screens" && <ScreensPanel />}
-        {tab === "layers" && (
-          <div className="flex h-full flex-col">
-            <PanelHeader title="Layers" />
-            <div className="min-h-0 flex-1">
-              <WidgetTree />
-            </div>
-          </div>
-        )}
         {tab === "theme" && <ThemePanel />}
         {tab === "assets" && (
           <div className="flex h-full flex-col">
@@ -95,14 +87,7 @@ function LeftDock() {
             </EmptyState>
           </div>
         )}
-        {tab === "components" && (
-          <div className="flex h-full flex-col">
-            <PanelHeader title="Components" />
-            <EmptyState icon={Component} title="Components — coming soon">
-              Reusable components with instances are planned after the MVP. The document format already reserves space for them.
-            </EmptyState>
-          </div>
-        )}
+        {tab === "components" && <ComponentsPanel />}
       </div>
     </div>
   );
@@ -187,9 +172,25 @@ export function EditorShell() {
               </PanelGroup>
             </Panel>
             <PanelResizeHandle className="studio-resize-handle" aria-label="Resize inspector" />
-            <Panel ref={rightRef} id="right" order={3} defaultSize={22} minSize={16} maxSize={34} collapsible collapsedSize={0} onCollapse={() => setRightOpen(false)} onExpand={() => setRightOpen(true)}>
-              <aside aria-label="Inspector" className="h-full min-w-[240px] overflow-hidden bg-[var(--studio-panel)]">
-                <InspectorPanel />
+            <Panel ref={rightRef} id="right" order={3} defaultSize={24} minSize={18} maxSize={40} collapsible collapsedSize={0} onCollapse={() => setRightOpen(false)} onExpand={() => setRightOpen(true)}>
+              <aside aria-label="Layers and inspector" className="h-full min-w-[260px] overflow-hidden bg-[var(--studio-panel)]">
+                {/* Layers sit above the inspector so widgets can be dragged from the library straight onto a layer row. */}
+                <PanelGroup direction="vertical">
+                  <Panel id="layers" order={1} defaultSize={38} minSize={15}>
+                    <section aria-label="Layers" className="flex h-full flex-col">
+                      <PanelHeader title="Layers" />
+                      <div className="min-h-0 flex-1">
+                        <WidgetTree />
+                      </div>
+                    </section>
+                  </Panel>
+                  <PanelResizeHandle className="studio-resize-handle" aria-label="Resize layers" />
+                  <Panel id="inspector" order={2} defaultSize={62} minSize={20}>
+                    <section aria-label="Inspector" className="h-full">
+                      <InspectorPanel />
+                    </section>
+                  </Panel>
+                </PanelGroup>
               </aside>
             </Panel>
           </PanelGroup>

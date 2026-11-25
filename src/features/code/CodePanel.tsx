@@ -1,5 +1,6 @@
 "use client";
 
+import { SimpleSelect } from "@/components/ui/select";
 import dynamic from "next/dynamic";
 import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -99,13 +100,13 @@ export function BottomPanel() {
         <div className="ml-auto flex items-center gap-1">
           {tab === "code" && file && (
             <>
-              <select aria-label="Generated file" className="studio-input h-7 w-auto max-w-[260px]" value={index} onChange={(e) => setFileIndex(Number(e.target.value))}>
-                {options.map(({ f, i }) => (
-                  <option key={f.path} value={i}>
-                    {f.path}
-                  </option>
-                ))}
-              </select>
+              <SimpleSelect
+                label="Generated file"
+                className="h-7 w-auto min-w-[160px] max-w-[260px]"
+                value={String(index)}
+                options={options.map(({ f, i }) => ({ value: String(i), label: f.path }))}
+                onValueChange={(v) => setFileIndex(Number(v))}
+              />
               <button
                 type="button"
                 className="studio-btn studio-btn-border"

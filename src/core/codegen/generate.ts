@@ -1,19 +1,34 @@
+import { z } from "zod";
 import type { Diagnostic } from "@/core/diagnostics";
 import {
+  colorValueSchema,
+  type Action,
+  dimensionSchema,
+  edgeInsetsSchema,
+  resolveExposure,
   validateInvariants,
   type ColorValue,
+  type ComponentDefinition,
+  type ExposableControlKind,
   type ProjectDocument,
   type ScreenDocument,
   type TextStyleProps,
   type WidgetNode,
+  type BoxDecoration,
 } from "@/core/document";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
+  CLIP,
   CROSS_AXIS,
+  KEYBOARD_TYPE_DART,
   MAIN_AXIS,
   MAIN_AXIS_SIZE,
   TEXT_ALIGN,
+  TEXT_DECORATION,
+  TEXT_FIELD_ALIGN,
   TEXT_OVERFLOW,
+  WRAP_ALIGNMENT,
+  WRAP_CROSS,
   dartAlignment,
   dartColorLiteral,
   dartDimension,
@@ -21,6 +36,7 @@ import {
   dartEnum,
   dartIcon,
   dartNumber,
+  dartRadius,
   dartString,
   toCamelCase,
   toPascalCase,
@@ -38,18 +54,63 @@ export type GenerateResult = { files: ExportFile[]; diagnostics: Diagnostic[] };
 
 const MATERIAL_IMPORT = "package:flutter/material.dart";
 const TOKENS_PATH = "lib/theme/app_tokens.dart";
+const GO_ROUTER_IMPORT = "package:go_router/go_router.dart";
+const ROUTER_PATH = "lib/router/app_router.dart";
+const THEME_PATH = "lib/theme/app_theme.dart";
+const APP_PATH = "lib/app.dart";
+const ACTIONS_PATH = "lib/actions/app_actions.dart";
+const ACTIONS_IMPORT = "../actions/app_actions.dart";
 const GENERATOR = "Flutter UI Studio";
 
+/** Dart parameter list of a generated action function. */
+type ActionSignature = "" | "bool? value" | "String value";
+
 type TokenNames = { colors: Map<string, string>; textStyles: Map<string, string> };
+
+/** One constructor parameter of a generated component class. */
+type ParamSpec = {
+  key: string;
+  /** Dart identifier. */
+  name: string;
+  kind: ExposableControlKind;
+  integer: boolean;
+  nodeId: string;
+  path: string;
+  /** Value stored in the definition; becomes the constructor default. */
+  current: unknown;
+};
 
 type Ctx = {
   doc: ProjectDocument;
   options: Required<GenerateOptions>;
   tokens: TokenNames;
   diagnostics: Diagnostic[];
+  /** Attribution for diagnostics emitted while generating the current file. */
   screenId: string;
+  componentId: string | undefined;
   usesTokens: boolean;
+  usedComponents: Set<string>;
+  /** The file being generated navigates with go_router (imports it). */
+  usesRouter: boolean;
+  /** Screen id → go_router path. */
+  routes: Map<string, string>;
+  /** Some file uses go_router, so the project needs the package and a router. */
+  routerUsed: boolean;
+  /** The file being generated calls generated action stubs. */
+  usesActions: boolean;
+  /** Every named function an action calls, with the Dart parameter type it must accept. Becomes `lib/actions/app_actions.dart`. */
+  actionStubs: Map<string, ActionSignature>;
+  classNames: Map<string, string>;
+  params: Map<string, ParamSpec[]>;
+  /** `${nodeId}\0${path}` → parameter name, only while generating a component body. */
+  bindings: Map<string, string> | null;
 };
+
+const bindKey = (nodeId: string, path: string) => `${nodeId}\u0000${path}`;
+
+function diagnose(ctx: Ctx, severity: Diagnostic["severity"], code: string, message: string, nodeId?: string): void {
+  ctx.diagnostics.push({ severity, code, message, nodeId, screenId: ctx.componentId ?? ctx.screenId });
+}
 
 function buildTokenNames(doc: ProjectDocument): TokenNames {
   const colors = new Map<string, string>();
@@ -65,32 +126,41 @@ function colorExpr(c: ColorValue, ctx: Ctx, nodeId: string): DartExpr {
   if ("hex" in c) return dartColorLiteral(c.hex);
   const name = ctx.tokens.colors.get(c.tokenId);
   if (!name) {
-    ctx.diagnostics.push({ severity: "error", code: "codegen/missing-token", message: `Unknown color token "${c.tokenId}"`, nodeId, screenId: ctx.screenId });
+    diagnose(ctx, "error", "codegen/missing-token", `Unknown color token "${c.tokenId}"`, nodeId);
     return raw("Colors.transparent");
   }
   ctx.usesTokens = true;
   return raw(`AppColors.${name}`);
 }
 
-function textStyleArgs(style: Omit<TextStyleProps, "tokenId">, ctx: Ctx, nodeId: string): DartArg[] {
+type Bind = (path: string) => string | undefined;
+
+function textStyleArgs(style: Omit<TextStyleProps, "tokenId">, ctx: Ctx, nodeId: string, bind?: Bind): DartArg[] {
   const args: DartArg[] = [];
-  if (style.fontSize !== undefined) args.push(named("fontSize", dartNumber(style.fontSize)));
+  const b = (field: string, make: () => DartExpr): DartExpr => {
+    const name = bind?.(`style.${field}`);
+    return name ? raw(name) : make();
+  };
+  if (style.fontSize !== undefined) args.push(named("fontSize", b("fontSize", () => dartNumber(style.fontSize as number))));
   if (style.fontWeight !== undefined) args.push(named("fontWeight", raw(`FontWeight.w${style.fontWeight}`)));
   if (style.fontStyle !== undefined) args.push(named("fontStyle", raw(`FontStyle.${style.fontStyle}`)));
-  if (style.color) args.push(named("color", colorExpr(style.color, ctx, nodeId)));
-  if (style.height !== undefined) args.push(named("height", dartNumber(style.height)));
-  if (style.letterSpacing !== undefined) args.push(named("letterSpacing", dartNumber(style.letterSpacing)));
+  if (style.fontFamily !== undefined) args.push(named("fontFamily", dartString(style.fontFamily)));
+  if (style.color) args.push(named("color", b("color", () => colorExpr(style.color as ColorValue, ctx, nodeId))));
+  if (style.decoration !== undefined) args.push(named("decoration", dartEnum("TextDecoration", style.decoration, TEXT_DECORATION)));
+  if (style.height !== undefined) args.push(named("height", b("height", () => dartNumber(style.height as number))));
+  if (style.letterSpacing !== undefined) args.push(named("letterSpacing", b("letterSpacing", () => dartNumber(style.letterSpacing as number))));
+  if (style.wordSpacing !== undefined) args.push(named("wordSpacing", b("wordSpacing", () => dartNumber(style.wordSpacing as number))));
   return args;
 }
 
-function textStyleExpr(style: TextStyleProps | undefined, ctx: Ctx, nodeId: string): DartExpr | null {
+function textStyleExpr(style: TextStyleProps | undefined, ctx: Ctx, nodeId: string, bind?: Bind): DartExpr | null {
   if (!style) return null;
   const { tokenId, ...own } = style;
-  const args = textStyleArgs(own, ctx, nodeId);
+  const args = textStyleArgs(own, ctx, nodeId, bind);
   if (tokenId) {
     const name = ctx.tokens.textStyles.get(tokenId);
     if (!name) {
-      ctx.diagnostics.push({ severity: "error", code: "codegen/missing-token", message: `Unknown text style token "${tokenId}"`, nodeId, screenId: ctx.screenId });
+      diagnose(ctx, "error", "codegen/missing-token", `Unknown text style token "${tokenId}"`, nodeId);
       return args.length ? call("TextStyle", args) : null;
     }
     ctx.usesTokens = true;
@@ -103,80 +173,203 @@ function childArg(node: WidgetNode, ctx: Ctx): DartArg[] {
   return node.children[0] ? [named("child", genNode(node.children[0], ctx))] : [];
 }
 
-function genChildren(node: WidgetNode, ctx: Ctx, axis: "Row" | "Column", spacing: number): DartArg[] {
+/** Interleaves `gap` between items (used where Flutter has no `spacing:` parameter). */
+function spaced(items: DartExpr[], gap: DartExpr | null): DartExpr[] {
+  if (!gap) return items;
+  const out: DartExpr[] = [];
+  items.forEach((item, i) => {
+    if (i > 0) out.push(gap);
+    out.push(item);
+  });
+  return out;
+}
+
+function childrenArg(node: WidgetNode, ctx: Ctx, gap: DartExpr | null = null): DartArg[] {
   if (node.children.length === 0) return [];
-  const items = node.children.map((c) => genNode(c, ctx));
-  if (spacing > 0 && ctx.options.spacing === "sizedBox") {
-    const gap = call("SizedBox", [named(axis === "Row" ? "width" : "height", dartNumber(spacing))]);
-    const spaced: DartExpr[] = [];
-    items.forEach((item, i) => {
-      if (i > 0) spaced.push(gap);
-      spaced.push(item);
-    });
-    return [named("children", list(spaced))];
+  return [named("children", list(spaced(node.children.map((c) => genNode(c, ctx)), gap)))];
+}
+
+function genDecoration(deco: BoxDecoration, ctx: Ctx, node: WidgetNode, bind: Bind): DartExpr | null {
+  const d: DartArg[] = [];
+  if (deco.color) d.push(named("color", bind("decoration.color") ? raw(bind("decoration.color") as string) : colorExpr(deco.color, ctx, node.id)));
+  if (deco.gradient) {
+    d.push(
+      named(
+        "gradient",
+        call("LinearGradient", [
+          named("begin", dartAlignment(deco.gradient.begin)),
+          named("end", dartAlignment(deco.gradient.end)),
+          named("colors", list([colorExpr(deco.gradient.from, ctx, node.id), colorExpr(deco.gradient.to, ctx, node.id)])),
+        ]),
+      ),
+    );
   }
-  return [named("children", list(items))];
+  if (deco.border) {
+    d.push(named("border", call("Border.all", [named("color", colorExpr(deco.border.color, ctx, node.id)), named("width", dartNumber(deco.border.width))])));
+  }
+  if (deco.borderRadius !== undefined) d.push(named("borderRadius", dartRadius(deco.borderRadius)));
+  if (deco.shape === "circle") d.push(named("shape", raw("BoxShape.circle")));
+  if (deco.boxShadow?.length) {
+    d.push(
+      named(
+        "boxShadow",
+        list(
+          deco.boxShadow.map((s) =>
+            call("BoxShadow", [
+              named("color", colorExpr(s.color, ctx, node.id)),
+              named("offset", call("Offset", [positional(dartNumber(s.offsetX)), positional(dartNumber(s.offsetY))])),
+              named("blurRadius", dartNumber(s.blurRadius)),
+              named("spreadRadius", dartNumber(s.spreadRadius)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+  return d.length ? call("BoxDecoration", d) : null;
+}
+
+const BUTTON_CLASS = { elevated: "ElevatedButton", filled: "FilledButton", outlined: "OutlinedButton", text: "TextButton" } as const;
+const ICON_BUTTON_CTOR = { standard: "IconButton", filled: "IconButton.filled", filledTonal: "IconButton.filledTonal", outlined: "IconButton.outlined" } as const;
+
+/** An action as Dart: `call` is the invocation (`context.push('/a')`, `onLogin()`); `tearOff` is set for named functions (`onLogin`). */
+type ResolvedAction = { call: string; tearOff?: string };
+
+/**
+ * Resolves an action. Navigation uses go_router through the `context` of the enclosing `build`; named functions are
+ * stubs generated into `lib/actions/app_actions.dart`. `null` when the target cannot be resolved (already diagnosed).
+ */
+function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nodeId: string): ResolvedAction | null {
+  switch (action.type) {
+    case "back":
+      ctx.usesRouter = true;
+      ctx.routerUsed = true;
+      return { call: "context.pop()" };
+    case "navigate": {
+      const path = ctx.routes.get(action.screenId);
+      if (!path) {
+        diagnose(ctx, "error", "codegen/missing-screen", `Action navigates to unknown screen "${action.screenId}"; exported without an action.`, nodeId);
+        return null;
+      }
+      ctx.usesRouter = true;
+      ctx.routerUsed = true;
+      return { call: `context.${action.mode === "replace" ? "pushReplacement" : "push"}(${printExpr(dartString(path), 0, 0)})` };
+    }
+    case "call": {
+      const known = ctx.actionStubs.get(action.name);
+      if (known !== undefined && known !== signature) {
+        diagnose(
+          ctx,
+          "error",
+          "codegen/action-signature",
+          `Function "${action.name}" is used with different parameter lists ("${known || "none"}" and "${signature || "none"}"); give each widget kind its own function name.`,
+          nodeId,
+        );
+      } else {
+        ctx.actionStubs.set(action.name, signature);
+      }
+      ctx.usesActions = true;
+      return { call: `${action.name}(${signature === "" ? "" : "value"})`, tearOff: action.name };
+    }
+  }
+}
+
+/** The callback for an action, or `fallback` (an empty closure) when the widget has none. */
+function actionExpr(action: Action | undefined, signature: ActionSignature, fallback: string, ctx: Ctx, nodeId: string): string {
+  if (!action) return fallback;
+  const resolved = resolveAction(action, signature, ctx, nodeId);
+  return resolved ? (resolved.tearOff ?? `() => ${resolved.call}`) : fallback;
 }
 
 function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
+  const bind: Bind = (path) => ctx.bindings?.get(bindKey(node.id, path));
+  /** The bound parameter name when `path` is a component parameter, else the literal expression. */
+  const v = (path: string, make: () => DartExpr): DartExpr => {
+    const name = bind(path);
+    return name ? raw(name) : make();
+  };
+  /** A boolean as Dart source: a literal, or the bound parameter. */
+  const flag = (path: string, value: boolean): string => bind(path) ?? String(value);
+  const handler = (path: string, value: boolean, closure: string): DartExpr => {
+    const name = bind(path);
+    return raw(name ? `${name} ? ${closure} : null` : value ? closure : "null");
+  };
+  /** The Dart callback for an action, or `fallback` (an empty closure) when the widget has none. */
+  const act = (action: Action | undefined, signature: ActionSignature, fallback: string): string => actionExpr(action, signature, fallback, ctx, node.id);
+
   switch (node.type) {
     case "Text": {
       const p = node.props;
-      const args: DartArg[] = [positional(dartString(p.text))];
-      const style = textStyleExpr(p.style, ctx, node.id);
+      const args: DartArg[] = [positional(v("text", () => dartString(p.text)))];
+      const style = textStyleExpr(p.style, ctx, node.id, bind);
       if (style) args.push(named("style", style));
       if (p.textAlign) args.push(named("textAlign", dartEnum("TextAlign", p.textAlign, TEXT_ALIGN)));
-      if (p.maxLines !== undefined) args.push(named("maxLines", dartNumber(p.maxLines)));
+      if (p.maxLines !== undefined) args.push(named("maxLines", v("maxLines", () => dartNumber(p.maxLines as number))));
       if (p.overflow) args.push(named("overflow", dartEnum("TextOverflow", p.overflow, TEXT_OVERFLOW)));
+      if (p.softWrap !== undefined) args.push(named("softWrap", raw(flag("softWrap", p.softWrap))));
+      if (p.semanticsLabel !== undefined) args.push(named("semanticsLabel", v("semanticsLabel", () => dartString(p.semanticsLabel as string))));
       return call("Text", args);
     }
     case "Icon": {
       const p = node.props;
       const args: DartArg[] = [positional(dartIcon(p.icon))];
-      if (p.size !== undefined) args.push(named("size", dartNumber(p.size)));
-      if (p.color) args.push(named("color", colorExpr(p.color, ctx, node.id)));
+      if (p.size !== undefined) args.push(named("size", v("size", () => dartNumber(p.size as number))));
+      if (p.color) args.push(named("color", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
+      if (p.semanticLabel !== undefined) args.push(named("semanticLabel", v("semanticLabel", () => dartString(p.semanticLabel as string))));
       return call("Icon", args);
     }
     case "Button": {
-      const { variant, label, enabled } = node.props;
-      const name = { elevated: "ElevatedButton", filled: "FilledButton", outlined: "OutlinedButton", text: "TextButton" }[variant];
-      return call(name, [named("onPressed", raw(enabled ? "() {}" : "null")), named("child", call("Text", [positional(dartString(label))]))]);
+      const p = node.props;
+      const cls = BUTTON_CLASS[p.variant];
+      const style: DartArg[] = [];
+      if (p.backgroundColor) style.push(named("backgroundColor", v("backgroundColor", () => colorExpr(p.backgroundColor as ColorValue, ctx, node.id))));
+      if (p.foregroundColor) style.push(named("foregroundColor", v("foregroundColor", () => colorExpr(p.foregroundColor as ColorValue, ctx, node.id))));
+      if (p.elevation !== undefined) style.push(named("elevation", v("elevation", () => dartNumber(p.elevation as number))));
+      if (p.padding) style.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
+      if (p.minWidth !== undefined || p.minHeight !== undefined) {
+        const w = p.minWidth === undefined ? raw("64") : v("minWidth", () => dartDimension(p.minWidth as NonNullable<typeof p.minWidth>));
+        const h = p.minHeight === undefined ? raw("40") : v("minHeight", () => dartDimension(p.minHeight as NonNullable<typeof p.minHeight>));
+        style.push(named("minimumSize", call("Size", [positional(w), positional(h)])));
+      }
+      if (p.fontSize !== undefined || p.fontWeight !== undefined) {
+        const t: DartArg[] = [];
+        if (p.fontSize !== undefined) t.push(named("fontSize", v("fontSize", () => dartNumber(p.fontSize as number))));
+        if (p.fontWeight !== undefined) t.push(named("fontWeight", raw(`FontWeight.w${p.fontWeight}`)));
+        style.push(named("textStyle", call("TextStyle", t)));
+      }
+      if (p.side) style.push(named("side", call("BorderSide", [named("color", colorExpr(p.side.color, ctx, node.id)), named("width", dartNumber(p.side.width))])));
+      if (p.borderRadius !== undefined) {
+        style.push(named("shape", call("RoundedRectangleBorder", [named("borderRadius", call("BorderRadius.circular", [positional(v("borderRadius", () => dartNumber(p.borderRadius as number)))]))])));
+      }
+      const label = call("Text", [positional(v("label", () => dartString(p.label)))]);
+      const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act(p.onPressed, "", "() {}")))];
+      if (style.length) args.push(named("style", call(`${cls}.styleFrom`, style)));
+      if (p.icon) {
+        args.push(named("icon", iconExpr(p.icon, ctx, node.id, { color: p.iconColor, size: p.iconSize })), named("label", label));
+        return call(`${cls}.icon`, args);
+      }
+      args.push(named("child", label));
+      return call(cls, args);
     }
     case "Container": {
       const p = node.props;
       const args: DartArg[] = [];
-      if (p.width !== undefined) args.push(named("width", dartDimension(p.width)));
-      if (p.height !== undefined) args.push(named("height", dartDimension(p.height)));
-      if (p.margin) args.push(named("margin", dartEdgeInsets(p.margin)));
-      if (p.padding) args.push(named("padding", dartEdgeInsets(p.padding)));
-      if (p.alignment) args.push(named("alignment", dartAlignment(p.alignment)));
-      const deco = p.decoration;
-      if (deco) {
-        const d: DartArg[] = [];
-        if (deco.color) d.push(named("color", colorExpr(deco.color, ctx, node.id)));
-        if (deco.border) {
-          d.push(named("border", call("Border.all", [named("color", colorExpr(deco.border.color, ctx, node.id)), named("width", dartNumber(deco.border.width))])));
+      if (p.width !== undefined) args.push(named("width", v("width", () => dartDimension(p.width as NonNullable<typeof p.width>))));
+      if (p.height !== undefined) args.push(named("height", v("height", () => dartDimension(p.height as NonNullable<typeof p.height>))));
+      if (p.constraints) {
+        const c: DartArg[] = [];
+        for (const key of ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const) {
+          const value = p.constraints[key];
+          if (value !== undefined) c.push(named(key, v(`constraints.${key}`, () => dartDimension(value))));
         }
-        if (deco.borderRadius !== undefined) d.push(named("borderRadius", call("BorderRadius.circular", [positional(dartNumber(deco.borderRadius))])));
-        if (deco.boxShadow?.length) {
-          d.push(
-            named(
-              "boxShadow",
-              list(
-                deco.boxShadow.map((s) =>
-                  call("BoxShadow", [
-                    named("color", colorExpr(s.color, ctx, node.id)),
-                    named("offset", call("Offset", [positional(dartNumber(s.offsetX)), positional(dartNumber(s.offsetY))])),
-                    named("blurRadius", dartNumber(s.blurRadius)),
-                    named("spreadRadius", dartNumber(s.spreadRadius)),
-                  ]),
-                ),
-              ),
-            ),
-          );
-        }
-        if (d.length) args.push(named("decoration", call("BoxDecoration", d)));
+        if (c.length) args.push(named("constraints", call("BoxConstraints", c)));
       }
+      if (p.margin) args.push(named("margin", v("margin", () => dartEdgeInsets(p.margin as NonNullable<typeof p.margin>))));
+      if (p.padding) args.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
+      if (p.alignment) args.push(named("alignment", dartAlignment(p.alignment)));
+      const deco = p.decoration ? genDecoration(p.decoration, ctx, node, bind) : null;
+      if (deco) args.push(named("decoration", deco));
+      if (p.clipBehavior && p.clipBehavior !== "none") args.push(named("clipBehavior", dartEnum("Clip", p.clipBehavior, CLIP)));
       args.push(...childArg(node, ctx));
       return call("Container", args);
     }
@@ -187,83 +380,419 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.mainAxisAlignment !== "start") args.push(named("mainAxisAlignment", dartEnum("MainAxisAlignment", p.mainAxisAlignment, MAIN_AXIS)));
       if (p.crossAxisAlignment !== "center") args.push(named("crossAxisAlignment", dartEnum("CrossAxisAlignment", p.crossAxisAlignment, CROSS_AXIS)));
       if (p.mainAxisSize !== "max") args.push(named("mainAxisSize", dartEnum("MainAxisSize", p.mainAxisSize, MAIN_AXIS_SIZE)));
-      if (p.spacing > 0 && ctx.options.spacing === "parameter") args.push(named("spacing", dartNumber(p.spacing)));
-      args.push(...genChildren(node, ctx, node.type, p.spacing));
+      const spacingBound = bind("spacing");
+      const useParam = ctx.options.spacing === "parameter";
+      if ((p.spacing > 0 || spacingBound) && useParam) args.push(named("spacing", v("spacing", () => dartNumber(p.spacing))));
+      const gap =
+        !useParam && (p.spacing > 0 || spacingBound)
+          ? call("SizedBox", [named(node.type === "Row" ? "width" : "height", v("spacing", () => dartNumber(p.spacing)))])
+          : null;
+      args.push(...childrenArg(node, ctx, gap));
       return call(node.type, args);
     }
     case "Padding":
-      return call("Padding", [named("padding", dartEdgeInsets(node.props.padding)), ...childArg(node, ctx)]);
+      return call("Padding", [named("padding", v("padding", () => dartEdgeInsets(node.props.padding))), ...childArg(node, ctx)]);
     case "SizedBox": {
       const args: DartArg[] = [];
-      if (node.props.width !== undefined) args.push(named("width", dartDimension(node.props.width)));
-      if (node.props.height !== undefined) args.push(named("height", dartDimension(node.props.height)));
+      const { width, height } = node.props;
+      if (width !== undefined) args.push(named("width", v("width", () => dartDimension(width))));
+      if (height !== undefined) args.push(named("height", v("height", () => dartDimension(height))));
       args.push(...childArg(node, ctx));
       return call("SizedBox", args);
     }
-    case "Center":
-      return call("Center", childArg(node, ctx));
-    case "Align":
-      return call("Align", [named("alignment", dartAlignment(node.props.alignment)), ...childArg(node, ctx)]);
+    case "Center": {
+      const { widthFactor, heightFactor } = node.props;
+      const args: DartArg[] = [];
+      if (widthFactor !== undefined) args.push(named("widthFactor", v("widthFactor", () => dartNumber(widthFactor))));
+      if (heightFactor !== undefined) args.push(named("heightFactor", v("heightFactor", () => dartNumber(heightFactor))));
+      return call("Center", [...args, ...childArg(node, ctx)]);
+    }
+    case "Align": {
+      const { widthFactor, heightFactor } = node.props;
+      const args: DartArg[] = [named("alignment", dartAlignment(node.props.alignment))];
+      if (widthFactor !== undefined) args.push(named("widthFactor", v("widthFactor", () => dartNumber(widthFactor))));
+      if (heightFactor !== undefined) args.push(named("heightFactor", v("heightFactor", () => dartNumber(heightFactor))));
+      return call("Align", [...args, ...childArg(node, ctx)]);
+    }
     case "Stack": {
       const args: DartArg[] = [];
       if (node.props.alignment !== "topLeft") args.push(named("alignment", dartAlignment(node.props.alignment)));
       if (node.props.fit === "expand") args.push(named("fit", raw("StackFit.expand")));
-      if (node.children.length) args.push(named("children", list(node.children.map((c) => genNode(c, ctx)))));
+      if (node.props.clipBehavior) args.push(named("clipBehavior", dartEnum("Clip", node.props.clipBehavior, CLIP)));
+      args.push(...childrenArg(node, ctx));
       return call("Stack", args);
     }
     case "Positioned": {
       const p = node.props;
       const args: DartArg[] = [];
       for (const key of ["left", "top", "right", "bottom", "width", "height"] as const) {
-        const v = p[key];
-        if (v !== undefined) args.push(named(key, dartNumber(v)));
+        const value = p[key];
+        if (value !== undefined) args.push(named(key, v(key, () => dartNumber(value))));
       }
       return call("Positioned", [...args, ...childArg(node, ctx)]);
     }
-    case "Expanded":
-      return call("Expanded", [...(node.props.flex !== 1 ? [named("flex", dartNumber(node.props.flex))] : []), ...childArg(node, ctx)]);
+    case "Expanded": {
+      const flex = node.props.flex;
+      return call("Expanded", [...(flex !== 1 || bind("flex") ? [named("flex", v("flex", () => dartNumber(flex)))] : []), ...childArg(node, ctx)]);
+    }
     case "Flexible": {
       const args: DartArg[] = [];
-      if (node.props.flex !== 1) args.push(named("flex", dartNumber(node.props.flex)));
+      if (node.props.flex !== 1 || bind("flex")) args.push(named("flex", v("flex", () => dartNumber(node.props.flex))));
       if (node.props.fit === "tight") args.push(named("fit", raw("FlexFit.tight")));
       return call("Flexible", [...args, ...childArg(node, ctx)]);
     }
     case "Spacer":
-      return call("Spacer", node.props.flex !== 1 ? [named("flex", dartNumber(node.props.flex))] : []);
+      return call("Spacer", node.props.flex !== 1 || bind("flex") ? [named("flex", v("flex", () => dartNumber(node.props.flex)))] : []);
+    case "Divider": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      if (p.height !== undefined) args.push(named("height", v("height", () => dartNumber(p.height as number))));
+      if (p.thickness !== undefined) args.push(named("thickness", v("thickness", () => dartNumber(p.thickness as number))));
+      if (p.indent !== undefined) args.push(named("indent", v("indent", () => dartNumber(p.indent as number))));
+      if (p.endIndent !== undefined) args.push(named("endIndent", v("endIndent", () => dartNumber(p.endIndent as number))));
+      if (p.color) args.push(named("color", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
+      return call("Divider", args);
+    }
+    case "IconButton": {
+      const p = node.props;
+      const args: DartArg[] = [named("onPressed", handler("enabled", p.enabled, act(p.onPressed, "", "() {}"))), named("icon", call("Icon", [positional(dartIcon(p.icon))]))];
+      if (p.size !== undefined) args.push(named("iconSize", v("size", () => dartNumber(p.size as number))));
+      if (p.color) args.push(named("color", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
+      if (p.tooltip !== undefined) args.push(named("tooltip", v("tooltip", () => dartString(p.tooltip as string))));
+      return call(ICON_BUTTON_CTOR[p.variant], args);
+    }
+    case "TextField": {
+      const p = node.props;
+      const d: DartArg[] = [];
+      if (p.labelText !== undefined) d.push(named("labelText", v("labelText", () => dartString(p.labelText as string))));
+      if (p.hintText !== undefined) d.push(named("hintText", v("hintText", () => dartString(p.hintText as string))));
+      if (p.helperText !== undefined) d.push(named("helperText", v("helperText", () => dartString(p.helperText as string))));
+      if (p.errorText !== undefined) d.push(named("errorText", v("errorText", () => dartString(p.errorText as string))));
+      if (p.prefixIcon) d.push(named("prefixIcon", iconExpr(p.prefixIcon, ctx, node.id, { color: p.prefixIconColor })));
+      if (p.suffixIcon) d.push(named("suffixIcon", iconExpr(p.suffixIcon, ctx, node.id, { color: p.suffixIconColor })));
+      if (p.border === "outline") d.push(named("border", call("OutlineInputBorder")));
+      if (p.border === "none") d.push(named("border", raw("InputBorder.none")));
+      if (p.filled) d.push(named("filled", raw("true")));
+      if (p.fillColor) d.push(named("fillColor", v("fillColor", () => colorExpr(p.fillColor as ColorValue, ctx, node.id))));
+      const args: DartArg[] = [];
+      if (d.length) args.push(named("decoration", call("InputDecoration", d)));
+      if (p.obscureText || bind("obscureText")) args.push(named("obscureText", raw(flag("obscureText", p.obscureText))));
+      if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
+      if (p.keyboardType) args.push(named("keyboardType", raw(KEYBOARD_TYPE_DART[p.keyboardType])));
+      if (p.minLines !== undefined) args.push(named("minLines", v("minLines", () => dartNumber(p.minLines as number))));
+      if (p.maxLines !== undefined) args.push(named("maxLines", v("maxLines", () => dartNumber(p.maxLines as number))));
+      if (p.textAlign) args.push(named("textAlign", dartEnum("TextAlign", p.textAlign, TEXT_FIELD_ALIGN)));
+      if (p.onChanged) args.push(named("onChanged", raw(act(p.onChanged, "String value", "null"))));
+      if (p.onSubmitted) args.push(named("onSubmitted", raw(act(p.onSubmitted, "String value", "null"))));
+      return call("TextField", args);
+    }
+    case "Checkbox": {
+      const p = node.props;
+      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "bool? value", "(value) {}")))];
+      if (p.activeColor) args.push(named("activeColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
+      return call("Checkbox", args);
+    }
+    case "Switch": {
+      const p = node.props;
+      const args: DartArg[] = [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act(p.onChanged, "bool? value", "(value) {}")))];
+      if (p.activeColor) args.push(named("activeTrackColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
+      return call("Switch", args);
+    }
+    case "Card": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      if (p.color) args.push(named("color", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
+      if (p.elevation !== undefined) args.push(named("elevation", v("elevation", () => dartNumber(p.elevation as number))));
+      if (p.margin) args.push(named("margin", v("margin", () => dartEdgeInsets(p.margin as NonNullable<typeof p.margin>))));
+      if (p.borderRadius !== undefined) args.push(named("shape", call("RoundedRectangleBorder", [named("borderRadius", dartRadius(p.borderRadius))])));
+      if (p.clipBehavior && p.clipBehavior !== "none") args.push(named("clipBehavior", dartEnum("Clip", p.clipBehavior, CLIP)));
+      return call("Card", [...args, ...childArg(node, ctx)]);
+    }
+    case "Opacity":
+      return call("Opacity", [named("opacity", v("opacity", () => dartNumber(node.props.opacity))), ...childArg(node, ctx)]);
+    case "AspectRatio":
+      return call("AspectRatio", [named("aspectRatio", v("aspectRatio", () => dartNumber(node.props.aspectRatio))), ...childArg(node, ctx)]);
+    case "Wrap": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      if (p.direction === "vertical") args.push(named("direction", raw("Axis.vertical")));
+      if (p.alignment !== "start") args.push(named("alignment", dartEnum("WrapAlignment", p.alignment, WRAP_ALIGNMENT)));
+      if (p.runAlignment !== "start") args.push(named("runAlignment", dartEnum("WrapAlignment", p.runAlignment, WRAP_ALIGNMENT)));
+      if (p.crossAxisAlignment !== "start") args.push(named("crossAxisAlignment", dartEnum("WrapCrossAlignment", p.crossAxisAlignment, WRAP_CROSS)));
+      if (p.spacing > 0 || bind("spacing")) args.push(named("spacing", v("spacing", () => dartNumber(p.spacing))));
+      if (p.runSpacing > 0 || bind("runSpacing")) args.push(named("runSpacing", v("runSpacing", () => dartNumber(p.runSpacing))));
+      args.push(...childrenArg(node, ctx));
+      return call("Wrap", args);
+    }
+    case "ListView": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      if (p.scrollDirection === "horizontal") args.push(named("scrollDirection", raw("Axis.horizontal")));
+      if (p.padding) args.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
+      if (p.shrinkWrap) args.push(named("shrinkWrap", raw("true")));
+      const gap = p.itemSpacing > 0 ? call("SizedBox", [named(p.scrollDirection === "horizontal" ? "width" : "height", dartNumber(p.itemSpacing))]) : null;
+      args.push(...childrenArg(node, ctx, gap));
+      return call("ListView", args);
+    }
+    case "SingleChildScrollView": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      if (p.scrollDirection === "horizontal") args.push(named("scrollDirection", raw("Axis.horizontal")));
+      if (p.padding) args.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
+      return call("SingleChildScrollView", [...args, ...childArg(node, ctx)]);
+    }
+    case "GridView": {
+      const p = node.props;
+      const args: DartArg[] = [named("crossAxisCount", dartNumber(p.crossAxisCount))];
+      if (p.scrollDirection === "horizontal") args.push(named("scrollDirection", raw("Axis.horizontal")));
+      if (p.mainAxisSpacing > 0) args.push(named("mainAxisSpacing", dartNumber(p.mainAxisSpacing)));
+      if (p.crossAxisSpacing > 0) args.push(named("crossAxisSpacing", dartNumber(p.crossAxisSpacing)));
+      if (p.childAspectRatio !== 1) args.push(named("childAspectRatio", dartNumber(p.childAspectRatio)));
+      if (p.padding) args.push(named("padding", v("padding", () => dartEdgeInsets(p.padding as NonNullable<typeof p.padding>))));
+      if (p.shrinkWrap) args.push(named("shrinkWrap", raw("true")));
+      args.push(...childrenArg(node, ctx));
+      return call("GridView.count", args);
+    }
+    case "ComponentInstance":
+      return genInstance(node, ctx);
     case "Unsupported":
-      ctx.diagnostics.push({
-        severity: "warning",
-        code: "codegen/unsupported-widget",
-        message: `Widget type "${node.originalType}" is not supported; exported as an empty SizedBox.shrink().`,
-        nodeId: node.id,
-        screenId: ctx.screenId,
-      });
+      diagnose(ctx, "warning", "codegen/unsupported-widget", `Widget type "${node.originalType}" is not supported; exported as an empty SizedBox.shrink().`, node.id);
       return call("SizedBox.shrink");
   }
 }
 
-function screenClassNames(doc: ProjectDocument): Map<string, string> {
+/* -------------------------------------------------------------- components */
+
+const PARAM_SCHEMAS: Record<ExposableControlKind, z.ZodType> = {
+  text: z.string(),
+  number: z.number().finite(),
+  boolean: z.boolean(),
+  color: colorValueSchema,
+  dimension: dimensionSchema,
+  edgeInsets: edgeInsetsSchema,
+};
+
+const PARAM_TYPE: Record<ExposableControlKind, string> = {
+  text: "String",
+  number: "double",
+  boolean: "bool",
+  color: "Color",
+  dimension: "double",
+  edgeInsets: "EdgeInsets",
+};
+
+function paramType(spec: ParamSpec): string {
+  return spec.kind === "number" && spec.integer ? "int" : PARAM_TYPE[spec.kind];
+}
+
+/** Dart expression for a parameter value; `null` (with a diagnostic) when the stored value has the wrong shape. */
+function paramValueExpr(spec: ParamSpec, value: unknown, ctx: Ctx, nodeId: string): DartExpr | null {
+  const parsed = PARAM_SCHEMAS[spec.kind].safeParse(value);
+  if (!parsed.success) {
+    diagnose(ctx, "error", "codegen/invalid-parameter", `Parameter "${spec.key}" has an invalid value; it was skipped.`, nodeId);
+    return null;
+  }
+  const data = parsed.data as never;
+  switch (spec.kind) {
+    case "text":
+      return dartString(data);
+    case "number":
+      return dartNumber(data);
+    case "boolean":
+      return raw(String(data));
+    case "color":
+      return colorExpr(data, ctx, nodeId);
+    case "dimension":
+      return dartDimension(data);
+    case "edgeInsets":
+      return dartEdgeInsets(data);
+  }
+}
+
+const RESERVED_MEMBERS = ["key", "build", "createElement", "hashCode", "runtimeType", "toString", "toStringShort", "noSuchMethod", "debugFillProperties"];
+
+function buildParams(component: ComponentDefinition): ParamSpec[] {
+  const taken = new Set(RESERVED_MEMBERS);
+  const out: ParamSpec[] = [];
+  for (const exposed of component.exposedProps) {
+    const res = resolveExposure(component, exposed);
+    if (!res.ok) continue;
+    const control = res.descriptor.control;
+    if (control.kind === "text" || control.kind === "number" || control.kind === "boolean" || control.kind === "color" || control.kind === "dimension" || control.kind === "edgeInsets") {
+      out.push({
+        key: exposed.key,
+        name: uniqueName(toCamelCase(exposed.key, "value"), taken),
+        kind: control.kind,
+        integer: control.kind === "number" && control.integer === true,
+        nodeId: exposed.target.nodeId,
+        path: exposed.target.prop,
+        current: res.current,
+      });
+    }
+  }
+  return out;
+}
+
+function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, ctx: Ctx): DartExpr {
+  const className = ctx.classNames.get(node.props.componentId);
+  const specs = ctx.params.get(node.props.componentId);
+  if (!className || !specs) {
+    diagnose(ctx, "error", "codegen/missing-component", `Component "${node.props.componentId}" does not exist; exported as an empty SizedBox.shrink().`, node.id);
+    return call("SizedBox.shrink");
+  }
+  ctx.usedComponents.add(node.props.componentId);
+  const args: DartArg[] = [];
+  for (const spec of specs) {
+    if (!(spec.key in node.props.overrides)) continue;
+    const expr = paramValueExpr(spec, node.props.overrides[spec.key], ctx, node.id);
+    if (expr) args.push(named(spec.name, expr));
+  }
+  return call(className, args);
+}
+
+/* ------------------------------------------------------------------- files */
+
+function uniqueClassNames(doc: ProjectDocument): { screens: Map<string, string>; components: Map<string, string> } {
   const taken = new Set<string>();
-  const names = new Map<string, string>();
+  const screens = new Map<string, string>();
+  const components = new Map<string, string>();
   doc.screens.forEach((s, i) => {
     let base = toPascalCase(s.name, `Screen${i + 1}`);
     if (!base.endsWith("Screen")) base += "Screen";
-    names.set(s.id, uniqueName(base, taken));
+    screens.set(s.id, uniqueName(base, taken));
   });
-  return names;
+  doc.components.forEach((c, i) => components.set(c.id, uniqueName(toPascalCase(c.name, `Component${i + 1}`), taken)));
+  return { screens, components };
+}
+
+/** `import` block: Material first, then a blank line and sorted relative imports. */
+function importBlock(ctx: Ctx, fromDir: "screens" | "widgets"): string[] {
+  const relative: string[] = [];
+  if (ctx.usesTokens) relative.push("../theme/app_tokens.dart");
+  for (const id of ctx.usedComponents) {
+    const file = `${toSnakeCase(ctx.classNames.get(id) ?? "")}.dart`;
+    relative.push(fromDir === "widgets" ? file : `../widgets/${file}`);
+  }
+  if (ctx.usesActions) relative.push(ACTIONS_IMPORT);
+  relative.sort();
+  const lines = [`import '${MATERIAL_IMPORT}';`];
+  if (ctx.usesRouter) lines.push(`import '${GO_ROUTER_IMPORT}';`);
+  if (relative.length) lines.push("", ...relative.map((r) => `import '${r}';`));
+  return lines;
+}
+
+function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string }): void {
+  ctx.screenId = owner.screenId ?? "";
+  ctx.componentId = owner.componentId;
+  ctx.usesTokens = false;
+  ctx.usedComponents = new Set();
+  ctx.usesRouter = false;
+  ctx.usesActions = false;
+}
+
+function iconExpr(icon: string, ctx?: Ctx, nodeId?: string, extra: { color?: ColorValue; size?: number } = {}): DartExpr {
+  const args: DartArg[] = [positional(dartIcon(icon as Parameters<typeof dartIcon>[0]))];
+  if (extra.size !== undefined) args.push(named("size", dartNumber(extra.size)));
+  if (extra.color && ctx && nodeId) args.push(named("color", colorExpr(extra.color, ctx, nodeId)));
+  return call("Icon", args);
+}
+
+/** A title `Text(...)` with an optional `style:` (theme text style and/or explicit fields). */
+function titleText(text: string, style: TextStyleProps | undefined, ctx: Ctx, nodeId: string): DartExpr {
+  const args: DartArg[] = [positional(dartString(text))];
+  const styleExpr = textStyleExpr(style, ctx, nodeId);
+  if (styleExpr) args.push(named("style", styleExpr));
+  return call("Text", args);
+}
+
+function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["appBar"]>, ctx: Ctx): DartExpr {
+  const args: DartArg[] = [];
+  if (bar.title !== "") args.push(named("title", titleText(bar.title, bar.titleStyle, ctx, screen.id)));
+  args.push(named("centerTitle", raw(String(bar.centerTitle))));
+  if (!bar.automaticallyImplyLeading) args.push(named("automaticallyImplyLeading", raw("false")));
+  if (bar.backgroundColor) args.push(named("backgroundColor", colorExpr(bar.backgroundColor, ctx, screen.id)));
+  if (bar.foregroundColor) args.push(named("foregroundColor", colorExpr(bar.foregroundColor, ctx, screen.id)));
+  if (bar.elevation !== undefined) args.push(named("elevation", dartNumber(bar.elevation)));
+  if (bar.actions.length > 0) {
+    args.push(
+      named(
+        "actions",
+        list(
+          bar.actions.map((a) => {
+            const b: DartArg[] = [named("onPressed", raw(actionExpr(a.onPressed, "", "() {}", ctx, screen.id))), named("icon", iconExpr(a.icon, ctx, screen.id, { color: a.color, size: a.size }))];
+            if (a.tooltip) b.push(named("tooltip", dartString(a.tooltip)));
+            return call("IconButton", b);
+          }),
+        ),
+      ),
+    );
+  }
+  return call("AppBar", args);
+}
+
+function genBottomNav(screen: ScreenDocument, nav: NonNullable<NonNullable<ScreenDocument["scaffold"]>["bottomNav"]>, ctx: Ctx): DartExpr {
+  const callbacks = nav.items.map((item) => (item.onTap ? actionExpr(item.onTap, "", "null", ctx, screen.id) : "null"));
+  const args: DartArg[] = [named("selectedIndex", raw(String(nav.selectedIndex)))];
+  if (callbacks.some((c) => c !== "null")) {
+    args.push(named("onDestinationSelected", raw(`(index) => <VoidCallback?>[${callbacks.join(", ")}][index]?.call()`)));
+  }
+  if (nav.backgroundColor) args.push(named("backgroundColor", colorExpr(nav.backgroundColor, ctx, screen.id)));
+  args.push(
+    named(
+      "destinations",
+      list(nav.items.map((item) => call("NavigationDestination", [
+          named("icon", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor, size: item.iconSize })),
+          ...(item.selectedIcon ? [named("selectedIcon", iconExpr(item.selectedIcon, ctx, screen.id, { color: item.iconColor, size: item.iconSize }))] : []),
+          named("label", dartString(item.label)),
+        ]))),
+    ),
+  );
+  return call("NavigationBar", args);
+}
+
+function genFab(screen: ScreenDocument, fab: NonNullable<NonNullable<ScreenDocument["scaffold"]>["fab"]>, ctx: Ctx): DartExpr {
+  const args: DartArg[] = [named("onPressed", raw(actionExpr(fab.onPressed, "", "() {}", ctx, screen.id)))];
+  if (fab.backgroundColor) args.push(named("backgroundColor", colorExpr(fab.backgroundColor, ctx, screen.id)));
+  if (fab.foregroundColor) args.push(named("foregroundColor", colorExpr(fab.foregroundColor, ctx, screen.id)));
+  if (fab.label) {
+    args.push(named("icon", iconExpr(fab.icon, ctx, screen.id, { size: fab.iconSize })), named("label", call("Text", [positional(dartString(fab.label))])));
+    return call("FloatingActionButton.extended", args);
+  }
+  args.push(named("child", iconExpr(fab.icon, ctx, screen.id, { size: fab.iconSize })));
+  return call("FloatingActionButton", args);
+}
+
+function genDrawer(screen: ScreenDocument, drawer: NonNullable<NonNullable<ScreenDocument["scaffold"]>["drawer"]>, ctx: Ctx): DartExpr {
+  const children: DartExpr[] = [];
+  if (drawer.title !== "") children.push(call("DrawerHeader", [named("child", titleText(drawer.title, drawer.titleStyle, ctx, screen.id))]));
+  for (const item of drawer.items) {
+    const resolved = item.onTap ? resolveAction(item.onTap, "", ctx, screen.id) : null;
+    // Close the drawer first, then run the action.
+    const onTap = resolved ? `() { Navigator.of(context).pop(); ${resolved.call}; }` : "() => Navigator.of(context).pop()";
+    children.push(call("ListTile", [named("leading", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor, size: item.iconSize })), named("title", call("Text", [positional(dartString(item.label))])), named("onTap", raw(onTap))]));
+  }
+  return call("Drawer", [named("child", call("ListView", [named("padding", raw("EdgeInsets.zero")), named("children", list(children))]))]);
 }
 
 function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx): ExportFile {
-  ctx.screenId = screen.id;
-  ctx.usesTokens = false;
-  const body = call("Scaffold", [named("body", call("SafeArea", [named("child", genNode(screen.root, ctx))]))]);
+  beginFile(ctx, { screenId: screen.id });
+  ctx.bindings = null;
+  const sc = screen.scaffold;
+  const scaffoldArgs: DartArg[] = [];
+  if (sc?.backgroundColor) scaffoldArgs.push(named("backgroundColor", colorExpr(sc.backgroundColor, ctx, screen.id)));
+  if (sc?.appBar) scaffoldArgs.push(named("appBar", genAppBar(screen, sc.appBar, ctx)));
+  if (sc?.drawer) scaffoldArgs.push(named("drawer", genDrawer(screen, sc.drawer, ctx)));
+  scaffoldArgs.push(named("body", call("SafeArea", [named("child", genNode(screen.root, ctx))])));
+  if (sc?.fab) {
+    scaffoldArgs.push(named("floatingActionButton", genFab(screen, sc.fab, ctx)));
+    if (sc.fab.location === "centerFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw("FloatingActionButtonLocation.centerFloat")));
+  }
+  if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", genBottomNav(screen, sc.bottomNav, ctx)));
+  const body = call("Scaffold", scaffoldArgs);
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
-  const imports = [`import '${MATERIAL_IMPORT}';`];
-  if (ctx.usesTokens) imports.push("", "import '../theme/app_tokens.dart';");
-
   const content = [
-    ...imports,
+    ...importBlock(ctx, "screens"),
     "",
     `class ${className} extends StatelessWidget {`,
     `  const ${className}({super.key});`,
@@ -276,6 +805,152 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     "",
   ].join("\n");
   return { path: `lib/screens/${toSnakeCase(className)}.dart`, content };
+}
+
+function generateComponentFile(component: ComponentDefinition, className: string, specs: ParamSpec[], ctx: Ctx): ExportFile {
+  beginFile(ctx, { componentId: component.id });
+  ctx.bindings = new Map(specs.map((s) => [bindKey(s.nodeId, s.path), s.name]));
+
+  const defaults = specs.map((s) => ({ spec: s, expr: paramValueExpr(s, s.current, ctx, s.nodeId) ?? raw("null") }));
+  const root = printExpr(genNode(component.root, ctx), 4, 4 + "return ".length);
+  ctx.bindings = null;
+
+  const ctor =
+    specs.length === 0
+      ? [`  const ${className}({super.key});`]
+      : [
+          `  const ${className}({`,
+          "    super.key,",
+          ...defaults.map(({ spec, expr }) => `    this.${spec.name} = ${printExpr(expr, 4, 4 + `this.${spec.name} = `.length)},`),
+          "  });",
+        ];
+  const fields = specs.map((s) => `  final ${paramType(s)} ${s.name};`);
+
+  const content = [
+    ...importBlock(ctx, "widgets"),
+    "",
+    `class ${className} extends StatelessWidget {`,
+    ...ctor,
+    ...(fields.length ? ["", ...fields] : []),
+    "",
+    "  @override",
+    "  Widget build(BuildContext context) {",
+    `    return ${root};`,
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  return { path: `lib/widgets/${toSnakeCase(className)}.dart`, content };
+}
+
+/** First screen is the app's home (`/`); the others get `/<file name without _screen>`. */
+function routePaths(doc: ProjectDocument, screenNames: Map<string, string>): Map<string, string> {
+  const paths = new Map<string, string>();
+  const taken = new Set<string>(["/"]);
+  doc.screens.forEach((screen, i) => {
+    if (i === 0) {
+      paths.set(screen.id, "/");
+      return;
+    }
+    const slug = toSnakeCase(screenNames.get(screen.id) ?? "").replace(/_screen$/, "") || `screen${i + 1}`;
+    let path = `/${slug}`;
+    for (let n = 2; taken.has(path); n += 1) path = `/${slug}${n}`;
+    taken.add(path);
+    paths.set(screen.id, path);
+  });
+  return paths;
+}
+
+const screenFile = (className: string | undefined) => `${toSnakeCase(className ?? "")}.dart`;
+
+function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
+  const imports = doc.screens.map((s) => `import '../screens/${screenFile(screenNames.get(s.id))}';`).sort();
+  const routes = doc.screens.map(
+    (s) => `    GoRoute(path: '${ctx.routes.get(s.id)}', builder: (context, state) => const ${screenNames.get(s.id)}()),`,
+  );
+  const content = [
+    `import '${GO_ROUTER_IMPORT}';`,
+    "",
+    ...imports,
+    "",
+    "/// One route per screen; the first screen is the home route.",
+    "final GoRouter appRouter = GoRouter(",
+    "  initialLocation: '/',",
+    "  routes: <RouteBase>[",
+    ...routes,
+    "  ],",
+    ");",
+    "",
+  ].join("\n");
+  return { path: ROUTER_PATH, content };
+}
+
+function generateThemeFile(theme: NonNullable<ProjectDocument["theme"]["app"]>): ExportFile {
+  const lines = [
+    `import '${MATERIAL_IMPORT}';`,
+    "",
+    "/// App-level Material theme, derived from a single seed color.",
+    "abstract final class AppTheme {",
+    `  static const Color seedColor = ${printExpr(dartColorLiteral(theme.seedColor), 2, 2 + "static const Color seedColor = ".length)};`,
+    `  static const ThemeMode themeMode = ThemeMode.${theme.themeMode};`,
+    "",
+    "  static ThemeData light() => _build(Brightness.light);",
+    "  static ThemeData dark() => _build(Brightness.dark);",
+    "",
+    "  static ThemeData _build(Brightness brightness) => ThemeData(",
+    `        useMaterial3: ${theme.useMaterial3},`,
+    "        colorScheme: ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness),",
+    ...(theme.fontFamily ? [`        fontFamily: ${printExpr(dartString(theme.fontFamily), 8, 8 + "fontFamily: ".length)},`] : []),
+    "      );",
+    "}",
+    "",
+  ];
+  return { path: THEME_PATH, content: lines.join("\n") };
+}
+
+function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames: Map<string, string>): ExportFile {
+  const theme = doc.theme.app;
+  const home = doc.screens[0];
+  const imports = [
+    ...(withRouter ? ["router/app_router.dart"] : [`screens/${screenFile(screenNames.get(home.id))}`]),
+    ...(theme ? ["theme/app_theme.dart"] : []),
+  ].sort();
+  const args = [
+    `      title: ${printExpr(dartString(doc.name), 6, 6 + "title: ".length)},`,
+    ...(theme ? ["      theme: AppTheme.light(),", "      darkTheme: AppTheme.dark(),", "      themeMode: AppTheme.themeMode,"] : []),
+    withRouter ? "      routerConfig: appRouter," : `      home: const ${screenNames.get(home.id)}(),`,
+  ];
+  const content = [
+    `import '${MATERIAL_IMPORT}';`,
+    "",
+    ...imports.map((i) => `import '${i}';`),
+    "",
+    "/// Root widget. Use it from `main()`: `runApp(const App());`",
+    "class App extends StatelessWidget {",
+    "  const App({super.key});",
+    "",
+    "  @override",
+    "  Widget build(BuildContext context) {",
+    `    return MaterialApp${withRouter ? ".router" : ""}(`,
+    ...args,
+    "    );",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  return { path: APP_PATH, content };
+}
+
+function generateActionsFile(stubs: Map<string, ActionSignature>): ExportFile {
+  const lines = [
+    "// Functions called by widget actions. Implement them here or move the logic into your own code.",
+    "// This file is regenerated on every export: copy your implementations out before exporting again.",
+    "",
+  ];
+  for (const [name, signature] of [...stubs].sort(([a], [b]) => a.localeCompare(b))) {
+    lines.push(`void ${name}(${signature}) {`, `  // TODO: implement ${name}`, "}", "");
+  }
+  return { path: ACTIONS_PATH, content: lines.join("\n") };
 }
 
 function generateTokensFile(doc: ProjectDocument, ctx: Ctx): ExportFile {
@@ -306,37 +981,66 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     code: "document/invalid",
     message: `${i.path}: ${i.message}`,
   }));
+  const names = uniqueClassNames(doc);
   const ctx: Ctx = {
     doc,
     options: { spacing: options.spacing ?? "parameter" },
     tokens: buildTokenNames(doc),
     diagnostics,
     screenId: "",
+    componentId: undefined,
     usesTokens: false,
+    usedComponents: new Set(),
+    usesRouter: false,
+    routes: routePaths(doc, names.screens),
+    routerUsed: false,
+    usesActions: false,
+    actionStubs: new Map(),
+    classNames: names.components,
+    params: new Map(doc.components.map((c) => [c.id, buildParams(c)])),
+    bindings: null,
   };
 
-  const classNames = screenClassNames(doc);
-  const files: ExportFile[] = doc.screens.map((s) => generateScreenFile(s, classNames.get(s.id) ?? "Screen", ctx));
+  const files: ExportFile[] = doc.screens.map((s) => generateScreenFile(s, names.screens.get(s.id) ?? "Screen", ctx));
+  const componentFiles = doc.components.map((c) =>
+    generateComponentFile(c, names.components.get(c.id) ?? "Component", ctx.params.get(c.id) ?? [], ctx),
+  );
+  files.push(...componentFiles);
 
   const hasTokens = doc.theme.colors.length > 0 || doc.theme.textStyles.length > 0;
   if (hasTokens) files.push(generateTokensFile(doc, ctx));
+  if (ctx.actionStubs.size > 0) files.push(generateActionsFile(ctx.actionStubs));
+  const withRouter = doc.screens.length > 1 || ctx.routerUsed;
+  if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
+  if (doc.theme.app) files.push(generateThemeFile(doc.theme.app));
+  if (withRouter || doc.theme.app) files.push(generateAppFile(doc, withRouter, names.screens));
 
+  const fileOf = (className: string | undefined, dir: string) => `lib/${dir}/${toSnakeCase(className ?? "")}.dart`;
   const manifest = {
     generator: GENERATOR,
     project: doc.name,
     minFlutterVersion: ctx.options.spacing === "parameter" ? "3.27" : "3.10",
-    dependencies: { flutter: "sdk", packages: [] as string[] },
+    dependencies: { flutter: "sdk", packages: withRouter ? ["go_router"] : [] },
     files: files.map((f) => f.path),
-    screens: doc.screens.map((s) => ({ name: s.name, class: classNames.get(s.id), file: files.find((f) => f.path.endsWith(`${toSnakeCase(classNames.get(s.id) ?? "")}.dart`))?.path })),
+    screens: doc.screens.map((s) => ({ name: s.name, class: names.screens.get(s.id), file: fileOf(names.screens.get(s.id), "screens") })),
+    routes: withRouter ? doc.screens.map((s) => ({ path: ctx.routes.get(s.id), class: names.screens.get(s.id) })) : [],
+    actions: [...ctx.actionStubs].sort(([a], [b]) => a.localeCompare(b)).map(([name, signature]) => ({ name, signature: `void ${name}(${signature})` })),
+    components: doc.components.map((c) => ({
+      name: c.name,
+      class: names.components.get(c.id),
+      file: fileOf(names.components.get(c.id), "widgets"),
+      parameters: (ctx.params.get(c.id) ?? []).map((p) => ({ key: p.key, name: p.name, type: paramType(p) })),
+    })),
   };
   files.push({ path: "flutter_ui_studio_manifest.json", content: `${JSON.stringify(manifest, null, 2)}\n` });
-  files.push({ path: "README.md", content: readme(doc, classNames, manifest.minFlutterVersion, hasTokens) });
+  files.push({ path: "README.md", content: readme(doc, names, manifest.minFlutterVersion, hasTokens, withRouter) });
 
   return { files, diagnostics: ctx.diagnostics };
 }
 
-function readme(doc: ProjectDocument, classNames: Map<string, string>, minFlutter: string, hasTokens: boolean): string {
-  const screens = doc.screens.map((s) => `- \`${classNames.get(s.id)}\` — ${s.name}`).join("\n");
+function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>, minFlutter: string, hasTokens: boolean, withRouter: boolean): string {
+  const screens = doc.screens.map((s) => `- \`${names.screens.get(s.id)}\` — ${s.name}`).join("\n");
+  const components = doc.components.map((c) => `- \`${names.components.get(c.id)}\` — ${c.name}`).join("\n");
   return [
     `# ${doc.name}`,
     "",
@@ -345,13 +1049,16 @@ function readme(doc: ProjectDocument, classNames: Map<string, string>, minFlutte
     "## Requirements",
     `- Flutter ${minFlutter} or newer (Material 3 buttons${minFlutter === "3.27" ? ", Row/Column \`spacing\`" : ""}).`,
     "- Dart 3 (for `abstract final class`).",
-    "- No additional packages.",
+    withRouter ? "- [`go_router`](https://pub.dev/packages/go_router): run `flutter pub add go_router`." : "- No additional packages.",
     "",
     "## Screens",
     screens,
     "",
+    doc.components.length ? `## Components\n${components}\n\nReusable widgets are in \`lib/widgets/\`; their constructor parameters are the component's exposed properties.\n` : "",
     hasTokens ? "Theme tokens are in `lib/theme/app_tokens.dart`.\n" : "",
-    "Every screen is wrapped in `Scaffold` + `SafeArea`. Button handlers are empty (`() {}`); wire them up in your app.",
+    "Every screen is wrapped in `Scaffold` + `SafeArea`. Widgets without an action have empty handlers (`() {}`).",
+    withRouter || doc.theme.app ? "Start the app with `runApp(const App());` (`lib/app.dart`)." + (withRouter ? " Navigation uses go_router routes from `lib/router/app_router.dart`: the first screen is `/`." : "") + (doc.theme.app ? " The Material theme (`ColorScheme.fromSeed`) is in `lib/theme/app_theme.dart`." : "") : "",
+    "Actions that call a named function use stubs in `lib/actions/app_actions.dart` (when present).",
     "",
   ].join("\n");
 }

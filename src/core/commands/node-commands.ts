@@ -1,13 +1,18 @@
 import { produce } from "immer";
 import {
   collectNodeIds,
+  findComponentCycle,
+  getComponent,
+  getPathValue,
   getPlacementError,
   isDescendantOrSelf,
   locateNodeInProject,
   nodeReferences,
   propsSchemas,
   regenerateIds,
+  validateInstance,
   validateSubtree,
+  walkNodes,
   type NodeEditorMeta,
   type ProjectDocument,
   type WidgetNode,
@@ -35,14 +40,21 @@ function allIds(doc: ProjectDocument): Set<string> {
 }
 
 /** Checks that every token/asset referenced by `node` exists in `doc`. */
-function referenceError(doc: ProjectDocument, node: WidgetNode): string | null {
+export function referenceError(doc: ProjectDocument, node: WidgetNode): string | null {
+  if (node.type === "ComponentInstance") {
+    const issues: { path: string; message: string }[] = [];
+    validateInstance(doc, node, "node", issues);
+    if (issues.length > 0) return issues[0].message;
+  }
   const refs = nodeReferences(node);
   const colors = new Set(doc.theme.colors.map((t) => t.id));
   const styles = new Set(doc.theme.textStyles.map((t) => t.id));
   const assets = new Set(doc.assets.map((a) => a.id));
+  const screens = new Set(doc.screens.map((s) => s.id));
   for (const id of refs.colorTokenIds) if (!colors.has(id)) return `unknown color token "${id}"`;
   for (const id of refs.textStyleTokenIds) if (!styles.has(id)) return `unknown text style token "${id}"`;
   for (const id of refs.assetIds) if (!assets.has(id)) return `unknown asset "${id}"`;
+  for (const id of refs.screenIds) if (!screens.has(id)) return `action navigates to unknown screen "${id}"`;
   return null;
 }
 
@@ -54,6 +66,31 @@ function subtreeReferenceError(doc: ProjectDocument, node: WidgetNode): string |
     if (err) return err;
   }
   return null;
+}
+
+/** A message when the document now contains a component that (transitively) contains itself. */
+export function cycleError(doc: ProjectDocument): string | null {
+  const cycle = findComponentCycle(doc);
+  if (!cycle) return null;
+  const names = cycle.map((id) => getComponent(doc, id)?.name ?? id);
+  return `A component cannot contain itself (${names.join(" → ")})`;
+}
+
+/** Drops parameters targeting any of `removedNodeIds` from a component, plus the matching overrides everywhere. */
+function pruneExposures(draft: ProjectDocument, componentId: string, removedNodeIds: ReadonlySet<string>): void {
+  const component = draft.components.find((c) => c.id === componentId);
+  if (!component) return;
+  const dropped = component.exposedProps.filter((e) => removedNodeIds.has(e.target.nodeId)).map((e) => e.key);
+  if (dropped.length === 0) return;
+  component.exposedProps = component.exposedProps.filter((e) => !dropped.includes(e.key));
+  const scrub = (root: WidgetNode) =>
+    walkNodes(root, (n) => {
+      if (n.type === "ComponentInstance" && n.props.componentId === componentId) {
+        for (const key of dropped) delete n.props.overrides[key];
+      }
+    });
+  draft.screens.forEach((s) => scrub(s.root));
+  draft.components.forEach((c) => scrub(c.root));
 }
 
 export type InsertNodeArgs = { parentId: string; node: WidgetNode; index?: number };
@@ -76,6 +113,8 @@ export function insertNode(doc: ProjectDocument, { parentId, node, index }: Inse
     const at = index === undefined ? loc.node.children.length : Math.max(0, Math.min(index, loc.node.children.length));
     loc.node.children.splice(at, 0, node);
   });
+  const cycle = cycleError(next);
+  if (cycle) return fail("cycle", cycle);
   return succeed(next, { label: `Add ${nodeLabel(node)}`, selectNodeId: node.id });
 }
 
@@ -92,6 +131,13 @@ export function setNodeProps(doc: ProjectDocument, nodeId: string, props: unknow
   }
   const refErr = referenceError(doc, { ...node, props: parsed.data } as WidgetNode);
   if (refErr) return fail("invalid-reference", refErr);
+  if (loc.owner.kind === "component") {
+    const component = getComponent(doc, loc.owner.id);
+    const orphaned = component?.exposedProps.find(
+      (e) => e.target.nodeId === nodeId && getPathValue(parsed.data, e.target.prop) === undefined,
+    );
+    if (orphaned) return fail("exposed-prop", `"${orphaned.label}" is a component parameter; remove the parameter before clearing this property`);
+  }
 
   const next = produce(doc, (draft) => {
     const target = locateNodeInProject(draft, nodeId);
@@ -146,11 +192,15 @@ export function updateNodeEditor(doc: ProjectDocument, nodeId: string, patch: Pa
 export function deleteNode(doc: ProjectDocument, nodeId: string): CommandResult {
   const loc = locateNodeInProject(doc, nodeId);
   if (!loc) return fail("not-found", `Node ${nodeId} not found`);
-  if (!loc.parent) return fail("root-protected", "A screen root cannot be deleted; reset the screen instead");
+  if (!loc.parent) return fail("root-protected", "A root widget cannot be deleted; delete the screen or component instead");
   const parentId = loc.parent.id;
+  // Parameters pointing into the deleted subtree go with it (and so do their instance overrides).
+  const removedIds = new Set<string>();
+  walkNodes(loc.node, (n) => void removedIds.add(n.id));
   const next = produce(doc, (draft) => {
     const target = locateNodeInProject(draft, nodeId);
     if (target?.parent) target.parent.children.splice(target.index, 1);
+    if (target?.owner.kind === "component") pruneExposures(draft, target.owner.id, removedIds);
   });
   return succeed(next, { label: `Delete ${nodeLabel(loc.node)}`, selectNodeId: parentId });
 }
@@ -179,6 +229,13 @@ export function moveNode(doc: ProjectDocument, { nodeId, newParentId, index }: M
   const parentLoc = locateNodeInProject(doc, newParentId);
   if (!parentLoc) return fail("not-found", `Parent ${newParentId} not found`);
   if (isDescendantOrSelf(loc.node, nodeId, newParentId)) return fail("cycle", "A node cannot be moved into itself or its descendants");
+  if (loc.owner.kind === "component" && !(parentLoc.owner.kind === "component" && parentLoc.owner.id === loc.owner.id)) {
+    const component = getComponent(doc, loc.owner.id);
+    const ids = new Set<string>();
+    walkNodes(loc.node, (n) => void ids.add(n.id));
+    const exposed = component?.exposedProps.find((e) => ids.has(e.target.nodeId));
+    if (exposed) return fail("exposed-prop", `"${exposed.label}" is a component parameter on this widget; remove the parameter before moving it out of the component`);
+  }
   const sameParent = loc.parent.id === newParentId;
   const existing = parentLoc.node.children.length - (sameParent ? 1 : 0);
   const placement = getPlacementError(parentLoc.node, loc.node.type === "Unsupported" ? loc.node.originalType : loc.node.type, existing);
@@ -193,6 +250,8 @@ export function moveNode(doc: ProjectDocument, { nodeId, newParentId, index }: M
     const at = Math.max(0, Math.min(index, dest.node.children.length));
     dest.node.children.splice(at, 0, moved);
   });
+  const cycle = cycleError(next);
+  if (cycle) return fail("cycle", cycle);
   return succeed(next, { label: `Move ${nodeLabel(loc.node)}`, selectNodeId: nodeId });
 }
 

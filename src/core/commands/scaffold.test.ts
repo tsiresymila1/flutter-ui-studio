@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { generateDart } from "@/core/codegen";
+import { createSampleProject, parseProject, scaffoldInsets, validateInvariants } from "@/core/document";
+import { createShowcaseProject } from "@/core/document/showcase-fixture";
+import { validateLayout } from "@/core/layout";
+import { deleteScreen, setScaffoldPart } from "./screen-commands";
+
+const doc = createShowcaseProject();
+const dart = (d = doc, path = "lib/screens/showcase_screen.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
+
+describe("scaffold document", () => {
+  it("the showcase scaffold is valid and survives a save/load round trip", () => {
+    expect(validateInvariants(doc)).toEqual([]);
+    const parsed = parseProject(JSON.parse(JSON.stringify(doc)));
+    expect(parsed.ok && parsed.value.screens[0].scaffold?.appBar?.title).toBe("Showcase");
+  });
+
+  it("adds, replaces and removes a part; removing the last part drops the scaffold", () => {
+    const base = createSampleProject();
+    const added = setScaffoldPart(base, base.screens[0].id, "appBar", { title: "Home", centerTitle: true, automaticallyImplyLeading: true, actions: [] });
+    if (!added.ok) throw new Error(added.error.message);
+    expect(added.doc.screens[0].scaffold?.appBar?.title).toBe("Home");
+    const removed = setScaffoldPart(added.doc, base.screens[0].id, "appBar", undefined);
+    expect(removed.ok && removed.doc.screens[0].scaffold).toBeUndefined();
+  });
+
+  it("strips cleared optional fields so the stored JSON stays plain", () => {
+    const id = doc.screens[0].id;
+    const result = setScaffoldPart(doc, id, "fab", { icon: "add", location: "endFloat", label: undefined, onPressed: undefined });
+    expect(result.ok && result.doc.screens[0].scaffold?.fab).toEqual({ icon: "add", location: "endFloat" });
+  });
+
+  it("enforces Flutter's NavigationBar rules", () => {
+    const id = doc.screens[0].id;
+    const item = { icon: "home", label: "Home" };
+    expect(setScaffoldPart(doc, id, "bottomNav", { selectedIndex: 0, items: [item] }).ok).toBe(false); // needs >= 2 destinations
+    expect(setScaffoldPart(doc, id, "bottomNav", { selectedIndex: 0, items: Array(6).fill(item) }).ok).toBe(false); // at most 5
+    expect(setScaffoldPart(doc, id, "bottomNav", { selectedIndex: 2, items: [item, item] }).ok).toBe(false); // selected out of range
+    expect(setScaffoldPart(doc, id, "bottomNav", { selectedIndex: 1, items: [item, item] }).ok).toBe(true);
+  });
+
+  it("rejects unknown icons, color tokens and screens", () => {
+    const id = doc.screens[0].id;
+    expect(setScaffoldPart(doc, id, "fab", { icon: "nope", location: "endFloat" }).ok).toBe(false);
+    expect(setScaffoldPart(doc, id, "backgroundColor", { tokenId: "tok_missing" }).ok).toBe(false);
+    const nav = setScaffoldPart(doc, id, "fab", { icon: "add", location: "endFloat", onPressed: { type: "navigate", screenId: "scr_nope", mode: "push" } });
+    expect(nav.ok).toBe(false);
+  });
+
+  it("flags an imported document whose scaffold navigates to a missing screen", () => {
+    const broken = structuredClone(doc);
+    broken.screens = broken.screens.filter((s) => s.id !== "scr_details");
+    expect(validateInvariants(broken).some((i) => i.path.endsWith("scaffold") && i.message.includes("scr_details"))).toBe(true);
+  });
+
+  it("deleting a screen clears scaffold navigation to it and keeps the rest", () => {
+    const result = deleteScreen(doc, "scr_details");
+    if (!result.ok) throw new Error(result.error.message);
+    const sc = result.doc.screens[0].scaffold;
+    expect(sc?.appBar?.actions[1].onPressed).toBeUndefined();
+    expect(sc?.appBar?.actions[0].onPressed).toEqual({ type: "call", name: "onSearch" });
+    expect(sc?.bottomNav?.items[1].onTap).toBeUndefined();
+    expect(validateInvariants(result.doc)).toEqual([]);
+  });
+});
+
+describe("scaffold layout", () => {
+  it("reserves the app bar and bottom bar heights", () => {
+    expect(scaffoldInsets(undefined)).toEqual({ top: 0, bottom: 0 });
+    expect(scaffoldInsets(doc.screens[0].scaffold)).toEqual({ top: 56, bottom: 80 });
+  });
+
+  it("makes a fixed-height child overflow once the chrome takes its room", () => {
+    const tall = createSampleProject();
+    tall.screens[0].root.children = [{ id: "tall", type: "SizedBox", props: { height: 700 }, children: [] }];
+    const overflows = (d: typeof tall) => validateLayout(d).filter((x) => x.code.includes("overflow")).length;
+    expect(overflows(tall)).toBe(0); // 852 - 44 - 34 = 774 >= 700
+    tall.screens[0].scaffold = {
+      appBar: { title: "T", centerTitle: false, automaticallyImplyLeading: true, actions: [] },
+      bottomNav: { selectedIndex: 0, items: [{ icon: "home", label: "A" }, { icon: "star", label: "B" }] },
+    };
+    expect(overflows(tall)).toBeGreaterThan(0); // 774 - 56 - 80 = 638 < 700
+  });
+});
+
+describe("scaffold codegen", () => {
+  it("emits the Material widgets in the matching Scaffold slots", () => {
+    const src = dart();
+    expect(src).toContain("backgroundColor: AppColors.surface");
+    expect(src).toContain("appBar: AppBar(");
+    expect(src).toContain("centerTitle: true");
+    expect(src).toContain("drawer: Drawer(");
+    expect(src).toContain("FloatingActionButton.extended(");
+    expect(src).toContain("bottomNavigationBar: NavigationBar(");
+    expect(src).toContain("NavigationDestination(icon: Icon(Icons.search), label: 'Details')");
+    expect(src).toContain("<VoidCallback?>[() => context.pushReplacement('/'), () => context.pushReplacement('/details'), onProfileTab][index]?.call()");
+  });
+
+  it("exports icon color, size and the selected icon of navigation destinations", () => {
+    const src = dart();
+    expect(src).toContain("icon: Icon(Icons.search, size: 28, color: AppColors.primary)");
+    expect(src).toContain("selectedIcon: Icon(Icons.dashboard)");
+  });
+
+  it("exports a styled title Text for the app bar and the drawer header", () => {
+    const src = dart().replace(/\s+/g, " ").replace(/\(\s/g, "(").replace(/,\s?\)/g, ")");
+    expect(src).toContain("title: Text('Showcase', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.primary))");
+    expect(src).toContain("DrawerHeader(child: Text('Menu', style: AppTextStyles.title.copyWith(fontSize: 26)))");
+  });
+
+  it("validates title text style tokens separately from color tokens", () => {
+    const id = doc.screens[0].id;
+    const appBar = { ...doc.screens[0].scaffold?.appBar, titleStyle: { tokenId: "tok_nope" } };
+    expect(setScaffoldPart(doc, id, "appBar", appBar).ok).toBe(false);
+    // `tok_title` is a text style (not a color token) and is accepted as a title style.
+    expect(setScaffoldPart(doc, id, "appBar", { ...appBar, titleStyle: { tokenId: "tok_title" } }).ok).toBe(true);
+  });
+
+  it("closes the drawer before running an item's action", () => {
+    expect(dart()).toContain("onTap: () { Navigator.of(context).pop(); onOpenSettings(); }");
+  });
+
+  it("generates stubs for functions called from the scaffold and no diagnostics", () => {
+    expect(generateDart(doc).diagnostics).toEqual([]);
+    const stubs = dart(doc, "lib/actions/app_actions.dart");
+    for (const name of ["onSearch", "onOpenSettings", "onProfileTab", "onCreate"]) expect(stubs).toContain(`void ${name}() {`);
+  });
+
+  it("a screen without scaffold keeps the plain Scaffold(body: ...)", () => {
+    const sample = createSampleProject();
+    expect(dart(sample, "lib/screens/home_screen.dart")).toMatch(/Scaffold\(\s*body:/);
+  });
+});

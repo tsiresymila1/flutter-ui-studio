@@ -3,21 +3,21 @@ import {
   hexToCss,
   resolveColorHex,
   resolveTextStyle,
+  selectableNodeId,
   type Alignment,
   type BoxDecoration,
   type ColorValue,
   type Dimension,
   type EdgeInsets,
+  type Radius,
   type ThemeDefinition,
   type WidgetNode,
 } from "@/core/document";
 import { childConstraints, measureFill, withFlexTightness, type Constraints } from "@/core/layout";
+import type { MaterialScheme } from "@/core/theme";
 import { PREVIEW_ICONS } from "./icons";
 
-export type RenderContext = { theme: ThemeDefinition };
-
-const ON_SURFACE = "#1C1B1F";
-const PRIMARY = "#6750A4";
+export type RenderContext = { theme: ThemeDefinition; scheme: MaterialScheme };
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
   const hex = resolveColorHex(c, ctx.theme);
@@ -55,13 +55,39 @@ function sizeValue(fixed: Dimension | undefined, fill: boolean, marginTotal: num
   return fallback;
 }
 
+const radiusCss = (r: Radius): string => (typeof r === "number" ? px(r) : `${r.topLeft}px ${r.topRight}px ${r.bottomRight}px ${r.bottomLeft}px`);
+
+/** Alignment as a vector in [-1, 1]². */
+const ALIGN_VECTOR: Record<Alignment, [number, number]> = {
+  topLeft: [-1, -1], topCenter: [0, -1], topRight: [1, -1],
+  centerLeft: [-1, 0], center: [0, 0], centerRight: [1, 0],
+  bottomLeft: [-1, 1], bottomCenter: [0, 1], bottomRight: [1, 1],
+};
+
+function gradientCss(from: string, to: string, begin: Alignment, end: Alignment): string {
+  const [bx, by] = ALIGN_VECTOR[begin];
+  const [ex, ey] = ALIGN_VECTOR[end];
+  const dx = ex - bx;
+  const dy = ey - by;
+  if (dx !== 0 && dy !== 0) return `linear-gradient(to ${dy > 0 ? "bottom" : "top"} ${dx > 0 ? "right" : "left"}, ${from}, ${to})`;
+  if (dx === 0 && dy === 0) return `linear-gradient(${from}, ${to})`;
+  const angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+  return `linear-gradient(${(angle + 360) % 360}deg, ${from}, ${to})`;
+}
+
 function decorationStyle(d: BoxDecoration | undefined, ctx: RenderContext): CSSProperties {
   if (!d) return {};
   const style: CSSProperties = {};
   const bg = color(d.color, ctx);
-  if (bg) style.background = bg;
+  if (bg) style.backgroundColor = bg;
+  if (d.gradient) {
+    const from = color(d.gradient.from, ctx, ctx.scheme.primary) ?? ctx.scheme.primary;
+    const to = color(d.gradient.to, ctx, ctx.scheme.primaryContainer) ?? ctx.scheme.primaryContainer;
+    style.backgroundImage = gradientCss(from, to, d.gradient.begin, d.gradient.end);
+  }
   if (d.border) style.border = `${d.border.width}px solid ${color(d.border.color, ctx, "#000")}`;
-  if (d.borderRadius !== undefined) style.borderRadius = px(d.borderRadius);
+  if (d.shape === "circle") style.borderRadius = "50%";
+  else if (d.borderRadius !== undefined) style.borderRadius = radiusCss(d.borderRadius);
   if (d.boxShadow?.length) {
     style.boxShadow = d.boxShadow
       .map((s) => `${s.offsetX}px ${s.offsetY}px ${s.blurRadius}px ${s.spreadRadius}px ${color(s.color, ctx, "rgba(0,0,0,.25)")}`)
@@ -70,9 +96,12 @@ function decorationStyle(d: BoxDecoration | undefined, ctx: RenderContext): CSSP
   return style;
 }
 
+const dimCss = (d: Dimension | undefined): string | undefined => (typeof d === "number" ? px(d) : undefined);
+
 function common(node: WidgetNode): Record<string, unknown> {
   return {
-    "data-node-id": node.id,
+    // Nodes inside an expanded component instance report the instance as their selectable id.
+    "data-node-id": selectableNodeId(node.id),
     "data-node-type": node.type === "Unsupported" ? node.originalType : node.type,
     "data-hidden": node.editor?.hidden ? "true" : undefined,
     "data-locked": node.editor?.locked ? "true" : undefined,
@@ -102,13 +131,15 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       const style: CSSProperties = {
         ...BASE,
         ...hidden,
-        fontFamily: "Roboto, system-ui, -apple-system, sans-serif",
+        fontFamily: s.fontFamily ? `${s.fontFamily}, Roboto, system-ui, sans-serif` : "Roboto, system-ui, -apple-system, sans-serif",
         fontSize: px(s.fontSize ?? 14),
         fontWeight: s.fontWeight ?? 400,
         fontStyle: s.fontStyle ?? "normal",
-        color: color(s.color, ctx, ON_SURFACE),
+        color: color(s.color, ctx, ctx.scheme.onSurface),
         lineHeight: s.height ?? 1.25,
         letterSpacing: s.letterSpacing !== undefined ? px(s.letterSpacing) : undefined,
+        wordSpacing: s.wordSpacing !== undefined ? px(s.wordSpacing) : undefined,
+        textDecoration: s.decoration === "lineThrough" ? "line-through" : s.decoration,
         textAlign: node.props.textAlign ?? "left",
         whiteSpace: "pre-wrap",
         overflowWrap: "break-word",
@@ -126,8 +157,9 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
       } else if (node.props.overflow === "clip") {
         Object.assign(style, { overflow: "hidden", whiteSpace: "nowrap" });
       }
+      if (node.props.softWrap === false) style.whiteSpace = "nowrap";
       return (
-        <div key={node.id} {...attrs} style={style}>
+        <div key={node.id} {...attrs} style={style} aria-label={node.props.semanticsLabel}>
           {node.props.text}
         </div>
       );
@@ -140,7 +172,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, width: size, height: size, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", color: color(node.props.color, ctx, ON_SURFACE) }}
+          style={{ ...BASE, ...hidden, width: size, height: size, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", color: color(node.props.color, ctx, ctx.scheme.onSurface) }}
         >
           <Icon size={size} strokeWidth={2} aria-hidden />
         </div>
@@ -148,32 +180,47 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
     }
 
     case "Button": {
-      const { variant, enabled, label } = node.props;
-      const filled = variant === "filled";
-      const elevated = variant === "elevated";
+      const p = node.props;
+      const filled = p.variant === "filled";
+      const elevated = p.variant === "elevated";
+      const fill = measureFill(node, c);
+      const defaultFg = filled ? ctx.scheme.onPrimary : ctx.scheme.primary;
+      const defaultBg = filled ? ctx.scheme.primary : elevated ? ctx.scheme.surfaceContainerLow : "transparent";
+      const defaultElevation = elevated ? 1 : 0;
+      const elevation = p.elevation ?? defaultElevation;
+      const side = p.side
+        ? `${p.side.width}px solid ${color(p.side.color, ctx, ctx.scheme.outline)}`
+        : p.variant === "outlined"
+          ? `1px solid ${ctx.scheme.outline}`
+          : "none";
       const style: CSSProperties = {
         ...BASE,
         ...hidden,
         display: node.editor?.hidden ? "none" : "flex",
         alignItems: "center",
         justifyContent: "center",
-        minWidth: 64,
-        height: 40,
-        padding: "0 24px",
-        borderRadius: 20,
+        gap: 8,
+        minWidth: typeof p.minWidth === "number" ? p.minWidth : 64,
+        minHeight: typeof p.minHeight === "number" ? p.minHeight : 40,
+        width: fill.w ? "100%" : undefined,
+        height: fill.h ? "100%" : undefined,
+        padding: p.padding ? insets(p.padding) : p.icon ? "0 24px 0 16px" : "0 24px",
+        borderRadius: p.borderRadius ?? 20,
         fontFamily: "Roboto, system-ui, sans-serif",
-        fontSize: 14,
-        fontWeight: 500,
+        fontSize: p.fontSize ?? 14,
+        fontWeight: p.fontWeight ?? 500,
         whiteSpace: "nowrap",
-        background: filled ? PRIMARY : elevated ? "#F7F2FA" : "transparent",
-        color: filled ? "#FFFFFF" : PRIMARY,
-        border: variant === "outlined" ? "1px solid #79747E" : "none",
-        boxShadow: elevated ? "0 1px 3px rgba(0,0,0,.3)" : undefined,
-        opacity: enabled ? 1 : 0.38,
+        background: color(p.backgroundColor, ctx, defaultBg),
+        color: color(p.foregroundColor, ctx, defaultFg),
+        border: side,
+        boxShadow: elevation > 0 ? `0 ${elevation / 2}px ${elevation * 1.5}px rgba(0,0,0,.3)` : undefined,
+        opacity: p.enabled ? 1 : 0.38,
       };
+      const Icon = p.icon ? PREVIEW_ICONS[p.icon] : null;
       return (
         <div key={node.id} {...attrs} style={style}>
-          {label}
+          {Icon && <Icon size={p.iconSize ?? 18} color={color(p.iconColor, ctx)} aria-hidden />}
+          {p.label}
         </div>
       );
     }
@@ -192,8 +239,13 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
         ...decorationStyle(p.decoration, ctx),
         width: sizeValue(p.width, fill.w, marginW, "fit-content"),
         height: sizeValue(p.height, fill.h, marginH, "auto"),
+        minWidth: dimCss(p.constraints?.minWidth),
+        maxWidth: dimCss(p.constraints?.maxWidth),
+        minHeight: dimCss(p.constraints?.minHeight),
+        maxHeight: dimCss(p.constraints?.maxHeight),
         padding: insets(p.padding),
         margin: insets(p.margin),
+        overflow: p.clipBehavior && p.clipBehavior !== "none" ? "hidden" : undefined,
         ...hidden,
       };
       return (
@@ -267,11 +319,14 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
     case "Align": {
       const fill = measureFill(node, c);
       const alignment: Alignment = node.type === "Center" ? "center" : node.props.alignment;
+      // A size factor makes Flutter size the box to `factor × child` instead of expanding.
+      const hasW = node.props.widthFactor !== undefined;
+      const hasH = node.props.heightFactor !== undefined;
       const style: CSSProperties = {
         ...BASE,
         ...alignmentStyle(alignment),
-        width: fill.w ? "100%" : "fit-content",
-        height: fill.h ? "100%" : "auto",
+        width: fill.w && !hasW ? "100%" : "fit-content",
+        height: fill.h && !hasH ? "100%" : "auto",
         ...hidden,
       };
       return (
@@ -289,6 +344,7 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
         display: "grid",
         width: fill.w ? "100%" : "fit-content",
         height: fill.h ? "100%" : "auto",
+        overflow: node.props.clipBehavior === "none" ? "visible" : "hidden",
         ...hidden,
       };
       const flowStyle: CSSProperties = { gridArea: "1 / 1", ...gridAlign(node.props.alignment) };
@@ -355,6 +411,324 @@ export function renderNode(node: WidgetNode, c: Constraints, ctx: RenderContext,
 
     case "Spacer":
       return <div key={node.id} {...attrs} style={{ ...BASE, flex: `${node.props.flex} 1 0%`, minWidth: 0, minHeight: 0, ...hidden }} />;
+
+    case "Divider": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const indent = (p.indent ?? 0) + (p.endIndent ?? 0);
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{
+            ...BASE,
+            ...hidden,
+            display: node.editor?.hidden ? "none" : "flex",
+            alignItems: "center",
+            height: p.height ?? 16,
+            width: fill.w ? (indent > 0 ? `calc(100% - ${indent}px)` : "100%") : 0,
+            marginLeft: p.indent ?? 0,
+            marginRight: p.endIndent ?? 0,
+          }}
+        >
+          <div style={{ height: p.thickness ?? 1, width: "100%", background: color(p.color, ctx, ctx.scheme.outlineVariant) }} />
+        </div>
+      );
+    }
+
+    case "IconButton": {
+      const p = node.props;
+      const Icon = PREVIEW_ICONS[p.icon];
+      const size = p.size ?? 24;
+      const fill = measureFill(node, c);
+      const variantStyle: CSSProperties =
+        p.variant === "filled"
+          ? { background: ctx.scheme.primary, color: ctx.scheme.onPrimary }
+          : p.variant === "filledTonal"
+            ? { background: ctx.scheme.secondaryContainer, color: ctx.scheme.onSecondaryContainer }
+            : p.variant === "outlined"
+              ? { border: `1px solid ${ctx.scheme.outline}`, color: ctx.scheme.onSurfaceVariant }
+              : { color: ctx.scheme.onSurfaceVariant };
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          title={p.tooltip}
+          style={{
+            ...BASE,
+            ...hidden,
+            display: node.editor?.hidden ? "none" : "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: fill.w ? "100%" : Math.max(48, size + 16),
+            height: fill.h ? "100%" : Math.max(48, size + 16),
+            borderRadius: fill.w || fill.h ? 24 : "50%",
+            ...variantStyle,
+            ...(p.color ? { color: color(p.color, ctx) } : {}),
+            opacity: p.enabled ? 1 : 0.38,
+          }}
+        >
+          <Icon size={size} strokeWidth={2} aria-hidden />
+        </div>
+      );
+    }
+
+    case "TextField": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const Prefix = p.prefixIcon ? PREVIEW_ICONS[p.prefixIcon] : null;
+      const Suffix = p.suffixIcon ? PREVIEW_ICONS[p.suffixIcon] : null;
+      const lines = Math.max(p.minLines ?? 1, p.maxLines ?? 1);
+      const border =
+        p.border === "outline"
+          ? { border: `1px solid ${p.errorText ? ctx.scheme.error : ctx.scheme.outline}`, borderRadius: 4 }
+          : p.border === "underline"
+            ? { borderBottom: `1px solid ${p.errorText ? ctx.scheme.error : ctx.scheme.outline}`, borderRadius: "4px 4px 0 0" }
+            : {};
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", gap: 4, width: fill.w ? "100%" : 200, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: lines > 1 ? "flex-start" : "center",
+              gap: 12,
+              minHeight: 56 + (lines - 1) * 24,
+              padding: "8px 16px",
+              background: p.filled ? color(p.fillColor, ctx, ctx.scheme.surfaceContainerHighest) : undefined,
+              ...border,
+            }}
+          >
+            {Prefix && <Prefix size={20} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", textAlign: p.textAlign === "center" ? "center" : p.textAlign === "right" || p.textAlign === "end" ? "right" : "left" }}>
+              {p.labelText && <span style={{ fontSize: 12, color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.labelText}</span>}
+              <span style={{ fontSize: 16, color: ctx.scheme.outline, minHeight: 24, lineHeight: "24px" }}>{p.obscureText ? "••••••••" : (p.hintText ?? "")}</span>
+            </div>
+            {Suffix && <Suffix size={20} color={color(p.suffixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
+          </div>
+          {(p.errorText || p.helperText) && (
+            <span style={{ fontSize: 12, padding: "0 16px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.errorText ?? p.helperText}</span>
+          )}
+        </div>
+      );
+    }
+
+    case "Checkbox": {
+      const p = node.props;
+      const active = color(p.activeColor, ctx, ctx.scheme.primary);
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: 48, height: 48, opacity: p.enabled ? 1 : 0.38 }}
+        >
+          <div
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 2,
+              display: "grid",
+              placeItems: "center",
+              border: p.value ? "none" : `2px solid ${ctx.scheme.onSurfaceVariant}`,
+              background: p.value ? active : "transparent",
+              color: ctx.scheme.onPrimary,
+            }}
+          >
+            {p.value && <PREVIEW_ICONS.check size={14} strokeWidth={3} aria-hidden />}
+          </div>
+        </div>
+      );
+    }
+
+    case "Switch": {
+      const p = node.props;
+      const active = color(p.activeColor, ctx, ctx.scheme.primary);
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", width: 52, height: 40, opacity: p.enabled ? 1 : 0.38 }}
+        >
+          <div style={{ position: "relative", width: 52, height: 32, borderRadius: 16, background: p.value ? active : ctx.scheme.surfaceContainerHighest, border: p.value ? "none" : `2px solid ${ctx.scheme.outline}`, boxSizing: "border-box" }}>
+            <div
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: p.value ? 24 : 6,
+                width: p.value ? 24 : 16,
+                height: p.value ? 24 : 16,
+                transform: p.value ? "translateY(-50%)" : "translate(-2px, -50%)",
+                borderRadius: "50%",
+                background: p.value ? ctx.scheme.onPrimary : ctx.scheme.outline,
+              }}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    case "Card": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const margin = p.margin ?? { top: 4, right: 4, bottom: 4, left: 4 };
+      const marginW = margin.left + margin.right;
+      const marginH = margin.top + margin.bottom;
+      const elevation = p.elevation ?? 1;
+      const style: CSSProperties = {
+        ...BASE,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        width: fill.w ? `calc(100% - ${marginW}px)` : "fit-content",
+        height: fill.h ? `calc(100% - ${marginH}px)` : "auto",
+        margin: insets(margin),
+        background: color(p.color, ctx, ctx.scheme.surfaceContainerLow),
+        borderRadius: p.borderRadius !== undefined ? radiusCss(p.borderRadius) : 12,
+        boxShadow: elevation > 0 ? `0 ${elevation}px ${elevation * 3}px rgba(0,0,0,.3)` : undefined,
+        overflow: p.clipBehavior && p.clipBehavior !== "none" ? "hidden" : undefined,
+        ...hidden,
+      };
+      return (
+        <div key={node.id} {...attrs} style={style}>
+          {renderChildren(node, c, ctx)}
+        </div>
+      );
+    }
+
+    case "Opacity": {
+      const fill = measureFill(node, c);
+      const style: CSSProperties = {
+        ...BASE,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        width: fill.w ? "100%" : "fit-content",
+        height: fill.h ? "100%" : "auto",
+        opacity: node.props.opacity,
+        ...hidden,
+      };
+      return (
+        <div key={node.id} {...attrs} style={style}>
+          {renderChildren(node, c, ctx)}
+        </div>
+      );
+    }
+
+    case "AspectRatio": {
+      const heightDriven = !c.boundedW && c.boundedH;
+      const style: CSSProperties = {
+        ...BASE,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        aspectRatio: String(node.props.aspectRatio),
+        width: heightDriven ? "auto" : "100%",
+        height: heightDriven ? "100%" : "auto",
+        ...hidden,
+      };
+      return (
+        <div key={node.id} {...attrs} style={style}>
+          {renderChildren(node, c, ctx)}
+        </div>
+      );
+    }
+
+    case "Wrap": {
+      const p = node.props;
+      const horizontal = p.direction === "horizontal";
+      const style: CSSProperties = {
+        ...BASE,
+        display: "flex",
+        flexWrap: "wrap",
+        flexDirection: horizontal ? "row" : "column",
+        justifyContent: MAIN[p.alignment],
+        alignContent: MAIN[p.runAlignment],
+        alignItems: CROSS[p.crossAxisAlignment],
+        columnGap: horizontal ? p.spacing : p.runSpacing,
+        rowGap: horizontal ? p.runSpacing : p.spacing,
+        width: "fit-content",
+        maxWidth: horizontal && c.boundedW ? "100%" : undefined,
+        height: horizontal ? "auto" : "fit-content",
+        maxHeight: !horizontal && c.boundedH ? "100%" : undefined,
+        ...hidden,
+      };
+      return (
+        <div key={node.id} {...attrs} style={style}>
+          {renderChildren(node, c, ctx)}
+        </div>
+      );
+    }
+
+    case "ListView":
+    case "SingleChildScrollView": {
+      const fill = measureFill(node, c);
+      const horizontal = node.props.scrollDirection === "horizontal";
+      const isList = node.type === "ListView";
+      const style: CSSProperties = {
+        ...BASE,
+        display: "flex",
+        flexDirection: horizontal ? "row" : "column",
+        alignItems: horizontal ? "stretch" : "flex-start",
+        gap: isList ? node.props.itemSpacing : undefined,
+        padding: insets(node.props.padding),
+        overflow: "auto",
+        width: fill.w ? "100%" : "fit-content",
+        height: fill.h ? "100%" : "auto",
+        maxWidth: horizontal && c.boundedW ? "100%" : undefined,
+        maxHeight: !horizontal && c.boundedH ? "100%" : undefined,
+        ...hidden,
+      };
+      return (
+        <div key={node.id} {...attrs} style={style}>
+          {renderChildren(node, c, ctx, horizontal ? "row" : "column")}
+        </div>
+      );
+    }
+
+    case "GridView": {
+      const p = node.props;
+      const fill = measureFill(node, c);
+      const horizontal = p.scrollDirection === "horizontal";
+      const style: CSSProperties = {
+        ...BASE,
+        display: "grid",
+        ...(horizontal
+          ? { gridTemplateRows: `repeat(${p.crossAxisCount}, 1fr)`, gridAutoFlow: "column", gridAutoColumns: "min-content", columnGap: p.mainAxisSpacing, rowGap: p.crossAxisSpacing }
+          : { gridTemplateColumns: `repeat(${p.crossAxisCount}, 1fr)`, columnGap: p.crossAxisSpacing, rowGap: p.mainAxisSpacing }),
+        alignContent: "start",
+        padding: insets(p.padding),
+        overflow: "auto",
+        width: fill.w ? "100%" : "fit-content",
+        height: fill.h ? "100%" : "auto",
+        ...hidden,
+      };
+      const cellRatio = horizontal ? 1 / p.childAspectRatio : p.childAspectRatio;
+      return (
+        <div key={node.id} {...attrs} style={style}>
+          {node.children.map((child) => (
+            <div key={child.id} style={{ aspectRatio: String(cellRatio), display: "flex", minWidth: 0, minHeight: 0, height: horizontal ? "100%" : undefined }}>
+              {renderNode(child, childConstraints(node, child, c), ctx)}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    case "ComponentInstance":
+      // Resolvable instances are expanded before rendering; reaching this means a missing definition.
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          title="Missing component definition"
+          style={{ ...BASE, ...hidden, padding: "6px 8px", border: "1px dashed #e5484d", color: "#e5484d", background: "rgba(229,72,77,.08)", fontFamily: "ui-monospace, monospace", fontSize: 11 }}
+        >
+          Missing component
+        </div>
+      );
 
     case "Unsupported":
       return (

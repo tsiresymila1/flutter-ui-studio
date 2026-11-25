@@ -1,0 +1,130 @@
+{
+  "generator": "Flutter UI Studio",
+  "project": "Showcase",
+  "minFlutterVersion": "3.27",
+  "dependencies": {
+    "flutter": "sdk",
+    "packages": [
+      "go_router"
+    ]
+  },
+  "files": [
+    "lib/screens/showcase_screen.dart",
+    "lib/screens/details_screen.dart",
+    "lib/widgets/product_card.dart",
+    "lib/theme/app_tokens.dart",
+    "lib/actions/app_actions.dart",
+    "lib/router/app_router.dart",
+    "lib/theme/app_theme.dart",
+    "lib/app.dart"
+  ],
+  "screens": [
+    {
+      "name": "Showcase",
+      "class": "ShowcaseScreen",
+      "file": "lib/screens/showcase_screen.dart"
+    },
+    {
+      "name": "Details",
+      "class": "DetailsScreen",
+      "file": "lib/screens/details_screen.dart"
+    }
+  ],
+  "routes": [
+    {
+      "path": "/",
+      "class": "ShowcaseScreen"
+    },
+    {
+      "path": "/details",
+      "class": "DetailsScreen"
+    }
+  ],
+  "actions": [
+    {
+      "name": "onAlertsChanged",
+      "signature": "void onAlertsChanged(bool? value)"
+    },
+    {
+      "name": "onBuy",
+      "signature": "void onBuy()"
+    },
+    {
+      "name": "onCreate",
+      "signature": "void onCreate()"
+    },
+    {
+      "name": "onEmailChanged",
+      "signature": "void onEmailChanged(String value)"
+    },
+    {
+      "name": "onEmailSubmitted",
+      "signature": "void onEmailSubmitted(String value)"
+    },
+    {
+      "name": "onLike",
+      "signature": "void onLike()"
+    },
+    {
+      "name": "onOpenSettings",
+      "signature": "void onOpenSettings()"
+    },
+    {
+      "name": "onProfileTab",
+      "signature": "void onProfileTab()"
+    },
+    {
+      "name": "onSearch",
+      "signature": "void onSearch()"
+    }
+  ],
+  "components": [
+    {
+      "name": "Product Card",
+      "class": "ProductCard",
+      "file": "lib/widgets/product_card.dart",
+      "parameters": [
+        {
+          "key": "title",
+          "name": "title",
+          "type": "String"
+        },
+        {
+          "key": "price",
+          "name": "price",
+          "type": "String"
+        },
+        {
+          "key": "priceSize",
+          "name": "priceSize",
+          "type": "double"
+        },
+        {
+          "key": "background",
+          "name": "background",
+          "type": "Color"
+        },
+        {
+          "key": "inset",
+          "name": "inset",
+          "type": "EdgeInsets"
+        },
+        {
+          "key": "buyEnabled",
+          "name": "buyEnabled",
+          "type": "bool"
+        },
+        {
+          "key": "maxLines",
+          "name": "maxLines",
+          "type": "int"
+        },
+        {
+          "key": "width",
+          "name": "width",
+          "type": "double"
+        }
+      ]
+    }
+  ]
+}

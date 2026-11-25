@@ -16,5 +16,8 @@
       "class": "HomeScreen",
       "file": "lib/screens/home_screen.dart"
     }
-  ]
+  ],
+  "routes": [],
+  "actions": [],
+  "components": []
 }

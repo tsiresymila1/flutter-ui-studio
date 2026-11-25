@@ -4,12 +4,14 @@ import { ChevronDown, ChevronRight, Copy, Eye, EyeOff, Layers, Lock, LockOpen, M
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { deleteNode, duplicateNode, moveNodeBy, updateNodeEditor } from "@/core/commands";
 import { getNodePath } from "@/core/document";
-import { selectActiveScreen, useEditorStore } from "@/features/editor/store";
+import { selectDoc, useActiveRoot, useEditorStore } from "@/features/editor/store";
+import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { EmptyState } from "@/shared/ui";
 import { describeNode, flattenVisible, navigateTree, nodeHint } from "./tree-utils";
 
 export function WidgetTree() {
-  const screen = useEditorStore(selectActiveScreen);
+  const screen = useActiveRoot();
+  const components = useEditorStore(selectDoc).components;
   const selectedId = useEditorStore((s) => s.selectedNodeId);
   const hoveredId = useEditorStore((s) => s.hoveredNodeId);
   const select = useEditorStore((s) => s.select);
@@ -20,6 +22,16 @@ export function WidgetTree() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const dropRow = useEditorStore((s) => s.dropFeedback)?.row ?? null;
+  const dropValid = useEditorStore((s) => s.dropFeedback)?.valid ?? true;
+  /* Rows drag as one region; the screen root, locked rows and the inline rename field never start a move. */
+  const drag = useSubjectDrag("layer-node", (target) => {
+    if (!(target instanceof Element) || target.closest("input")) return null;
+    const row = target.closest("[data-layer-id]");
+    const id = row?.getAttribute("data-layer-id");
+    if (!id || row?.getAttribute("aria-level") === "1" || row?.getAttribute("data-locked") === "true") return null;
+    return { kind: "node", nodeId: id };
+  });
 
   /* Selecting on the canvas expands the path to that node so it is visible here (adjusted during render, not in an effect). */
   const [seenSelectedId, setSeenSelectedId] = useState<string | null>(selectedId);
@@ -78,12 +90,12 @@ export function WidgetTree() {
   if (rows.length === 0) return <EmptyState icon={Layers} title="No layers" />;
 
   return (
-    <div role="tree" aria-label={`Layers of ${screen.name}`} className="h-full overflow-y-auto py-1">
+    <div {...drag} role="tree" aria-label={`Layers of ${screen.name}`} className="h-full overflow-y-auto py-1" style={{ touchAction: "none" }}>
       {rows.map(({ node, depth, hasChildren, expanded }) => {
         const selected = node.id === selectedId;
         const isRoot = depth === 0;
         const hint = nodeHint(node);
-        const name = describeNode(node);
+        const name = describeNode(node, components);
         return (
           <div
             key={node.id}
@@ -98,11 +110,25 @@ export function WidgetTree() {
             aria-label={`${name}${node.editor?.hidden ? ", hidden" : ""}${node.editor?.locked ? ", locked" : ""}`}
             tabIndex={node.id === activeFocusId ? 0 : -1}
             data-testid={`layer-${node.id}`}
+            data-layer-id={node.id}
+            data-locked={node.editor?.locked ? "true" : undefined}
             className="group relative flex h-7 cursor-default items-center gap-1 pr-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--studio-accent)]"
             style={{
               paddingLeft: 6 + depth * 14,
-              background: selected ? "var(--studio-accent-soft)" : node.id === hoveredId ? "var(--studio-panel-2)" : undefined,
+              background:
+                dropRow?.targetId === node.id && dropRow.placement === "inside"
+                  ? `color-mix(in srgb, ${dropValid ? "var(--studio-ok)" : "var(--studio-danger)"} 22%, transparent)`
+                  : selected
+                    ? "var(--studio-accent-soft)"
+                    : node.id === hoveredId
+                      ? "var(--studio-panel-2)"
+                      : undefined,
               opacity: node.editor?.hidden ? 0.5 : 1,
+              // Insertion marker for "before"/"after" drops.
+              boxShadow:
+                dropRow?.targetId === node.id && dropRow.placement !== "inside"
+                  ? `inset 0 ${dropRow.placement === "before" ? "2px" : "-2px"} 0 var(--studio-ok)`
+                  : undefined,
             }}
             onClick={() => {
               select(node.id);

@@ -6,7 +6,8 @@ import {
   createWidgetNode,
   getNodePath,
   getWidgetDefinition,
-  listWidgetDefinitions,
+  listLibraryDefinitions,
+  propsSchemas,
   locateNode,
   parseProject,
   regenerateIds,
@@ -110,7 +111,8 @@ describe("widget registry", () => {
   });
 
   it("every default props object satisfies its own schema", () => {
-    for (const def of listWidgetDefinitions()) {
+    // ComponentInstance needs a real componentId, so it is not part of the droppable library.
+    for (const def of listLibraryDefinitions()) {
       expect(def.propsSchema.safeParse(def.defaultProps()).success, def.type).toBe(true);
     }
   });
@@ -140,5 +142,38 @@ describe("tree utilities", () => {
     expect(new Set(after).size).toBe(after.length);
     expect(after.some((id) => before.includes(id))).toBe(false);
     expect(collectNodeIds(root)).toEqual(before);
+  });
+});
+
+describe("Flutter constructor assertions", () => {
+  it("rejects shape: circle together with borderRadius", () => {
+    expect(propsSchemas.Container.safeParse({ decoration: { shape: "circle", borderRadius: 4 } }).success).toBe(false);
+    expect(propsSchemas.Container.safeParse({ decoration: { shape: "circle" } }).success).toBe(true);
+  });
+
+  it("requires a decoration for clipBehavior other than none", () => {
+    expect(propsSchemas.Container.safeParse({ clipBehavior: "hardEdge" }).success).toBe(false);
+    expect(propsSchemas.Container.safeParse({ clipBehavior: "none" }).success).toBe(true);
+    expect(propsSchemas.Container.safeParse({ clipBehavior: "hardEdge", decoration: { color: { hex: "#FFFFFF" } } }).success).toBe(true);
+  });
+
+  it("enforces TextField obscureText/maxLines and minLines/maxLines rules", () => {
+    const base = { border: "outline", filled: false, obscureText: false, enabled: true };
+    expect(propsSchemas.TextField.safeParse({ ...base, obscureText: true, maxLines: 3 }).success).toBe(false);
+    expect(propsSchemas.TextField.safeParse({ ...base, obscureText: true }).success).toBe(true);
+    expect(propsSchemas.TextField.safeParse({ ...base, minLines: 4, maxLines: 2 }).success).toBe(false);
+    expect(propsSchemas.TextField.safeParse({ ...base, minLines: 2, maxLines: 4 }).success).toBe(true);
+  });
+
+  it("accepts per-corner radii and rejects negative ones", () => {
+    const radius = { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 };
+    expect(propsSchemas.Card.safeParse({ borderRadius: radius }).success).toBe(true);
+    expect(propsSchemas.Card.safeParse({ borderRadius: { ...radius, topLeft: -1 } }).success).toBe(false);
+  });
+
+  it("keeps documents written before these props existed valid", () => {
+    expect(propsSchemas.Container.safeParse({ width: 100, height: 100, decoration: { color: { hex: "#E0E0E0" }, borderRadius: 8 } }).success).toBe(true);
+    expect(propsSchemas.Button.safeParse({ label: "Go", variant: "filled", enabled: true }).success).toBe(true);
+    expect(propsSchemas.Text.safeParse({ text: "Hi", style: { fontSize: 12 } }).success).toBe(true);
   });
 });

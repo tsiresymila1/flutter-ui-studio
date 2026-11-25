@@ -3,10 +3,24 @@
 import { useDraggable } from "@dnd-kit/core";
 import {
   AlignCenterHorizontal,
+  ChevronDown,
+  ChevronRight,
+  CircleDot,
   Columns3,
+  Component,
   Crosshair,
+  Eclipse,
   Frame,
+  Grid3x3,
   Layers2,
+  List,
+  Minus,
+  Ratio,
+  ScrollText,
+  SquareCheck,
+  TextCursorInput,
+  ToggleLeft,
+  WrapText,
   Maximize2,
   Minimize2,
   Move,
@@ -22,13 +36,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { listWidgetDefinitions, type WidgetDefinition, type WidgetType } from "@/core/document";
+import { listLibraryDefinitions, type WidgetDefinition, type WidgetType } from "@/core/document";
 import { addWidget } from "@/features/editor/actions";
 import { EmptyState } from "@/shared/ui";
 
 const ICONS: Record<string, LucideIcon> = {
   Type, Star, MousePointerClick, Square, Columns3, Rows3, Frame, RectangleHorizontal,
   Crosshair, AlignCenterHorizontal, Layers2, Move, Maximize2, Minimize2, SeparatorHorizontal,
+  Minus, CircleDot, TextCursorInput, SquareCheck, ToggleLeft, Eclipse, Ratio, WrapText, List, ScrollText, Grid3x3, Component,
 };
 
 export type LibraryDragData = { kind: "library-widget"; widgetType: WidgetType };
@@ -73,9 +88,17 @@ function LibraryItem({ def }: { def: WidgetDefinition }) {
 
 export function WidgetLibrary() {
   const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (category: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(category)) next.add(category);
+      return next;
+    });
+  const searching = query.trim() !== "";
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const defs = listWidgetDefinitions().filter(
+    const defs = listLibraryDefinitions().filter(
       (d) => !q || d.displayName.toLowerCase().includes(q) || d.description.toLowerCase().includes(q),
     );
     return (["basic", "layout", "scroll"] as const)
@@ -104,16 +127,34 @@ export function WidgetLibrary() {
             Try a different name, e.g. “Row” or “Text”.
           </EmptyState>
         ) : (
-          groups.map((g) => (
-            <section key={g.category} className="mb-3" aria-label={CATEGORY_LABEL[g.category]}>
-              <h3 className="studio-section-title mb-1.5 px-1">{CATEGORY_LABEL[g.category]}</h3>
-              <ul className="grid gap-1.5">
-                {g.items.map((def) => (
-                  <LibraryItem key={def.type} def={def} />
-                ))}
-              </ul>
-            </section>
-          ))
+          groups.map((g) => {
+            // A search always shows its matches, whatever the group state.
+            const open = searching || !collapsed.has(g.category);
+            const Chevron = open ? ChevronDown : ChevronRight;
+            return (
+              <section key={g.category} className="mb-2" aria-label={CATEGORY_LABEL[g.category]}>
+                <h3 className="mb-1">
+                  <button
+                    type="button"
+                    className="studio-section-title flex w-full items-center gap-1 rounded px-1 py-1 text-left hover:bg-[var(--studio-panel-2)]"
+                    aria-expanded={open}
+                    onClick={() => toggle(g.category)}
+                  >
+                    <Chevron size={12} aria-hidden />
+                    {CATEGORY_LABEL[g.category]}
+                    <span className="ml-auto font-normal normal-case text-[var(--studio-muted)]">{g.items.length}</span>
+                  </button>
+                </h3>
+                {open && (
+                  <ul className="grid gap-1.5">
+                    {g.items.map((def) => (
+                      <LibraryItem key={def.type} def={def} />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })
         )}
       </div>
     </div>

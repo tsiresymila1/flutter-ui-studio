@@ -15,9 +15,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Inspector", () => {
-  it("shows an empty state, then the selected widget's properties only", () => {
+  it("shows the screen settings, then the selected widget's properties only", () => {
     render(<InspectorPanel />);
-    expect(screen.getByText("Nothing selected")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "App bar" })).toBeTruthy();
     act(() => store().select("node-row"));
     expect(screen.getByLabelText("Spacing")).toBeTruthy();
     expect(screen.queryByLabelText("Content")).toBeNull();
@@ -92,5 +92,47 @@ describe("WidgetTree", () => {
     const node = locateNodeInProject(store().history.present, "node-title")?.node;
     expect(node?.editor?.hidden).toBe(true);
     expect(node && "props" in node && "hidden" in (node.props as object)).toBe(false);
+  });
+});
+
+describe("Screen inspector (scaffold)", () => {
+  it("adds an app bar, edits its title through the document, and removes it", () => {
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Add App bar" }));
+    expect(store().history.present.screens[0].scaffold?.appBar?.title).toBe("Title");
+    fireEvent.change(screen.getByLabelText("App bar Title"), { target: { value: "Inbox" } });
+    expect(store().history.present.screens[0].scaffold?.appBar?.title).toBe("Inbox");
+    fireEvent.click(screen.getByRole("button", { name: "Remove App bar" }));
+    expect(store().history.present.screens[0].scaffold).toBeUndefined();
+  });
+
+  it("refuses a bottom navigation with fewer than two items and says why", () => {
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Bottom navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove item 1" }));
+    expect(screen.getAllByRole("alert").some((a) => /at least 2|too small/i.test(a.textContent ?? ""))).toBe(true);
+    expect(store().history.present.screens[0].scaffold?.bottomNav?.items).toHaveLength(2);
+  });
+});
+
+describe("Icon picker", () => {
+  it("opens a searchable grid and commits the chosen icon", () => {
+    render(<InspectorPanel />);
+    act(() => store().select("node-icon"));
+    fireEvent.click(screen.getByRole("button", { name: "Icon" }));
+    fireEvent.change(screen.getByPlaceholderText("Search icons"), { target: { value: "shopping" } });
+    const options = screen.getAllByRole("button", { name: /shopping/ });
+    expect(options.length).toBeGreaterThanOrEqual(2); // shopping cart + shopping bag
+    fireEvent.click(screen.getByRole("button", { name: "shopping bag" }));
+    expect(propsOf("node-icon").icon).toBe("shopping_bag");
+    expect(screen.queryByPlaceholderText("Search icons")).toBeNull(); // closes after choosing
+  });
+
+  it("says when nothing matches", () => {
+    render(<InspectorPanel />);
+    act(() => store().select("node-icon"));
+    fireEvent.click(screen.getByRole("button", { name: "Icon" }));
+    fireEvent.change(screen.getByPlaceholderText("Search icons"), { target: { value: "zzzz" } });
+    expect(screen.getByText(/No icon matches/)).toBeTruthy();
   });
 });

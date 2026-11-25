@@ -14,11 +14,11 @@ Not yet implemented (parse as *Unsupported*, preserved on import/export, flagged
 ## Known limitations
 - **Canvas is an approximation.** It follows a simplified Flutter constraint model (`src/core/layout`), not Flutter itself; generated code is the authority. Known gaps: icons are Lucide stand-ins, fonts are Roboto/system, `Text` wrapping/metrics differ slightly, Material button visuals are approximate, loose `Flexible` uses a simplified sizing rule.
 - Desktop only (>= 1280px recommended). Below ~1100px the inspector/library start collapsed; this was implemented but not verified in a real narrow viewport.
-- Drag-and-drop is canvas-insert only; reordering is done in Layers with Move up/down buttons or Alt+arrow shortcuts. No tree drag-and-drop.
-- No interactions/state/navigation in generated code (handlers are stubs).
+- Drag-and-drop covers library → canvas/Layers, moving widgets on the canvas and in Layers, and component → canvas. Keyboard-only users reorder with Move up/down or Alt+arrow. Only verified with simulated pointer events, not a real mouse/touch device.
+- Interactions are limited to `onPressed`/`onChanged`/`onSubmitted` actions (navigate, back, call a named function; stubs are generated). No state, no arguments to functions, no actions on arbitrary widgets (Container/Text), no action parameters on components.
 - Monaco loads from a CDN; offline, the code panel falls back to a plain read-only `<pre>` after ~6 s.
 - Single-user, single-browser storage. Clearing site data deletes projects; export JSON for backups.
-- Post-MVP, not built: assets/images (T014), reusable components (T015), Flutter Web preview (T018), performance work beyond basics (T021).
+- Post-MVP, not built: assets/images and the `Image` widget (T014), component variants and child slots, Flutter Web preview (T018), performance work beyond basics (T021).
 
 ## Release checklist
 - [ ] `pnpm install --frozen-lockfile`

@@ -1,0 +1,157 @@
+import type { CSSProperties, ReactNode } from "react";
+import { APP_BAR_HEIGHT, NAV_BAR_HEIGHT, hexToCss, resolveColorHex, resolveTextStyle, type ColorValue, type ScaffoldConfig, type ThemeDefinition } from "@/core/document";
+import type { MaterialScheme } from "@/core/theme";
+import { SAFE_AREA } from "./devices";
+import { PREVIEW_ICONS } from "./preview/icons";
+
+type Props = {
+  scaffold: ScaffoldConfig;
+  scheme: MaterialScheme;
+  theme: ThemeDefinition;
+  /** Later screens get a back arrow, like a pushed route. */
+  canPop: boolean;
+};
+
+const FONT = "Roboto, system-ui, sans-serif";
+
+/** App bar, bottom navigation and floating action button painted around the screen content (canvas approximation of Scaffold). */
+export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
+  const css = (c: ColorValue | undefined, fallback: string): string => {
+    const hex = resolveColorHex(c, theme);
+    return hex ? hexToCss(hex) : fallback;
+  };
+  const Icon = (name: string, size = 24, style?: CSSProperties) => {
+    const Cmp = PREVIEW_ICONS[name as keyof typeof PREVIEW_ICONS];
+    return Cmp ? <Cmp size={size} aria-hidden style={style} /> : null;
+  };
+
+  /** CSS of a title `Text`: theme style first, explicit fields on top; `color` falls back to the bar's foreground. */
+  const titleCss = (style: Parameters<typeof resolveTextStyle>[0], fallbackSize: number, fallbackColor: string): CSSProperties => {
+    const s = resolveTextStyle(style, theme);
+    return {
+      fontSize: s.fontSize ?? fallbackSize,
+      fontWeight: s.fontWeight ?? 400,
+      fontStyle: s.fontStyle ?? "normal",
+      color: s.color ? css(s.color, fallbackColor) : fallbackColor,
+      fontFamily: s.fontFamily ? `${s.fontFamily}, ${FONT}` : undefined,
+      letterSpacing: s.letterSpacing,
+      textDecoration: s.decoration === "lineThrough" ? "line-through" : s.decoration,
+    };
+  };
+  const { appBar, bottomNav, fab, drawer } = scaffold;
+  const navBottom = bottomNav ? NAV_BAR_HEIGHT + SAFE_AREA.bottom : SAFE_AREA.bottom;
+  const parts: ReactNode[] = [];
+
+  if (appBar) {
+    const fg = css(appBar.foregroundColor, scheme.onSurface);
+    const leading = drawer ? "menu" : appBar.automaticallyImplyLeading && canPop ? "arrow_back" : null;
+    parts.push(
+      <div
+        key="appbar"
+        data-testid="scaffold-appbar"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: SAFE_AREA.top + APP_BAR_HEIGHT,
+          background: css(appBar.backgroundColor, scheme.surface),
+          color: fg,
+          boxShadow: appBar.elevation ? `0 ${Math.min(appBar.elevation, 4)}px ${Math.min(appBar.elevation, 4) * 2}px rgba(0,0,0,.25)` : undefined,
+          display: "flex",
+          alignItems: "flex-end",
+          fontFamily: FONT,
+        }}
+      >
+        <div style={{ height: APP_BAR_HEIGHT, width: "100%", display: "flex", alignItems: "center", padding: "0 4px", gap: 4 }}>
+          <span style={{ width: 48, height: 48, display: "grid", placeItems: "center", flexShrink: 0 }}>{leading && Icon(leading)}</span>
+          <span style={{ flex: 1, textAlign: appBar.centerTitle ? "center" : "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...titleCss(appBar.titleStyle, 22, fg) }}>{appBar.title}</span>
+          <span style={{ display: "flex", flexShrink: 0, minWidth: appBar.centerTitle ? 48 : undefined }}>
+            {appBar.actions.map((a, i) => (
+              <span key={i} title={a.tooltip} style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: a.color ? css(a.color, fg) : undefined }}>
+                {Icon(a.icon, a.size ?? 24)}
+              </span>
+            ))}
+          </span>
+        </div>
+      </div>,
+    );
+  }
+
+  if (bottomNav) {
+    parts.push(
+      <div
+        key="nav"
+        data-testid="scaffold-bottomnav"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: NAV_BAR_HEIGHT + SAFE_AREA.bottom,
+          background: css(bottomNav.backgroundColor, scheme.surfaceContainer),
+          display: "flex",
+          alignItems: "flex-start",
+          fontFamily: FONT,
+        }}
+      >
+        {bottomNav.items.map((item, i) => {
+          const selected = i === bottomNav.selectedIndex;
+          return (
+            <div key={i} style={{ flex: 1, height: NAV_BAR_HEIGHT, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+              <span
+                style={{
+                  width: 64,
+                  height: 32,
+                  borderRadius: 16,
+                  display: "grid",
+                  placeItems: "center",
+                  background: selected ? scheme.secondaryContainer : "transparent",
+                  color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                }}
+              >
+                {Icon(selected && item.selectedIcon ? item.selectedIcon : item.icon, item.iconSize ?? 24, item.iconColor ? { color: css(item.iconColor, "currentColor") } : undefined)}
+              </span>
+              <span style={{ fontSize: 12, fontWeight: selected ? 700 : 500, color: selected ? scheme.onSurface : scheme.onSurfaceVariant }}>{item.label}</span>
+            </div>
+          );
+        })}
+      </div>,
+    );
+  }
+
+  if (fab) {
+    const bg = css(fab.backgroundColor, scheme.primaryContainer);
+    const fg = css(fab.foregroundColor, scheme.onPrimaryContainer);
+    parts.push(
+      <div
+        key="fab"
+        data-testid="scaffold-fab"
+        style={{
+          position: "absolute",
+          bottom: navBottom + 16,
+          ...(fab.location === "centerFloat" ? { left: "50%", transform: "translateX(-50%)" } : { right: 16 }),
+          height: 56,
+          minWidth: 56,
+          padding: fab.label ? "0 20px 0 16px" : 0,
+          borderRadius: 16,
+          background: bg,
+          color: fg,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          fontFamily: FONT,
+          fontSize: 14,
+          fontWeight: 500,
+          boxShadow: "0 3px 8px rgba(0,0,0,.3)",
+        }}
+      >
+        {Icon(fab.icon, fab.iconSize ?? 24)}
+        {fab.label && <span>{fab.label}</span>}
+      </div>,
+    );
+  }
+
+  return <>{parts}</>;
+}

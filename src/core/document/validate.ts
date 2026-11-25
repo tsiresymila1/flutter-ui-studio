@@ -2,7 +2,15 @@ import type { ZodError } from "zod";
 import { projectStructureSchema, knownNodeBaseSchema, unknownNodeBaseSchema } from "./schema";
 import { isWidgetType, propsSchemas, type WidgetType } from "./props";
 import { getWidgetDefinition, type NodeReferences } from "./registry";
-import { walkNodes } from "./tree";
+import { scaffoldReferences } from "./scaffold";
+import { findNode, walkNodes } from "./tree";
+import {
+  EXPOSED_KEY_PATTERN,
+  findComponentCycle,
+  getComponent,
+  overrideValueError,
+  resolveExposure,
+} from "./components";
 import {
   CURRENT_SCHEMA_VERSION,
   type ComponentDefinition,
@@ -95,7 +103,7 @@ function parseChildren(rawChildren: unknown[], path: ReadonlyArray<PropertyKey>,
 type Owner = { path: ReadonlyArray<PropertyKey>; root: WidgetNode };
 
 export function nodeReferences(node: WidgetNode): NodeReferences {
-  const refs: NodeReferences = { colorTokenIds: [], textStyleTokenIds: [], assetIds: [] };
+  const refs: NodeReferences = { colorTokenIds: [], textStyleTokenIds: [], assetIds: [], screenIds: [] };
   if (node.type === "Unsupported") return refs;
   const def = getWidgetDefinition(node.type as WidgetType);
   const found = def.collectReferences?.(node.props as never);
@@ -103,6 +111,7 @@ export function nodeReferences(node: WidgetNode): NodeReferences {
     refs.colorTokenIds.push(...(found.colorTokenIds ?? []));
     refs.textStyleTokenIds.push(...(found.textStyleTokenIds ?? []));
     refs.assetIds.push(...(found.assetIds ?? []));
+    refs.screenIds.push(...(found.screenIds ?? []));
   }
   return refs;
 }
@@ -125,12 +134,27 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
   const colorIds = new Set(doc.theme.colors.map((t) => t.id));
   const textStyleIds = new Set(doc.theme.textStyles.map((t) => t.id));
   const assetIds = new Set(doc.assets.map((a) => a.id));
+  const screenIds = new Set(doc.screens.map((s) => s.id));
 
   doc.theme.textStyles.forEach((t, i) => {
     const c = t.style.color;
     if (c && "tokenId" in c && !colorIds.has(c.tokenId)) {
       issues.push({ path: `theme.textStyles[${i}].style.color`, message: `unknown color token "${c.tokenId}"` });
     }
+  });
+
+  doc.screens.forEach((screen, i) => {
+    if (!screen.scaffold) return;
+    const refs = scaffoldReferences(screen.scaffold);
+    refs.colorTokenIds.forEach((id) => {
+      if (!colorIds.has(id)) issues.push({ path: `screens[${i}].scaffold`, message: `unknown color token "${id}"` });
+    });
+    refs.textStyleTokenIds.forEach((id) => {
+      if (!textStyleIds.has(id)) issues.push({ path: `screens[${i}].scaffold`, message: `unknown text style token "${id}"` });
+    });
+    refs.screenIds.forEach((id) => {
+      if (!screenIds.has(id)) issues.push({ path: `screens[${i}].scaffold`, message: `action navigates to unknown screen "${id}"` });
+    });
   });
 
   const owners: Owner[] = [
@@ -159,6 +183,9 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
             issues.push({ path: where, message: `${node.type} is not allowed inside ${parent.type}` });
           }
         }
+        if (node.type === "ComponentInstance") {
+          validateInstance(doc, node, where, issues);
+        }
         const refs = nodeReferences(node);
         refs.colorTokenIds.forEach((id) => {
           if (!colorIds.has(id)) issues.push({ path: `${where}.props`, message: `unknown color token "${id}"` });
@@ -169,12 +196,61 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         refs.assetIds.forEach((id) => {
           if (!assetIds.has(id)) issues.push({ path: `${where}.props`, message: `unknown asset "${id}"` });
         });
+        refs.screenIds.forEach((id) => {
+          if (!screenIds.has(id)) issues.push({ path: `${where}.props`, message: `action navigates to unknown screen "${id}"` });
+        });
       }
       node.children.forEach((child, i) => visit(child, [...path, "children", i], node));
     };
     visit(owner.root, owner.path, null);
   }
+
+  doc.components.forEach((component, i) => validateComponent(component, `components[${i}]`, issues));
+  const cycle = findComponentCycle(doc);
+  if (cycle) {
+    const names = cycle.map((id) => getComponent(doc, id)?.name ?? id);
+    issues.push({ path: "components", message: `circular component reference: ${names.join(" → ")}` });
+  }
   return issues;
+}
+
+/** Layer-3 checks for one instance: the component exists and every override is a valid value of its target prop. */
+export function validateInstance(
+  doc: ProjectDocument,
+  node: Extract<WidgetNode, { type: "ComponentInstance" }>,
+  where: string,
+  issues: ValidationIssue[],
+): void {
+  const component = getComponent(doc, node.props.componentId);
+  if (!component) {
+    issues.push({ path: `${where}.props.componentId`, message: `unknown component "${node.props.componentId}"` });
+    return;
+  }
+  for (const [key, value] of Object.entries(node.props.overrides)) {
+    const exposed = component.exposedProps.find((e) => e.key === key);
+    if (!exposed) {
+      issues.push({ path: `${where}.props.overrides.${key}`, message: `component "${component.name}" has no parameter "${key}"` });
+      continue;
+    }
+    const target = findNode(component.root, exposed.target.nodeId);
+    if (!target) continue; // reported by validateComponent
+    const error = overrideValueError(target, exposed.target.prop, value);
+    if (error) issues.push({ path: `${where}.props.overrides.${key}`, message: error });
+  }
+}
+
+function validateComponent(component: ComponentDefinition, where: string, issues: ValidationIssue[]): void {
+  const keys = new Set<string>();
+  component.exposedProps.forEach((exposed, i) => {
+    const at = `${where}.exposedProps[${i}]`;
+    if (!EXPOSED_KEY_PATTERN.test(exposed.key)) {
+      issues.push({ path: `${at}.key`, message: `parameter key "${exposed.key}" must start with a letter and contain only letters, digits or _` });
+    }
+    if (keys.has(exposed.key)) issues.push({ path: `${at}.key`, message: `duplicate parameter key "${exposed.key}"` });
+    keys.add(exposed.key);
+    const resolved = resolveExposure(component, exposed);
+    if (!resolved.ok) issues.push({ path: `${at}.target`, message: resolved.message });
+  });
 }
 
 /* ------------------------------------------------------------------ parse */

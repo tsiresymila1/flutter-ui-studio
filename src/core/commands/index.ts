@@ -3,3 +3,4 @@ export * from "./node-commands";
 export * from "./screen-commands";
 export * from "./history";
 export * from "./theme-commands";
+export * from "./component-commands";

@@ -77,7 +77,7 @@ All prop schemas are `.strict()`: unknown keys on a known widget are a validatio
 
 ### Widget catalog
 
-Implementation status: `Text`, `Icon`, `Button`, `Container`, `Row`, `Column`, `Padding`, `SizedBox`, `Center`, `Align`, `Stack`, `Positioned`, `Expanded`, `Flexible`, `Spacer` are implemented in `src/core/document/`; every other row is specified but currently parses as `Unsupported` until its task adds a schema and registry entry.
+Implementation status: `Text`, `Icon`, `Button`, `Container`, `Row`, `Column`, `Padding`, `SizedBox`, `Center`, `Align`, `Stack`, `Positioned`, `Expanded`, `Flexible`, `Spacer`, `Divider`, `IconButton`, `TextField`, `Checkbox`, `Switch`, `Card`, `Opacity`, `AspectRatio`, `Wrap`, `ListView`, `SingleChildScrollView`, `GridView` and `ComponentInstance` are implemented in `src/core/document/` (the table below shows the original specification; see "Property enrichment" for what was added); every other row is specified but currently parses as `Unsupported` until its task adds a schema and registry entry.
 
 Child rule: `none` = leaf, `single` = at most 1 child (emitted as `child:`), `multi` = ordered list (emitted as `children:`). **Tier 1** is implemented by T002; tier 2 is specified here so the schema does not churn, and implemented when needed.
 
@@ -117,7 +117,16 @@ A node whose `type` is not in the registry (e.g. produced by a newer version, or
 - The serializer writes it back with its original `type` and props, so import → save → export is lossless.
 - Canvas shows an explicit placeholder; codegen emits a diagnostic and a clearly marked `SizedBox.shrink()` placeholder, never misleading code.
 
-### Component definitions (reserved)
+### Property enrichment (T023)
+Additive, no schema bump (every v1 document stays valid). Properties follow the Flutter constructor, including its assertions (checked by Zod `refine`):
+- Shared: `TextStyle` gains `fontFamily`, `decoration`, `wordSpacing`; `BoxDecoration` gains `gradient` (two-stop `LinearGradient`), `shape` (`circle` excludes `borderRadius`); `borderRadius` is a number or per-corner `{topLeft,topRight,bottomRight,bottomLeft}`.
+- `Text`: `softWrap`, `semanticsLabel`. `Icon`: `semanticLabel`. `Button`: `icon`, `backgroundColor`, `foregroundColor`, `side`, `borderRadius`, `elevation`, `padding`, `minWidth`/`minHeight` (may be `"infinity"`), `fontSize`, `fontWeight` (emitted through `styleFrom`).
+- `Container`: `constraints` (min/max width/height), `clipBehavior` (needs a `decoration`). `Center`/`Align`: `widthFactor`, `heightFactor`. `Stack`: `clipBehavior`.
+- New widgets: `Divider`, `IconButton` (standard/filled/filledTonal/outlined), `TextField` (`obscureText` requires `maxLines: 1`, `minLines <= maxLines`), `Checkbox`, `Switch`, `Card`, `Opacity`, `AspectRatio`, `Wrap`, `ListView` (`itemSpacing` exported as `SizedBox` gaps), `SingleChildScrollView`, `GridView` (`GridView.count`).
+- Not implemented: `Image` (needs assets, T014), `Radio`, `Slider`, `ListTile`, per-side borders, radial/sweep gradients.
+
+### Component definitions
+Implemented (T015). `ComponentInstance` is a widget (`props: { componentId, overrides }`, no children). `exposedProps[].target.prop` is a dotted property path as listed in the widget registry (e.g. `text`, `style.color`, `decoration.color`); only `text`, `number`, `boolean`, `color`, `dimension` and `edgeInsets` properties that are currently set can be exposed. Overrides are validated at layer 3 by re-validating the target widget's whole props with the value applied. Component → component references form a graph that must be acyclic (checked on import and by the insert/move commands). Deleting a widget removes parameters that targeted it; clearing an exposed property is refused; deleting a component that has instances is refused. Original reserved design:
 
 ```ts
 export type ComponentDefinition = {
@@ -154,6 +163,17 @@ export type AssetDefinition = {
 ```
 - Tokens are referenced by `id`, so renaming never breaks references. Deleting a referenced token is rejected by the command layer.
 - Asset **bytes are not in the document**; they live in the persistence layer keyed by `asset.id` (T014 defines export bundling).
+
+## Actions
+`Action` (`values.ts`) is `{ type: "navigate", screenId, mode: "push" | "replace" } | { type: "back" } | { type: "call", name }`. `name` must be a lowerCamelCase Dart identifier that is not a keyword. It is stored in `onPressed` (Button, IconButton), `onChanged` (Checkbox, Switch, TextField) and `onSubmitted` (TextField); the last two accept only `call`. `navigate.screenId` is a reference, checked by `referenceError` (commands) and `validateInvariants` (import). `deleteScreen` clears actions pointing to the deleted screen inside the same undoable command. Actions use the `action` control kind, which is not exposable as a component parameter.
+
+## Screen scaffold
+`ScreenDocument.scaffold` is optional and additive: `{ appBar?, bottomNav?, fab?, drawer?, backgroundColor? }` (`src/core/document/scaffold.ts`). They are structured data, not widget trees. Constraints mirror Flutter: a `NavigationBar` needs 2–5 items and a valid `selectedIndex`; an app bar has at most 4 actions. Colors may be tokens, actions use the shared `Action` value; both are reference-checked (`scaffoldReferences`) on edit and import. Edited with `setScaffoldPart` (one part at a time, coalesced). `scaffoldInsets` gives the chrome heights (56 / 80 px) that the canvas and the layout validator subtract from the screen.
+
+Scaffold titles: `appBar.titleStyle` and `drawer.titleStyle` are `TextStyleProps`; their `tokenId` is a theme *text style* (validated against `theme.textStyles`, unlike color `tokenId`s). Icon extras are additive optional props: `Button.iconSize/iconColor`, `TextField.prefixIconColor/suffixIconColor`, nav/drawer item `iconColor/iconSize`, `appBar.actions[].color/size`, `fab.iconSize`.
+
+## App theme
+`theme.app` is optional and additive: `{ seedColor: hex, themeMode: "light" | "dark" | "system", useMaterial3: boolean, fontFamily?: string }`, edited with `setAppTheme` (merge patch, `null` removes; coalesced for color-picker drags). The canvas previews it by computing `ColorScheme.fromSeed` with `@material/material-color-utilities` (`src/core/theme/scheme.ts`, same tonal-spot algorithm as Flutter); `system` previews as light and projects without `theme.app` keep the baseline palette.
 
 ## IDs
 - Generated IDs: `${prefix}_${nanoid(10)}` with prefixes `prj`, `scr`, `nod`, `cmp`, `ast`, `tok`.

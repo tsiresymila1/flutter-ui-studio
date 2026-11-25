@@ -1,32 +1,40 @@
 "use client";
 
-import { MousePointer2, TriangleAlert } from "lucide-react";
+import { Component, Diamond, LayoutPanelTop, Pencil, RotateCcw, TriangleAlert, Unlink } from "lucide-react";
 import {
+  exposablePropError,
+  findNode,
+  getComponent,
   getWidgetDefinition,
-  type ColorValue,
-  type Dimension,
-  type EdgeInsets,
+  isExposableControl,
+  locateNodeInProject,
+  resolveExposure,
+  type ExposedProp,
   type PropertyDescriptor,
   type PropertyGroup,
+  type ProjectDocument,
   type ThemeDefinition,
+  type WidgetNode,
   type WidgetType,
 } from "@/core/document";
 import { useMemo } from "react";
-import { locateNodeInProject } from "@/core/document";
+import {
+  createComponentFromNode,
+  detachInstance,
+  exposeComponentProp,
+  resetInstanceOverrides,
+  setInstanceOverride,
+  unexposeComponentProp,
+} from "@/core/commands";
+import { createComponentBlocker } from "@/features/components/ComponentsPanel";
+import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
+import { SimpleSelect } from "@/components/ui/select";
+import { NothingSelected, ScreenInspector } from "./ScreenInspector";
 import { commitProp } from "./commit";
-import {
-  BooleanControl,
-  ClearButton,
-  ColorControl,
-  DimensionControl,
-  EdgeInsetsControl,
-  NumberInput,
-  SelectControl,
-  TextControl,
-  useFieldId,
-} from "./controls";
+import { ControlField } from "./control-field";
+import { ClearButton, useFieldId } from "./controls";
 import { getAtPath } from "./path";
 
 const GROUPS: { id: PropertyGroup; label: string }[] = [
@@ -37,16 +45,46 @@ const GROUPS: { id: PropertyGroup; label: string }[] = [
   { id: "behavior", label: "Behavior" },
 ];
 
+/** Parameter state of a property of a widget that lives inside a component definition. */
+type ExposureContext = { componentId: string; node: WidgetNode; exposed: ExposedProp[] };
+
+function ExposeButton({ exposure, descriptor }: { exposure: ExposureContext; descriptor: PropertyDescriptor }) {
+  const { componentId, node, exposed } = exposure;
+  const current = exposed.find((e) => e.target.nodeId === node.id && e.target.prop === descriptor.path);
+  const blocker = current ? null : exposablePropError(node, descriptor.path);
+  const label = current ? `Remove parameter ${current.label}` : `Expose ${descriptor.label} as a component parameter`;
+  return (
+    <button
+      type="button"
+      className="studio-btn studio-icon-btn h-6 w-6 shrink-0"
+      style={{ color: current ? "var(--studio-accent)" : "var(--studio-muted)" }}
+      aria-label={label}
+      aria-pressed={Boolean(current)}
+      disabled={blocker !== null}
+      title={blocker ?? label}
+      onClick={() =>
+        void runInline((d) =>
+          current ? unexposeComponentProp(d, componentId, current.key) : exposeComponentProp(d, componentId, { nodeId: node.id, prop: descriptor.path }),
+        )
+      }
+    >
+      <Diamond size={12} fill={current ? "currentColor" : "none"} aria-hidden />
+    </button>
+  );
+}
+
 function PropertyField({
   nodeId,
   descriptor,
   props,
   theme,
+  exposure,
 }: {
   nodeId: string;
   descriptor: PropertyDescriptor;
   props: unknown;
   theme: ThemeDefinition;
+  exposure?: ExposureContext;
 }) {
   const id = useFieldId();
   const { path, label, control, optional, initial } = descriptor;
@@ -61,19 +99,13 @@ function PropertyField({
         <label htmlFor={id} className="pt-1.5 text-xs text-[var(--studio-muted)]">
           {label}
         </label>
-        <select
+        <SimpleSelect
           id={id}
-          className="studio-input"
+          label={label}
           value={typeof value === "string" ? value : ""}
-          onChange={(e) => void commit(e.target.value === "" ? undefined : e.target.value)}
-        >
-          <option value="">None</option>
-          {theme.textStyles.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+          options={[{ value: "", label: "None" }, ...theme.textStyles.map((t) => ({ value: t.id, label: t.name }))]}
+          onValueChange={(v) => void commit(v === "" ? undefined : v)}
+        />
       </div>
     );
   }
@@ -89,29 +121,7 @@ function PropertyField({
       </button>
     );
   } else {
-    switch (control.kind) {
-      case "text":
-        body = <TextControl id={id} label={label} value={String(value ?? "")} onCommit={commit} multiline={control.multiline} />;
-        break;
-      case "number":
-        body = <NumberInput id={id} label={label} value={value as number | undefined} spec={control} onCommit={commit} />;
-        break;
-      case "select":
-        body = <SelectControl id={id} label={label} value={value as string | number | undefined} options={control.options} onCommit={commit} />;
-        break;
-      case "boolean":
-        body = <BooleanControl id={id} label={label} value={Boolean(value)} onCommit={commit} />;
-        break;
-      case "color":
-        body = <ColorControl id={id} label={label} value={value as ColorValue | undefined} theme={theme} onCommit={commit} />;
-        break;
-      case "dimension":
-        body = <DimensionControl id={id} label={label} value={value as Dimension | undefined} onCommit={commit} />;
-        break;
-      case "edgeInsets":
-        body = <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={commit} />;
-        break;
-    }
+    body = <ControlField id={id} label={label} control={control} value={value} theme={theme} onCommit={commit} />;
   }
 
   return (
@@ -122,6 +132,7 @@ function PropertyField({
       <div className="flex min-w-0 items-start gap-1">
         <div className="min-w-0 flex-1">{body}</div>
         {optional && isSet && <ClearButton label={`Clear ${label}`} onClick={() => void commit(undefined)} />}
+        {exposure && isExposableControl(control) && <ExposeButton exposure={exposure} descriptor={descriptor} />}
       </div>
     </div>
   );
@@ -130,20 +141,12 @@ function PropertyField({
 export function InspectorPanel() {
   const doc = useEditorStore(selectDoc);
   const selectedId = useEditorStore((s) => s.selectedNodeId);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
   // Derived with useMemo: store selectors must return stable references.
   const loc = useMemo(() => (selectedId ? locateNodeInProject(doc, selectedId) : null), [doc, selectedId]);
   const theme = doc.theme;
 
-  if (!loc) {
-    return (
-      <div className="flex h-full flex-col">
-        <PanelHeader title="Inspector" />
-        <EmptyState icon={MousePointer2} title="Nothing selected">
-          Select a widget on the canvas or in Layers to edit its properties.
-        </EmptyState>
-      </div>
-    );
-  }
+  if (!loc) return activeComponentId ? <NothingSelected /> : <ScreenInspector />;
 
   const node = loc.node;
   if (node.type === "Unsupported") {
@@ -157,14 +160,39 @@ export function InspectorPanel() {
     );
   }
 
+  if (node.type === "ComponentInstance") {
+    return <InstanceInspector key={node.id} doc={doc} node={node} />;
+  }
+
   const def = getWidgetDefinition(node.type as WidgetType);
+  const owningComponent = loc.owner.kind === "component" ? getComponent(doc, loc.owner.id) : null;
+  const exposure: ExposureContext | undefined = owningComponent
+    ? { componentId: owningComponent.id, node, exposed: owningComponent.exposedProps }
+    : undefined;
+  const blocker = createComponentBlocker(doc, node.id);
   return (
     <div className="flex h-full flex-col" key={node.id}>
-      <PanelHeader title="Inspector" />
+      <PanelHeader title="Inspector">
+        {!activeComponentId && (
+          <button type="button" className="studio-btn studio-btn-border" title="App bar, bottom navigation, floating button and drawer of this screen" onClick={() => useEditorStore.getState().select(null)}>
+            <LayoutPanelTop size={13} aria-hidden /> Screen
+          </button>
+        )}
+        <button
+          type="button"
+          className="studio-btn studio-btn-border"
+          disabled={blocker !== null}
+          title={blocker ?? "Turn this widget into a reusable component"}
+          onClick={() => void runInline((d) => createComponentFromNode(d, node.id))}
+        >
+          <Component size={13} aria-hidden /> Make component
+        </button>
+      </PanelHeader>
       <div className="border-b border-[var(--studio-border)] px-3 py-2">
         <p className="text-[13px] font-semibold">{node.editor?.name ?? def.displayName}</p>
         <p className="text-[11px] text-[var(--studio-muted)]">
           {def.displayName} · {node.id}
+          {owningComponent && ` · in component ${owningComponent.name}`}
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
@@ -175,11 +203,124 @@ export function InspectorPanel() {
             <section key={g.id} aria-label={g.label} className="border-b border-[var(--studio-border)] py-2 last:border-b-0">
               <h3 className="studio-section-title mb-1">{g.label}</h3>
               {props.map((p) => (
-                <PropertyField key={p.path} nodeId={node.id} descriptor={p} props={node.props} theme={theme} />
+                <PropertyField key={p.path} nodeId={node.id} descriptor={p} props={node.props} theme={theme} exposure={exposure} />
               ))}
             </section>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Inspector for a component instance: edits the instance's parameter values, never the definition. */
+function InstanceInspector({ doc, node }: { doc: ProjectDocument; node: Extract<WidgetNode, { type: "ComponentInstance" }> }) {
+  const component = getComponent(doc, node.props.componentId);
+  const setActiveComponent = useEditorStore((s) => s.setActiveComponent);
+  const overridden = Object.keys(node.props.overrides).length;
+
+  if (!component) {
+    return (
+      <div className="flex h-full flex-col">
+        <PanelHeader title="Inspector" />
+        <EmptyState icon={TriangleAlert} title="Missing component">
+          The definition of this component no longer exists, so the instance cannot be shown.
+        </EmptyState>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <PanelHeader title="Inspector">
+        <button type="button" className="studio-btn studio-btn-border" onClick={() => setActiveComponent(component.id)}>
+          <Pencil size={13} aria-hidden /> Edit component
+        </button>
+      </PanelHeader>
+      <div className="border-b border-[var(--studio-border)] px-3 py-2">
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+          <Component size={14} className="text-[var(--studio-accent)]" aria-hidden />
+          {node.editor?.name ?? component.name}
+        </p>
+        <p className="text-[11px] text-[var(--studio-muted)]">Instance of {component.name} · {node.id}</p>
+        <div className="mt-2 flex gap-1.5">
+          <button
+            type="button"
+            className="studio-btn studio-btn-border"
+            disabled={overridden === 0}
+            onClick={() => void runInline((d) => resetInstanceOverrides(d, node.id))}
+          >
+            <RotateCcw size={12} aria-hidden /> Reset overrides
+          </button>
+          <button
+            type="button"
+            className="studio-btn studio-btn-border"
+            title="Replace this instance with an independent copy of the component's widgets"
+            onClick={() => void runInline((d) => detachInstance(d, node.id))}
+          >
+            <Unlink size={12} aria-hidden /> Detach
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+        <section aria-label="Parameters" className="py-2">
+          <h3 className="studio-section-title mb-1">Parameters</h3>
+          {component.exposedProps.length === 0 ? (
+            <p className="text-xs leading-relaxed text-[var(--studio-muted)]">
+              This component has no parameters. Choose “Edit component”, select a widget and press the ◆ button next to a property to expose it.
+            </p>
+          ) : (
+            component.exposedProps.map((exposed) => (
+              <ParameterRow key={exposed.key} node={node} component={component} exposed={exposed} theme={doc.theme} />
+            ))
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function ParameterRow({
+  node,
+  component,
+  exposed,
+  theme,
+}: {
+  node: Extract<WidgetNode, { type: "ComponentInstance" }>;
+  component: NonNullable<ReturnType<typeof getComponent>>;
+  exposed: ExposedProp;
+  theme: ThemeDefinition;
+}) {
+  const id = useFieldId();
+  const res = resolveExposure(component, exposed);
+  if (!res.ok) {
+    return (
+      <p role="alert" className="py-1 text-[11px] text-[var(--studio-danger)]">
+        {exposed.label}: {res.message}
+      </p>
+    );
+  }
+  const isOverridden = exposed.key in node.props.overrides;
+  const value = isOverridden ? node.props.overrides[exposed.key] : res.current;
+  const target = findNode(component.root, exposed.target.nodeId);
+  return (
+    <div className="grid grid-cols-[84px_1fr] items-start gap-x-2 gap-y-1 py-1">
+      <label htmlFor={id} className="pt-1.5 text-xs text-[var(--studio-muted)]" title={target ? `${target.editor?.name ?? target.type} › ${res.descriptor.label}` : undefined}>
+        {exposed.label}
+        {isOverridden && <span aria-label="overridden" className="ml-1 text-[var(--studio-accent)]">•</span>}
+      </label>
+      <div className="flex min-w-0 items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <ControlField
+            id={id}
+            label={exposed.label}
+            control={res.descriptor.control}
+            value={value}
+            theme={theme}
+            onCommit={(v) => runInline((d) => setInstanceOverride(d, node.id, exposed.key, v))}
+          />
+        </div>
+        {isOverridden && <ClearButton label={`Reset ${exposed.label} to default`} onClick={() => void runInline((d) => setInstanceOverride(d, node.id, exposed.key, undefined))} />}
       </div>
     </div>
   );

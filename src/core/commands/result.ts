@@ -8,7 +8,9 @@ export type CommandErrorCode =
   | "root-protected"
   | "cycle"
   | "duplicate-id"
-  | "last-screen";
+  | "last-screen"
+  | "in-use"
+  | "exposed-prop";
 
 export type CommandError = { code: CommandErrorCode; message: string };
 

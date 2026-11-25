@@ -10,3 +10,5 @@ export * from "./validate";
 export { createSampleProject } from "./fixture";
 export * from "./placement";
 export * from "./color";
+export * from "./components";
+export * from "./scaffold";

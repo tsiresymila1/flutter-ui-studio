@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../actions/app_actions.dart';
+import '../theme/app_tokens.dart';
+import '../widgets/product_card.dart';
+
+class ShowcaseScreen extends StatelessWidget {
+  const ShowcaseScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      appBar: AppBar(
+        title: Text(
+          'Showcase',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary,
+          ),
+        ),
+        centerTitle: true,
+        elevation: 2,
+        actions: [
+          IconButton(
+            onPressed: onSearch,
+            icon: Icon(Icons.search, size: 28, color: AppColors.primary),
+            tooltip: 'Search',
+          ),
+          IconButton(
+            onPressed: () => context.push('/details'),
+            icon: Icon(Icons.settings),
+          ),
+        ],
+      ),
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              child: Text(
+                'Menu',
+                style: AppTextStyles.title.copyWith(fontSize: 26),
+              ),
+            ),
+            ListTile(
+              leading: Icon(Icons.home),
+              title: Text('Home'),
+              onTap: () { Navigator.of(context).pop(); context.pushReplacement('/'); },
+            ),
+            ListTile(
+              leading: Icon(Icons.settings),
+              title: Text('Settings'),
+              onTap: () { Navigator.of(context).pop(); onOpenSettings(); },
+            ),
+            ListTile(
+              leading: Icon(Icons.person),
+              title: Text('Profile'),
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Container(
+              constraints: BoxConstraints(maxWidth: 300),
+              padding: EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.primary, Color(0xFFD0BCFF)],
+                ),
+                border: Border.all(color: Color(0xFF79747E), width: 1),
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(24),
+                  topRight: Radius.circular(8),
+                  bottomLeft: Radius.circular(8),
+                  bottomRight: Radius.circular(24),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x40000000),
+                    offset: Offset(0, 4),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.hardEdge,
+              child: Text(
+                'Styled',
+                style: TextStyle(
+                  fontFamily: 'Roboto',
+                  color: Color(0xFFFFFFFF),
+                  decoration: TextDecoration.underline,
+                  letterSpacing: 0.5,
+                  wordSpacing: 2,
+                ),
+                softWrap: false,
+                semanticsLabel: 'Styled text',
+              ),
+            ),
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/details'),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: AppColors.surface,
+                foregroundColor: AppColors.primary,
+                elevation: 0,
+                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                minimumSize: Size(double.infinity, 48),
+                textStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                side: BorderSide(color: AppColors.primary, width: 2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: Icon(
+                Icons.arrow_forward,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              label: Text('Continue'),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton.filledTonal(
+                  onPressed: onLike,
+                  icon: Icon(Icons.favorite),
+                  tooltip: 'Like',
+                ),
+                Switch(
+                  value: true,
+                  onChanged: onAlertsChanged,
+                  activeTrackColor: AppColors.primary,
+                ),
+                Checkbox(value: false, onChanged: null),
+              ],
+            ),
+            Divider(
+              height: 24,
+              thickness: 2,
+              indent: 16,
+              endIndent: 16,
+              color: Color(0xFFCAC4D0),
+            ),
+            TextField(
+              decoration: InputDecoration(
+                labelText: 'Email',
+                hintText: 'you@example.com',
+                helperText: 'We never share it',
+                prefixIcon: Icon(Icons.mail, color: AppColors.primary),
+                border: OutlineInputBorder(),
+                filled: true,
+                fillColor: Color(0xFFF3EDF7),
+              ),
+              keyboardType: TextInputType.emailAddress,
+              onChanged: onEmailChanged,
+              onSubmitted: onEmailSubmitted,
+            ),
+            Card(
+              elevation: 2,
+              margin: EdgeInsets.all(8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Opacity(
+                opacity: 0.8,
+                child: AspectRatio(
+                  aspectRatio: 1.5,
+                  child: Container(
+                    decoration: BoxDecoration(color: Color(0xFFEADDFF)),
+                  ),
+                ),
+              ),
+            ),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [Text('One'), Text('Two')],
+            ),
+            SizedBox(
+              height: 120,
+              child: ListView(
+                padding: EdgeInsets.all(8),
+                children: [Text('Item 1'), SizedBox(height: 8), Text('Item 2')],
+              ),
+            ),
+            SizedBox(
+              height: 160,
+              child: GridView.count(
+                crossAxisCount: 3,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 4,
+                childAspectRatio: 1.2,
+                children: [Icon(Icons.star, semanticLabel: 'Star')],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: 8),
+            ),
+            Center(
+              widthFactor: 0.5,
+              child: Align(alignment: Alignment.bottomRight, heightFactor: 2),
+            ),
+            ProductCard(
+              title: 'Headphones',
+              price: '\$129',
+              priceSize: 20,
+              background: AppColors.surface,
+              inset: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              buyEnabled: false,
+              width: double.infinity,
+            ),
+            ProductCard(),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: onCreate,
+        icon: Icon(Icons.add, size: 20),
+        label: Text('New'),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: 0,
+        onDestinationSelected: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.pushReplacement('/details'), onProfileTab][index]?.call(),
+        destinations: [
+          NavigationDestination(
+            icon: Icon(Icons.home),
+            selectedIcon: Icon(Icons.dashboard),
+            label: 'Home',
+          ),
+          NavigationDestination(icon: Icon(Icons.search), label: 'Details'),
+          NavigationDestination(
+            icon: Icon(Icons.person, size: 28, color: Color(0xFFB3261E)),
+            label: 'Profile',
+          ),
+        ],
+      ),
+    );
+  }
+}

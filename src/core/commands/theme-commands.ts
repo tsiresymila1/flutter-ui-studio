@@ -2,9 +2,11 @@ import { produce } from "immer";
 import {
   createId,
   hexColorSchema,
+  appThemeSchema,
   nodeReferences,
   textStyleSchema,
   walkProjectNodes,
+  type AppTheme,
   type ProjectDocument,
   type TextStyleToken,
 } from "@/core/document";
@@ -92,4 +94,20 @@ export function deleteTextStyleToken(doc: ProjectDocument, id: string): CommandR
   const used = countUsages(doc, "textStyle", id);
   if (used > 0) return fail("invalid-reference", `Token is used by ${used} widget${used === 1 ? "" : "s"}; remove those references first`);
   return succeed(produce(doc, (d) => void (d.theme.textStyles = d.theme.textStyles.filter((t) => t.id !== id))), { label: "Delete text style token" });
+}
+
+export const DEFAULT_APP_THEME: AppTheme = { seedColor: "#6750A4", themeMode: "system", useMaterial3: true };
+
+/** Sets (merges `patch` into) the app-level Material theme, or removes it with `null`. */
+export function setAppTheme(doc: ProjectDocument, patch: Partial<AppTheme> | null): CommandResult {
+  if (patch === null) {
+    if (!doc.theme.app) return fail("invalid-props", "The project has no app theme");
+    return succeed(produce(doc, (d) => void delete d.theme.app), { label: "Remove app theme" });
+  }
+  const merged = { ...(doc.theme.app ?? DEFAULT_APP_THEME), ...patch };
+  if (merged.fontFamily !== undefined && merged.fontFamily.trim() === "") delete merged.fontFamily;
+  if (merged.seedColor) merged.seedColor = merged.seedColor.toUpperCase();
+  const parsed = appThemeSchema.safeParse(merged);
+  if (!parsed.success) return fail("invalid-props", parsed.error.issues[0]?.message ?? "Invalid app theme");
+  return succeed(produce(doc, (d) => void (d.theme.app = parsed.data)), { label: "Edit app theme", coalesceKey: "app-theme" });
 }

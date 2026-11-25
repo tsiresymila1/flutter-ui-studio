@@ -1,0 +1,95 @@
+"use client";
+
+import { LayoutPanelTop, Plus, Trash2 } from "lucide-react";
+import { useId } from "react";
+import { setScaffoldPart } from "@/core/commands";
+import { SCAFFOLD_PARTS, getScreen, type ColorValue, type ScaffoldConfig, type ScaffoldPart } from "@/core/document";
+import { runInline } from "@/features/editor/actions";
+import { selectDoc, useEditorStore } from "@/features/editor/store";
+import { EmptyState, PanelHeader } from "@/shared/ui";
+import { ClearButton, ColorControl } from "./controls";
+import { ControlField } from "./control-field";
+
+/** Shown when no widget is selected on a screen: the screen's Scaffold slots (app bar, bottom navigation, FAB, drawer). */
+export function ScreenInspector() {
+  const doc = useEditorStore(selectDoc);
+  const screenId = useEditorStore((s) => s.activeScreenId);
+  const screen = getScreen(doc, screenId) ?? doc.screens[0];
+  const scaffold: ScaffoldConfig = screen.scaffold ?? {};
+  const bgId = useId();
+
+  const commit = (part: ScaffoldPart, value: unknown) => runInline((d) => setScaffoldPart(d, screen.id, part, value));
+
+  return (
+    <div className="flex h-full flex-col">
+      <PanelHeader title="Inspector" />
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <h3 className="studio-section-title">Screen</h3>
+        <p className="mb-3 text-xs text-[var(--studio-muted)]">
+          <b>{screen.name}</b>: select a widget to edit it, or set up the screen chrome below.
+        </p>
+
+        <div className="mb-3 grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">
+          <label htmlFor={bgId} className="pt-1.5 text-xs text-[var(--studio-muted)]">
+            Background
+          </label>
+          <div className="flex items-start gap-1">
+            <div className="min-w-0 flex-1">
+              {scaffold.backgroundColor ? (
+                <ColorControl id={bgId} label="Page background" value={scaffold.backgroundColor as ColorValue} theme={doc.theme} onCommit={(v) => commit("backgroundColor", v)} />
+              ) : (
+                <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" onClick={() => commit("backgroundColor", { hex: "#FFFFFF" })}>
+                  + Set background
+                </button>
+              )}
+            </div>
+            {scaffold.backgroundColor && <ClearButton label="Clear page background" onClick={() => commit("backgroundColor", undefined)} />}
+          </div>
+        </div>
+
+        {SCAFFOLD_PARTS.map((part) => {
+          const value = scaffold[part.key];
+          return (
+            <section key={part.key} aria-label={part.label} className="mb-4 border-t border-[var(--studio-border)] pt-3">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <h3 className="studio-section-title">{part.label}</h3>
+                {value ? (
+                  <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label={`Remove ${part.label}`} title={`Remove ${part.label}`} onClick={() => commit(part.key, undefined)}>
+                    <Trash2 size={12} aria-hidden />
+                  </button>
+                ) : (
+                  <button type="button" className="studio-btn studio-btn-border" aria-label={`Add ${part.label}`} onClick={() => commit(part.key, part.initial())}>
+                    <Plus size={13} aria-hidden /> Add
+                  </button>
+                )}
+              </div>
+              <p className="mb-2 text-[11px] leading-snug text-[var(--studio-muted)]">{part.hint}</p>
+              {value && (
+                <ControlField
+                  id={`scaffold-${part.key}`}
+                  label={part.label}
+                  control={{ kind: "object", fields: part.fields }}
+                  value={value}
+                  theme={doc.theme}
+                  onCommit={(v) => commit(part.key, v)}
+                />
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder for places that have no screen (component editing). */
+export function NothingSelected() {
+  return (
+    <div className="flex h-full flex-col">
+      <PanelHeader title="Inspector" />
+      <EmptyState icon={LayoutPanelTop} title="Nothing selected">
+        Select a widget on the canvas or in Layers to edit its properties.
+      </EmptyState>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@/core/diagnostics";
-import type { ProjectDocument, ScreenDocument, WidgetNode } from "@/core/document";
+import { expandInstances, scaffoldInsets, selectableNodeId, type ProjectDocument, type ScreenDocument, type WidgetNode } from "@/core/document";
 import { SAFE_AREA } from "./constants";
 import { SCREEN_CONSTRAINTS, childConstraints, isFlexChild, type Constraints } from "./constraints";
 
@@ -37,13 +37,18 @@ type Size = { w: number | null; h: number | null };
  */
 export function validateLayout(doc: ProjectDocument): Diagnostic[] {
   const out: Diagnostic[] = [];
-  for (const screen of doc.screens) validateScreen(screen, out);
+  for (const screen of doc.screens) validateScreen(doc, screen, out);
   return out;
 }
 
-function validateScreen(screen: ScreenDocument, out: Diagnostic[]): void {
-  const push = (severity: Diagnostic["severity"], code: string, message: string, nodeId: string) =>
-    out.push({ severity, code, message, nodeId, screenId: screen.id });
+function validateScreen(doc: ProjectDocument, screen: ScreenDocument, out: Diagnostic[]): void {
+  // Diagnostics inside a component instance are reported on the instance (the node the user can select).
+  const push = (severity: Diagnostic["severity"], code: string, message: string, nodeId: string) => {
+    const id = selectableNodeId(nodeId);
+    if (!out.some((d) => d.code === code && d.nodeId === id && d.screenId === screen.id)) {
+      out.push({ severity, code, message, nodeId: id, screenId: screen.id });
+    }
+  };
 
   const visit = (node: WidgetNode, parent: WidgetNode | null, c: Constraints, avail: Size) => {
     if (node.type === "Unsupported") {
@@ -59,6 +64,41 @@ function validateScreen(screen: ScreenDocument, out: Diagnostic[]): void {
           "error",
           "layout/unbounded-flex",
           `${node.type} needs a bounded ${dim}, but its ${parent.type} has an unbounded ${dim} (it sits inside another ${parent.type === "Column" ? "Column" : "Row"} or a scroll view). Flutter throws at runtime. Wrap that ${parent.type} in Expanded, or give it a fixed ${dim}.`,
+          node.id,
+        );
+      }
+    }
+
+    if ((node.type === "ListView" || node.type === "GridView") && !node.props.shrinkWrap) {
+      const horizontal = node.props.scrollDirection === "horizontal";
+      if (!(horizontal ? c.boundedW : c.boundedH)) {
+        const dim = horizontal ? "width" : "height";
+        push(
+          "error",
+          "layout/unbounded-scroll",
+          `${node.type} has an unbounded ${dim} (it sits inside a ${horizontal ? "Row" : "Column"} or another scroll view). Flutter throws "${horizontal ? "Horizontal" : "Vertical"} viewport was given unbounded ${dim}". Wrap it in Expanded, give it a fixed ${dim}, or turn on shrinkWrap.`,
+          node.id,
+        );
+      }
+    }
+
+    if (node.type === "TextField" && !c.boundedW) {
+      push(
+        "error",
+        "layout/unbounded-textfield",
+        "TextField has an unbounded width (it sits inside a Row). Flutter throws \"InputDecorator ... unbounded width\". Wrap it in Expanded or give it a fixed width.",
+        node.id,
+      );
+    }
+
+    if (node.type === "Button" && (node.props.minWidth === "infinity" || node.props.minHeight === "infinity")) {
+      const wBad = node.props.minWidth === "infinity" && !c.boundedW;
+      const hBad = node.props.minHeight === "infinity" && !c.boundedH;
+      if (wBad || hBad) {
+        push(
+          "error",
+          "layout/infinite-in-unbounded",
+          `Button has an infinite minimum ${wBad ? "width" : "height"} but its parent gives it an unbounded ${wBad ? "width" : "height"} (it sits inside a ${wBad ? "Row" : "Column"}). Flutter throws "BoxConstraints forces an infinite ${wBad ? "width" : "height"}". Wrap the button in Expanded instead.`,
           node.id,
         );
       }
@@ -120,5 +160,6 @@ function validateScreen(screen: ScreenDocument, out: Diagnostic[]): void {
     });
   };
 
-  visit(screen.root, null, SCREEN_CONSTRAINTS, { w: screen.width, h: screen.height - SAFE_AREA.top - SAFE_AREA.bottom });
+  const chrome = scaffoldInsets(screen.scaffold);
+  visit(expandInstances(doc, screen.root), null, SCREEN_CONSTRAINTS, { w: screen.width, h: screen.height - SAFE_AREA.top - SAFE_AREA.bottom - chrome.top - chrome.bottom });
 }
