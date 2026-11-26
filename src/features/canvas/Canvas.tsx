@@ -25,7 +25,7 @@ import {
 } from "@/features/editor/store";
 import { SAFE_AREA } from "./devices";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
-import { canvasScheme } from "@/core/theme";
+import { useCanvasScheme } from "./useScheme";
 import { ScaffoldChrome } from "./ScaffoldChrome";
 import { DeviceBody, DeviceOverlay, skinFor } from "./DeviceSkin";
 import { useAssetUrls } from "./useAssetUrls";
@@ -113,7 +113,7 @@ export function Canvas() {
   const theme = doc.theme;
   const components = doc.components;
   const isComponent = active.kind === "component";
-  const scheme = useMemo(() => canvasScheme(theme.app), [theme.app]);
+  const scheme = useCanvasScheme(theme);
   const assetUrls = useAssetUrls(doc.id, doc.assets);
   /* `{{id}}` of a route like /product/:id shows as ‹id› on the canvas (the value only exists at run time). */
   const routeItem = useMemo(

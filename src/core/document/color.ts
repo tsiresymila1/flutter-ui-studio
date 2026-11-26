@@ -5,11 +5,12 @@ import type { ThemeDefinition } from "./types";
  * Resolves a color value (literal, token or scheme role) to `#RRGGBB`/`#AARRGGBB`, or `undefined` if the token is
  * missing or a role is used without a scheme.
  */
-export function resolveColorHex(color: ColorValue | undefined, theme: ThemeDefinition, scheme?: Partial<Record<ColorRole, string>>): string | undefined {
+export function resolveColorHex(color: ColorValue | undefined, theme: ThemeDefinition, scheme?: Partial<Record<ColorRole, string>> & { isDark?: boolean }): string | undefined {
   if (!color) return undefined;
   if ("hex" in color) return color.hex;
   if ("role" in color) return scheme?.[color.role];
-  return theme.colors.find((t) => t.id === color.tokenId)?.value;
+  const token = theme.colors.find((t) => t.id === color.tokenId);
+  return scheme?.isDark && token?.darkValue ? token.darkValue : token?.value;
 }
 
 /** Flutter hex is `#AARRGGBB`; CSS hex is `#RRGGBBAA`. This converts to an unambiguous `rgba()`/`#RRGGBB`. */

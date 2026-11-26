@@ -60,7 +60,26 @@ export function schemeFromSeed(seedHex: string, dark: boolean): MaterialScheme {
   return out;
 }
 
-/** The scheme the canvas paints with: the app theme's seed scheme, or the baseline when there is none. */
-export function canvasScheme(app: AppTheme | undefined): MaterialScheme {
-  return app ? schemeFromSeed(app.seedColor, app.themeMode === "dark") : BASELINE_SCHEME;
+export type Brightness = "light" | "dark";
+
+/** The brightness the canvas shows when the author has not picked one: the app theme's mode (`system` previews as light). */
+export const defaultBrightness = (app: AppTheme | undefined): Brightness => (app?.themeMode === "dark" ? "dark" : "light");
+
+/**
+ * The scheme the canvas paints with: the seed scheme of the shown brightness with that mode's role overrides applied
+ * (exactly what `ColorScheme.fromSeed(...).copyWith(...)` exports), or the baseline when there is no app theme.
+ */
+export function canvasScheme(app: AppTheme | undefined, brightness: Brightness = defaultBrightness(app)): MaterialScheme {
+  if (!app) return BASELINE_SCHEME;
+  const dark = brightness === "dark";
+  const seed = dark ? (app.dark?.seedColor ?? app.seedColor) : app.seedColor;
+  const overrides = dark ? app.dark?.overrides : app.lightOverrides;
+  const base = schemeFromSeed(seed, dark);
+  if (!overrides || Object.keys(overrides).length === 0) return base;
+  const out: MaterialScheme = { ...base };
+  for (const role of COLOR_ROLES) {
+    const hex = overrides[role];
+    if (hex) out[role] = `#${hex.slice(-6).toUpperCase()}`;
+  }
+  return out;
 }

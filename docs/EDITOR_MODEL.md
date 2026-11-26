@@ -217,6 +217,7 @@ Scaffold titles: `appBar.titleStyle` and `drawer.titleStyle` are `TextStyleProps
 
 ## App theme
 `theme.app` is optional and additive: `{ seedColor: hex, themeMode: "light" | "dark" | "system", useMaterial3: boolean, fontFamily?: string }`, edited with `setAppTheme` (merge patch, `null` removes; coalesced for color-picker drags). The canvas previews it by computing `ColorScheme.fromSeed` with `@material/material-color-utilities` (`src/core/theme/scheme.ts`, same tonal-spot algorithm as Flutter); `system` previews as light and projects without `theme.app` keep the baseline palette.
+Theme modes (additive, all optional): `theme.app.lightOverrides` and `theme.app.dark = { seedColor?, overrides? }` (partial maps of `ColorRole` → hex), `theme.app.themeModeVariableId` (a global bool variable; invariant + the variable counts as used, so it cannot be deleted or retyped), and `ColorToken.darkValue`. `canvasScheme(app, brightness)` applies the shown mode's seed and overrides; `resolveColorHex` returns a token's `darkValue` when the scheme is dark. The canvas brightness is editor state (`previewBrightness`, toolbar sun/moon), not part of the project.
 
 ## IDs
 - Generated IDs: `${prefix}_${nanoid(10)}` with prefixes `prj`, `scr`, `nod`, `cmp`, `ast`, `tok`.

@@ -39,10 +39,10 @@ Per-property light/dark values other than colors and Image; hiding the status ba
 
 **Export** (`lib/core/theme/app_theme.dart`):
 - `AppTheme.light()` / `dark()` = `ColorScheme.fromSeed(seedColor, brightness).copyWith(<overrides>)`.
-- Tokens with a `darkValue` are exported in `class AppColors extends ThemeExtension<AppColors>` (light and dark instances, `copyWith`, `lerp`) and read as `context.appColors.<name>`; tokens without one stay constants. Widgets that use a themed token are not `const`.
+- **As built:** tokens with a `darkValue` are exported as `static Color name(BuildContext context)` getters on `AppColors` (they read `Theme.of(context).brightness`) and used as `AppColors.name(context)`; tokens without one stay constants. Widgets that use a themed token are not `const`. (A `ThemeExtension` was considered and dropped: no lerp need, much more generated code.)
 - `MaterialApp.router(themeMode: …)`: fixed mode, or `ref.watch(<var>) ? ThemeMode.dark : ThemeMode.light` when `themeModeVariableId` is set (the `App` widget reads it under the `ProviderScope`).
-- Image gets an optional `darkAssetId`; exported as `Theme.of(context).brightness == Brightness.dark ? … : …`.
-- Roles become allowed in text-style tokens (those export as functions of `BuildContext` instead of constants when they use a role).
+- Image `darkAssetId`: **deferred** (colors first; a themed asset needs the asset picker changes).
+- Roles in text-style tokens: **deferred** (those styles are constants today; a themed token or role there is refused with a clear message).
 
 **UI**: Theme tab → "Light" and "Dark" sections (seed + role override list, "inherit" default for dark); Colors list gets a "Dark" swatch per token; toolbar toggle.
 

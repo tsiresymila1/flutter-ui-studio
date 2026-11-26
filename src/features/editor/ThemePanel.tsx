@@ -11,7 +11,8 @@ import {
   updateColorToken,
   updateTextStyleToken,
 } from "@/core/commands";
-import { hexOpacity, hexWithOpacity } from "@/core/document";
+import { COLOR_ROLES, hexOpacity, hexWithOpacity, variablesOf, type ColorRole, type RoleOverrides } from "@/core/document";
+import { canvasScheme } from "@/core/theme";
 import { OpacityControl } from "@/features/inspector/controls";
 import { selectDoc, useEditorStore } from "./store";
 import { PanelHeader } from "@/shared/ui";
@@ -23,6 +24,40 @@ const MODES = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const;
+
+/** The replaced `ColorScheme` roles of one mode: a role, its color, and a remove button. Starts from the color the seed gives. */
+function RoleOverridesEditor({ mode, value, seedScheme, onChange }: { mode: "Light" | "Dark"; value: RoleOverrides | undefined; seedScheme: Record<ColorRole, string>; onChange: (next: RoleOverrides) => void }) {
+  const entries = Object.entries(value ?? {}) as [ColorRole, string][];
+  const free = COLOR_ROLES.filter((r) => !(value ?? {})[r]);
+  return (
+    <div className="grid gap-1.5">
+      {entries.map(([role, hex]) => (
+        <div key={role} className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <SimpleSelect
+              label={`${mode} override role ${role}`}
+              value={role}
+              options={[role, ...free].map((r) => ({ value: r, label: r }))}
+              onValueChange={(next) => {
+                const { [role]: color, ...rest } = value ?? {};
+                onChange({ ...rest, [next]: color });
+              }}
+            />
+          </div>
+          <input type="color" aria-label={`${mode} ${role} color`} className="h-7 w-8 shrink-0 rounded border border-[var(--studio-border)] bg-transparent p-0.5" value={`#${hex.slice(-6)}`} onChange={(e) => onChange({ ...(value ?? {}), [role]: e.target.value.toUpperCase() })} />
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove ${mode} override ${role}`} onClick={() => onChange(Object.fromEntries(entries.filter(([r]) => r !== role)))}>
+            <Trash2 size={12} aria-hidden />
+          </button>
+        </div>
+      ))}
+      {free.length > 0 && (
+        <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Override a ${mode.toLowerCase()} color role`} onClick={() => onChange({ ...(value ?? {}), [free[0]]: seedScheme[free[0]] })}>
+          <Plus size={12} aria-hidden /> Override a color role
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** App-level Material theme: exported as `ColorScheme.fromSeed(...)` + `ThemeData` in `lib/theme/app_theme.dart`. */
 function AppThemeSection() {
@@ -82,10 +117,56 @@ function AppThemeSection() {
           }}
         />
       </div>
+      <ModeSections />
       <p className="mt-2 text-[11px] leading-relaxed text-[var(--studio-muted)]">
-        Applies to the exported app only: the canvas keeps a fixed Material look. Add the font to your Flutter project yourself.
+        The canvas follows this theme: use the sun/moon button in the toolbar to see light or dark. Add the font to your Flutter project yourself.
       </p>
     </section>
+  );
+}
+
+/** Light and dark: each mode has a seed and can replace single color roles; dark follows the light seed unless set. */
+function ModeSections() {
+  const doc = useEditorStore(selectDoc);
+  const app = doc.theme.app;
+  const run = useEditorStore((s) => s.run);
+  if (!app) return null;
+  const lightScheme = canvasScheme(app, "light");
+  const darkScheme = canvasScheme(app, "dark");
+  const boolVars = variablesOf(doc).filter((v) => v.type === "bool" && v.scope.type === "app");
+  const darkSeed = app.dark?.seedColor;
+  return (
+    <div className="mt-3 grid gap-3">
+      <section aria-label="Light theme" className="grid gap-1.5 rounded border border-[var(--studio-border)] p-2">
+        <h4 className="studio-section-title">Light</h4>
+        <RoleOverridesEditor mode="Light" value={app.lightOverrides} seedScheme={lightScheme} onChange={(lightOverrides) => run((d) => setAppTheme(d, { lightOverrides }))} />
+      </section>
+      <section aria-label="Dark theme" className="grid gap-1.5 rounded border border-[var(--studio-border)] p-2">
+        <h4 className="studio-section-title">Dark</h4>
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Use a different dark seed color" checked={darkSeed !== undefined} onChange={(e) => run((d) => setAppTheme(d, { dark: { ...(app.dark ?? {}), seedColor: e.target.checked ? app.seedColor : undefined } }))} />
+          Own seed color (otherwise the light seed)
+        </label>
+        {darkSeed !== undefined && (
+          <div className="flex items-center gap-1.5">
+            <input type="color" aria-label="Dark seed color" className="h-7 w-8 shrink-0 rounded border border-[var(--studio-border)] bg-transparent p-0.5" value={`#${darkSeed.slice(-6)}`} onChange={(e) => run((d) => setAppTheme(d, { dark: { ...(app.dark ?? {}), seedColor: e.target.value } }))} />
+            <code className="text-[11px] text-[var(--studio-muted)]">{darkSeed}</code>
+          </div>
+        )}
+        <RoleOverridesEditor mode="Dark" value={app.dark?.overrides} seedScheme={darkScheme} onChange={(overrides) => run((d) => setAppTheme(d, { dark: { ...(app.dark ?? {}), overrides } }))} />
+      </section>
+      <section aria-label="Dark mode switch" className="grid gap-1">
+        <h4 className="studio-section-title">Switch at run time</h4>
+        <SimpleSelect
+          label="Dark mode variable"
+          value={app.themeModeVariableId ?? ""}
+          placeholder="None (use the theme mode above)"
+          options={[{ value: "", label: "None (use the theme mode above)" }, ...boolVars.map((v) => ({ value: v.id, label: v.name }))]}
+          onValueChange={(id) => run((d) => setAppTheme(d, { themeModeVariableId: id === "" ? undefined : id }))}
+        />
+        <p className="text-[11px] text-[var(--studio-muted)]">Pick a global yes/no variable: true shows the dark theme. Flip it from a Switch binding or a flow; mark it &ldquo;keep between launches&rdquo; to remember the choice.</p>
+      </section>
+    </div>
   );
 }
 
@@ -118,6 +199,16 @@ export function ThemePanel() {
                 </button>
                 </div>
                 <OpacityControl label={`${t.name} color`} hex={t.value} onChange={(value) => run((d) => updateColorToken(d, t.id, { value }))} />
+                <div className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`${t.name} has a different dark color`} checked={t.darkValue !== undefined} onChange={(e) => run((d) => updateColorToken(d, t.id, { darkValue: e.target.checked ? t.value : null }))} />
+                  <span className="text-[var(--studio-muted)]">Different in dark</span>
+                  {t.darkValue !== undefined && (
+                    <>
+                      <input type="color" aria-label={`${t.name} dark color`} className="h-6 w-7 rounded border border-[var(--studio-border)] bg-transparent p-0.5" value={`#${t.darkValue.slice(-6)}`} onChange={(e) => run((d) => updateColorToken(d, t.id, { darkValue: hexWithOpacity(e.target.value, hexOpacity(t.darkValue ?? t.value)) }))} />
+                      <code className="text-[11px] text-[var(--studio-muted)]">{t.darkValue}</code>
+                    </>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

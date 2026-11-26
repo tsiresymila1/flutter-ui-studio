@@ -45,6 +45,8 @@ export type EditorState = {
   hoveredNodeId: string | null;
   dropFeedback: DropFeedback;
   zoom: number;
+  /** Which theme brightness the canvas shows (`null` = the app theme's mode). Editor state, not part of the project. */
+  previewBrightness: "light" | "dark" | null;
   /** Incremented to ask the canvas to fit the screen into the viewport. */
   fitRequest: number;
   leftTab: LeftTab;
@@ -65,6 +67,7 @@ export type EditorState = {
   /** Opens a component definition for editing (`null` goes back to the active screen). */
   setActiveComponent: (componentId: string | null) => void;
   setZoom: (zoom: number) => void;
+  setPreviewBrightness: (brightness: "light" | "dark" | null) => void;
   requestFit: () => void;
   setLeftTab: (tab: LeftTab) => void;
   setBottomOpen: (open: boolean) => void;
@@ -104,6 +107,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   hoveredNodeId: null,
   dropFeedback: null,
   zoom: 1,
+  previewBrightness: null,
   fitRequest: 1,
   leftTab: "widgets",
   bottomOpen: false,
@@ -166,6 +170,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return component ? { activeComponentId: componentId, selectedNodeId: null, fitRequest: s.fitRequest + 1 } : s;
     }),
   setZoom: (zoom) => set({ zoom: clampZoom(zoom) }),
+  setPreviewBrightness: (previewBrightness) => set({ previewBrightness }),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
   setLeftTab: (leftTab) => set({ leftTab }),
   setBottomOpen: (bottomOpen) => set({ bottomOpen }),

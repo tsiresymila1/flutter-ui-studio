@@ -30,13 +30,23 @@ export type WidgetNode = KnownNode | UnsupportedNode;
 
 export type NodeOfType<T extends WidgetType> = Extract<WidgetNode, { type: T }>;
 
-export type ColorToken = { id: string; name: string; value: string };
+/** `darkValue`: the color in dark mode (the token then follows the theme brightness). */
+export type ColorToken = { id: string; name: string; value: string; darkValue?: string };
 export type TextStyleToken = {
   id: string;
   name: string;
   style: Omit<import("./values").TextStyleProps, "tokenId">;
 };
-export type AppTheme = { seedColor: string; themeMode: "light" | "dark" | "system"; useMaterial3: boolean; fontFamily?: string };
+export type RoleOverrides = Partial<Record<import("./values").ColorRole, string>>;
+export type AppTheme = {
+  seedColor: string;
+  themeMode: "light" | "dark" | "system";
+  useMaterial3: boolean;
+  fontFamily?: string;
+  lightOverrides?: RoleOverrides;
+  dark?: { seedColor?: string; overrides?: RoleOverrides };
+  themeModeVariableId?: string;
+};
 export type ThemeDefinition = { colors: ColorToken[]; textStyles: TextStyleToken[]; app?: AppTheme };
 
 export type AssetDefinition = {

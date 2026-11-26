@@ -26,7 +26,7 @@ import {
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
 import { nodeFlowError, scaffoldFlowError } from "./flows";
-import { actionVariableUses, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
+import { actionVariableUses, getVariable, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
 import {
   CURRENT_SCHEMA_VERSION,
   type ComponentDefinition,
@@ -157,6 +157,11 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     if (bodyError) issues.push({ path: `functions[${i}].body`, message: `function "${f.name}": ${bodyError}` });
   });
   const variableNames = new Map<string, number>();
+  const modeVar = doc.theme.app?.themeModeVariableId;
+  if (modeVar) {
+    const v = getVariable(doc, modeVar);
+    if (!v || v.type !== "bool" || v.scope.type !== "app") issues.push({ path: "theme.app.themeModeVariableId", message: "the dark-mode variable must be a global yes/no variable" });
+  }
   variablesOf(doc).forEach((v, i) => {
     claim(v.id, `state.variables[${i}].id`);
     if (variableNames.has(v.name)) issues.push({ path: `state.variables[${i}].name`, message: `variable name "${v.name}" is used twice` });

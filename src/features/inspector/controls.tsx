@@ -1,9 +1,9 @@
 "use client";
 
 import { Infinity as InfinityIcon, Link2, Unlink2, X } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { COLOR_ROLES, hexOpacity, hexWithOpacity, type ColorValue, type Dimension, type EdgeInsets, type PropertyControl, type ThemeDefinition } from "@/core/document";
-import { canvasScheme } from "@/core/theme";
+import { useCanvasScheme } from "@/features/canvas/useScheme";
 import { SimpleSelect } from "@/components/ui/select";
 
 export type ControlProps<V> = {
@@ -180,9 +180,9 @@ export function ColorControl({
   const [error, setError] = useState<string | null>(null);
   const customValue = "__custom__";
 
-  const scheme = useMemo(() => canvasScheme(theme.app), [theme.app]);
+  const scheme = useCanvasScheme(theme);
   const tokenValue = theme.colors.find((t) => t.id === tokenId);
-  const swatch = hex ?? tokenValue?.value ?? (role ? scheme[role] : undefined) ?? "#000000";
+  const swatch = hex ?? (scheme.isDark && tokenValue?.darkValue ? tokenValue.darkValue : tokenValue?.value) ?? (role ? scheme[role] : undefined) ?? "#000000";
   const source = role ? `role:${role}` : tokenId ? `token:${tokenId}` : customValue;
 
   return (

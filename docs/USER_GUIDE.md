@@ -62,6 +62,9 @@ The canvas shows initial values only; press **Preview** to run the real app (typ
 
 ## 4d. App theme and routes
 - **Theme tab → Add app theme**: pick a *seed color*, *theme mode* (system/light/dark), Material 3 and an optional font family. Export generates `ColorScheme.fromSeed` light and dark themes in `lib/theme/app_theme.dart`. The canvas previews it: buttons, switches, cards, bars and the page background follow `ColorScheme.fromSeed` (dark mode previews the dark scheme; "system" previews as light). Without an app theme the canvas keeps the Material baseline palette.
+  - **Light and Dark**: under the theme, each mode has its own section. Dark uses the light seed unless you tick *Own seed color*; in either mode you can **override single color roles** (primary, surface, …) with a color picker (exported as `ColorScheme.fromSeed(...).copyWith(...)`). The **sun/moon button in the toolbar** switches the canvas between light and dark so you can design both; it defaults to the theme mode.
+  - **Colors that follow the theme**: every color property already offers *Theme: primary / onPrimary / …*. For your own colors (a `card` or `success` color), tick **Different in dark** on a token in *Theme → Colors* and pick its dark color: widgets using it change with the theme (exported as `AppColors.card(context)`, which reads the brightness). A token with a dark value cannot be used in a theme text style (those are constants).
+  - **Switch at run time**: *Theme → Switch at run time* takes a global yes/no variable; when it is true the app shows the dark theme. Bind a Switch to it or flip it from a flow, and tick *Keep between launches* on the variable to remember the choice.
 - Several screens (or any navigation action) export a `go_router` setup in `lib/router/app_router.dart`; run `flutter pub add go_router` and start the app with `runApp(const App());` (`lib/app.dart`).
 - The library groups (Basic, Layout, Scroll) collapse with their header.
 

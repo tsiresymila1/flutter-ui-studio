@@ -115,6 +115,8 @@ A `{ role }` color exports `Theme.of(context).colorScheme.<role>`. Where Dart ne
 ## Routing and app theme
 - **Routes (go_router).** When the project has more than one screen or any navigation action, `lib/core/router/app_router.dart` exports `final GoRouter appRouter` with one `GoRoute` per screen: the first screen is `/`, the others `/<file name without _screen>` (suffixed with a number on collision). The manifest lists `routes` and adds `go_router` to `dependencies.packages`.
 - **App theme.** `theme.app` (`seedColor`, `themeMode`, `useMaterial3`, optional `fontFamily`) generates `lib/core/theme/app_theme.dart` (`AppTheme.light()`/`dark()` using `ColorScheme.fromSeed`, plus `themeMode`).
+  - **Modes.** `AppTheme.light()` is `ColorScheme.fromSeed(seedColor, light)` and `dark()` uses `darkSeedColor` when set, each followed by `.copyWith(<role overrides>)`. With `themeModeVariableId` the `App` widget wraps `MaterialApp` in a `Consumer` and sets `themeMode: ref.watch(<variable>) ? ThemeMode.dark : ThemeMode.light`.
+  - **Themed tokens.** A color token with `darkValue` is emitted as `static Color name(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? <dark> : <light>;` in `AppColors` and referenced as `AppColors.name(context)` (a non-constant, like a color role; an error diagnostic where Dart needs a constant).
 - **App widget.** `lib/app.dart` (`class App`) is generated when a router or an app theme exists: `MaterialApp.router(routerConfig: appRouter, ...)`, or `MaterialApp(home: ...)` for one screen. Start it with `runApp(const App());`.
 - Color/text tokens (`AppColors`, `AppTextStyles`) are independent of the app theme.
 

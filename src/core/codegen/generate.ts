@@ -45,7 +45,7 @@ import {
   type BoxDecoration,
 } from "@/core/document";
 import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
-import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerRef, stateLiteral } from "./state";
+import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, providerRef, stateLiteral } from "./state";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
   CLIP,
@@ -249,6 +249,14 @@ function colorExpr(c: ColorValue, ctx: Ctx, nodeId: string): DartExpr {
     return raw("Colors.transparent");
   }
   ctx.usesTokens = true;
+  // A token with a dark value follows the theme brightness, so it is read through the context (not a constant).
+  if (ctx.doc.theme.colors.find((t) => t.id === c.tokenId)?.darkValue) {
+    if (ctx.constOnly) {
+      diagnose(ctx, "error", "codegen/themed-token-in-const", `Color token "${name}" has a dark value and cannot be used where Dart needs a constant (theme text styles, component parameter defaults).`, nodeId);
+      return raw("Colors.transparent");
+    }
+    return raw(`AppColors.${name}(context)`);
+  }
   return raw(`AppColors.${name}`);
 }
 
@@ -1885,21 +1893,30 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
   return { path: ROUTER_PATH, content };
 }
 
+/** `.copyWith(primary: const Color(…), …)` for the replaced roles of one mode, or "" when there are none. */
+function roleOverridesDart(overrides: Partial<Record<string, string>> | undefined): string {
+  const entries = Object.entries(overrides ?? {}).filter((e): e is [string, string] => e[1] !== undefined);
+  if (entries.length === 0) return "";
+  return `.copyWith(${entries.map(([role, hex]) => `${role}: ${printExpr(dartColorLiteral(hex), 0, 0)}`).join(", ")})`;
+}
+
 function generateThemeFile(theme: NonNullable<ProjectDocument["theme"]["app"]>): ExportFile {
+  const darkSeed = theme.dark?.seedColor;
   const lines = [
     `import '${MATERIAL_IMPORT}';`,
     "",
-    "/// App-level Material theme, derived from a single seed color.",
+    "/// App-level Material theme: a seed color per mode, with single color roles replaced where the design asks for it.",
     "abstract final class AppTheme {",
     `  static const Color seedColor = ${printExpr(dartColorLiteral(theme.seedColor), 2, 2 + "static const Color seedColor = ".length)};`,
+    ...(darkSeed ? [`  static const Color darkSeedColor = ${printExpr(dartColorLiteral(darkSeed), 2, 2 + "static const Color darkSeedColor = ".length)};`] : []),
     `  static const ThemeMode themeMode = ThemeMode.${theme.themeMode};`,
     "",
-    "  static ThemeData light() => _build(Brightness.light);",
-    "  static ThemeData dark() => _build(Brightness.dark);",
+    `  static ThemeData light() => _build(ColorScheme.fromSeed(seedColor: seedColor, brightness: Brightness.light)${roleOverridesDart(theme.lightOverrides)});`,
+    `  static ThemeData dark() => _build(ColorScheme.fromSeed(seedColor: ${darkSeed ? "darkSeedColor" : "seedColor"}, brightness: Brightness.dark)${roleOverridesDart(theme.dark?.overrides)});`,
     "",
-    "  static ThemeData _build(Brightness brightness) => ThemeData(",
+    "  static ThemeData _build(ColorScheme colorScheme) => ThemeData(",
     `        useMaterial3: ${theme.useMaterial3},`,
-    "        colorScheme: ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness),",
+    "        colorScheme: colorScheme,",
     ...(theme.fontFamily ? [`        fontFamily: ${printExpr(dartString(theme.fontFamily), 8, 8 + "fontFamily: ".length)},`] : []),
     "      );",
     "}",
@@ -1964,13 +1981,15 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
 function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, screenNames: Map<string, string>, withState: boolean): ExportFile {
   const theme = doc.theme.app;
   const home = doc.screens[0];
+  const modeVar = withState && theme?.themeModeVariableId ? getVariable(doc, theme.themeModeVariableId) : undefined;
   const imports = [
     relativeImport(APP_PATH, withRouter ? ROUTER_PATH : (ctx.screenPaths.get(home.id) ?? "")),
     ...(theme ? [relativeImport(APP_PATH, THEME_PATH)] : []),
+    ...(modeVar ? [relativeImport(APP_PATH, SHARED_STATE_PATH)] : []),
   ].sort();
   const args = [
     `      title: ${printExpr(dartString(doc.name), 6, 6 + "title: ".length)},`,
-    ...(theme ? ["      theme: AppTheme.light(),", "      darkTheme: AppTheme.dark(),", "      themeMode: AppTheme.themeMode,"] : []),
+    ...(theme ? ["      theme: AppTheme.light(),", "      darkTheme: AppTheme.dark(),", modeVar ? `      themeMode: ref.watch(${providerName(modeVar)}) ? ThemeMode.dark : ThemeMode.light,` : "      themeMode: AppTheme.themeMode,"] : []),
     withRouter ? "      routerConfig: appRouter," : `      home: const ${screenNames.get(home.id)}(),`,
   ];
   const content = [
@@ -1985,7 +2004,9 @@ function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, sc
     "",
     "  @override",
     "  Widget build(BuildContext context) {",
-    ...(withState
+    ...(modeVar
+      ? ["    return ProviderScope(", "      child: Consumer(", `        builder: (context, ref, _) => MaterialApp${withRouter ? ".router" : ""}(`, ...args.map((a) => `    ${a}`), "        ),", "      ),", "    );"]
+      : withState
       ? ["    return ProviderScope(", `      child: MaterialApp${withRouter ? ".router" : ""}(`, ...args.map((a) => `  ${a}`), "      ),", "    );"]
       : [`    return MaterialApp${withRouter ? ".router" : ""}(`, ...args, "    );"]),
     "  }",
@@ -2062,7 +2083,13 @@ function generateTokensFile(doc: ProjectDocument, ctx: Ctx): ExportFile {
   if (doc.theme.colors.length) {
     lines.push("abstract final class AppColors {");
     for (const t of doc.theme.colors) {
-      lines.push(`  static const Color ${ctx.tokens.colors.get(t.id)} = ${printExpr(dartColorLiteral(t.value), 2, 2)};`);
+      const name = ctx.tokens.colors.get(t.id);
+      if (t.darkValue) {
+        lines.push(
+          `  /// Follows the theme: \`${t.value}\` in light, \`${t.darkValue}\` in dark.`,
+          `  static Color ${name}(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? ${printExpr(dartColorLiteral(t.darkValue), 2, 2)} : ${printExpr(dartColorLiteral(t.value), 2, 2)};`,
+        );
+      } else lines.push(`  static const Color ${name} = ${printExpr(dartColorLiteral(t.value), 2, 2)};`);
     }
     lines.push("}", "");
   }

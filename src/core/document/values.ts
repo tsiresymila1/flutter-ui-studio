@@ -227,11 +227,18 @@ export type Action = z.infer<typeof actionSchema>;
 export type CallAction = z.infer<typeof callActionSchema>;
 
 /** App-level Material theme: becomes `ThemeData`/`ColorScheme.fromSeed` in the exported app. */
+export const roleOverridesSchema = z.partialRecord(colorRoleSchema, hexColorSchema);
 export const appThemeSchema = z.strictObject({
+  /** The light seed; the dark scheme uses it too unless `dark.seedColor` is set. */
   seedColor: hexColorSchema,
   themeMode: z.enum(["light", "dark", "system"]),
   useMaterial3: z.boolean(),
   fontFamily: z.string().min(1).optional(),
+  /** Individual `ColorScheme` roles replaced in the light scheme (`ColorScheme.fromSeed(...).copyWith(...)`). */
+  lightOverrides: roleOverridesSchema.optional(),
+  dark: z.strictObject({ seedColor: hexColorSchema.optional(), overrides: roleOverridesSchema.optional() }).optional(),
+  /** A global yes/no variable that switches the app to dark mode at run time (`themeMode` then follows it). */
+  themeModeVariableId: z.string().min(1).optional(),
 });
 
 /* ------------------------------------------------------------ sample data */

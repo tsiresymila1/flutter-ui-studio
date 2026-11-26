@@ -9,7 +9,7 @@ const id = z.string().min(1);
 
 export const themeSchema = z.strictObject({
   app: appThemeSchema.optional(),
-  colors: z.array(z.strictObject({ id, name: z.string().min(1), value: hexColorSchema })),
+  colors: z.array(z.strictObject({ id, name: z.string().min(1), value: hexColorSchema, darkValue: hexColorSchema.optional() })),
   textStyles: z.array(
     z.strictObject({ id, name: z.string().min(1), style: textStyleSchema.omit({ tokenId: true }) }),
   ),

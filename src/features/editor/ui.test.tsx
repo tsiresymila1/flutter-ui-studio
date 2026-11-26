@@ -136,3 +136,23 @@ describe("Icon picker", () => {
     expect(screen.getByText(/No icon matches/)).toBeTruthy();
   });
 });
+
+describe("Theme panel light/dark", () => {
+  it("adds per-mode role overrides and a dark value on a token", async () => {
+    const { ThemePanel } = await import("./ThemePanel");
+    const { setAppTheme } = await import("@/core/commands");
+    act(() => void store().run((d) => setAppTheme(d, {})));
+    render(<ThemePanel />);
+    expect(screen.getByRole("region", { name: "Light theme" })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Override a dark color role"));
+    expect(Object.keys(store().history.present.theme.app?.dark?.overrides ?? {})).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText("Use a different dark seed color"));
+    expect(store().history.present.theme.app?.dark?.seedColor).toBe(store().history.present.theme.app?.seedColor);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]); // the Colors section comes first
+    const added = store().history.present.theme.colors.at(-1);
+    expect(added?.darkValue).toBeUndefined();
+    fireEvent.click(screen.getByLabelText(`${added?.name} has a different dark color`));
+    const after = store().history.present.theme.colors.at(-1);
+    expect(after?.darkValue).toBe(after?.value);
+  });
+});

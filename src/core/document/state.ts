@@ -146,6 +146,7 @@ export function countVariableUses(doc: ProjectDocument, variable: StateVariable)
     n.children.forEach(walkComponent);
   };
   doc.components.forEach((c) => walkComponent(c.root));
+  if (doc.theme.app?.themeModeVariableId === variable.id) count += 1; // the theme's dark-mode switch
   return count;
 }
 

@@ -7,6 +7,8 @@ import {
   FolderOpen,
   Loader2,
   Maximize,
+  Moon,
+  Sun,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -160,8 +162,10 @@ export function Toolbar({
   const undoLabel = useEditorStore(selectUndoLabel);
   const redoLabel = useEditorStore(selectRedoLabel);
   const zoom = useEditorStore((s) => s.zoom);
+  const previewBrightness = useEditorStore((s) => s.previewBrightness);
   const bottomOpen = useEditorStore((s) => s.bottomOpen);
-  const { undo, redo, run, setZoom, requestFit, setBottomOpen, openBottom, setShortcutsOpen } = useEditorStore.getState();
+  const { undo, redo, run, setZoom, requestFit, setBottomOpen, openBottom, setShortcutsOpen, setPreviewBrightness } = useEditorStore.getState();
+  const shownBrightness = doc.theme.app ? (previewBrightness ?? (doc.theme.app.themeMode === "dark" ? "dark" : "light")) : "light";
 
   const deviceId = matchDevice(screen.width, screen.height);
   const [nameEdit, setNameEdit] = useState<string | null>(null);
@@ -218,6 +222,13 @@ export function Toolbar({
         </button>
         <IconButton label="Zoom in (Ctrl/⌘+=)" icon={ZoomIn} onClick={() => setZoom(zoom * 1.25)} />
         <IconButton label="Fit screen to viewport (Ctrl/⌘+1)" icon={Maximize} onClick={requestFit} />
+        <IconButton
+          label={doc.theme.app ? `Preview ${shownBrightness === "dark" ? "light" : "dark"} theme` : "Add an app theme (Theme tab) to preview dark mode"}
+          icon={shownBrightness === "dark" ? Moon : Sun}
+          disabled={!doc.theme.app}
+          pressed={shownBrightness === "dark"}
+          onClick={() => setPreviewBrightness(shownBrightness === "dark" ? "light" : "dark")}
+        />
       </div>
 
       <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
