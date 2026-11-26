@@ -25,6 +25,7 @@ import {
 } from "./components";
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
+import { nodeFlowError, scaffoldFlowError } from "./flows";
 import { actionVariableUses, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -187,6 +188,8 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
       const error = variableUseError(doc, use, { screenId: screen.id });
       if (error) issues.push({ path: `screens[${i}].scaffold`, message: error });
     }
+    const scaffoldFlow = scaffoldFlowError(doc, screen.scaffold, { screenId: screen.id });
+    if (scaffoldFlow) issues.push({ path: `screens[${i}].scaffold`, message: scaffoldFlow });
     const refs = scaffoldReferences(screen.scaffold);
     refs.colorTokenIds.forEach((id) => {
       if (!colorIds.has(id)) issues.push({ path: `screens[${i}].scaffold`, message: `unknown color token "${id}"` });
@@ -257,6 +260,8 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
           const error = variableUseError(doc, use, owner.use);
           if (error) issues.push({ path: `${where}.props`, message: error });
         }
+        const flowProblem = nodeFlowError(doc, node, owner.use);
+        if (flowProblem) issues.push({ path: `${where}.props`, message: flowProblem });
       }
       node.children.forEach((child, i) => visit(child, [...path, "children", i], node));
     };

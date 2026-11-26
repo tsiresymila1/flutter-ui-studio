@@ -139,7 +139,7 @@ function PropertyField({
       </button>
     );
   } else {
-    body = <ControlField id={id} label={label} control={control} value={value} theme={theme} onCommit={commit} />;
+    body = <ControlField id={id} label={label} control={control} value={value} theme={theme} onCommit={commit} path={path} />;
   }
 
   return (

@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { addScreen, addVariable, insertNode } from "@/core/commands";
+import { createProject, createWidgetNode, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
+import { generateDart } from "./generate";
+
+const ok = (r: unknown): ProjectDocument => {
+  const s = r as { ok: boolean; doc?: ProjectDocument; error?: unknown };
+  if (!s.ok || !s.doc) throw new Error(JSON.stringify(s.error));
+  return s.doc;
+};
+const node = (type: "Button" | "TextField" | "Switch" | "ListView" | "Text", props: Record<string, unknown> = {}, children: WidgetNode[] = []): WidgetNode => {
+  const n = createWidgetNode(type) as WidgetNode;
+  return { ...n, props: { ...(n as { props: object }).props, ...props }, children } as WidgetNode;
+};
+const flow = (...steps: Step[]) => ({ type: "flow" as const, steps });
+const btn = (...steps: Step[]) => node("Button", { onPressed: flow(...steps) });
+const put = (doc: ProjectDocument, n: WidgetNode, screen = 0) => ok(insertNode(doc, { parentId: doc.screens[screen].root.id, node: n }));
+const idOf = (d: ProjectDocument, name: string) => d.state?.variables.find((v) => v.name === name)?.id ?? "";
+const home = (doc: ProjectDocument) => generateDart(doc).files.find((f) => f.path === "lib/features/home/presentation/home_screen.dart")?.content ?? "";
+const vars = () => {
+  let doc = ok(addVariable(createProject("Fl"), { name: "status", type: "string", initial: "idle" }));
+  doc = ok(addVariable(doc, { name: "count", type: "int", initial: 0 }));
+  doc = ok(addVariable(doc, { name: "ratio", type: "double", initial: 0 }));
+  doc = ok(addVariable(doc, { name: "agree", type: "bool", initial: false }));
+  return doc;
+};
+const set = (d: ProjectDocument, name: string, value: unknown): Step => ({ type: "update", variableId: idOf(d, name), op: "set", value: value as never });
+
+describe("flow codegen", () => {
+  it("exports a synchronous flow as a private method with only the parameters it uses", () => {
+    let doc = vars();
+    doc = put(doc, btn(set(doc, "status", { type: "value", value: "go" }), { type: "update", variableId: idOf(doc, "count"), op: "increment" }, { type: "update", variableId: idOf(doc, "agree"), op: "toggle" }, { type: "update", variableId: idOf(doc, "count"), op: "reset" }));
+    const src = home(doc);
+    expect(src).toContain("onPressed: () => _flow1(ref),");
+    expect(src).toContain("  void _flow1(WidgetRef ref) {\n    ref.read(statusProvider.notifier).set('go');");
+    expect(src).toContain("ref.read(countProvider.notifier).set(ref.read(countProvider) + 1);");
+    expect(src).toContain("ref.read(agreeProvider.notifier).set(!ref.read(agreeProvider));");
+    expect(src).toContain("ref.read(countProvider.notifier).set(0);");
+    expect(src).toContain("extends ConsumerWidget");
+    expect(src).not.toContain("async");
+  });
+
+  it("passes the event value (null-safe) to set and to conditions", () => {
+    let doc = vars();
+    doc = put(doc, node("TextField", { onChanged: flow(set(doc, "status", { type: "event" })) }));
+    doc = put(doc, node("Switch", { onChanged: flow({ type: "if", condition: { type: "compare", left: { type: "event" }, op: "eq", right: { type: "value", value: true } }, then: [set(doc, "agree", { type: "event" })] }) }));
+    const src = home(doc);
+    expect(src).toContain("onChanged: (value) => _flow1(ref, value),");
+    expect(src).toContain("void _flow1(WidgetRef ref, String value) {\n    ref.read(statusProvider.notifier).set(value);");
+    expect(src).toContain("void _flow2(WidgetRef ref, bool? value) {\n    if ((value ?? false) == true) {\n      ref.read(agreeProvider.notifier).set((value ?? false));");
+  });
+
+  it("converts an int operand written to a double variable", () => {
+    let doc = vars();
+    doc = put(doc, btn(set(doc, "ratio", { type: "variable", variableId: idOf(doc, "count") }), set(doc, "ratio", { type: "value", value: 2 })));
+    const src = home(doc);
+    expect(src).toContain("set(ref.read(countProvider).toDouble());");
+    expect(src).toContain("ratioProvider.notifier).set(2.0);");
+  });
+
+  it("awaits calls with outputs, an error branch, guards context after awaits and returns on terminate", () => {
+    let doc = ok(addScreen(vars(), { name: "Welcome" }));
+    const out = (name: string) => ({ type: "output" as const, name });
+    doc = put(
+      doc,
+      btn(
+        { type: "call", name: "load", args: [{ type: "variable", variableId: idOf(doc, "status") }, { type: "value", value: 2 }], output: { name: "total", type: "int" }, await: true, onError: [{ type: "snackbar", message: "Failed {{state.status}}" }] },
+        { type: "if", condition: { type: "compare", left: out("total"), op: "gt", right: { type: "value", value: 1 } }, then: [{ type: "navigate", screenId: doc.screens[1].id, mode: "push" }], else: [{ type: "back" }, { type: "terminate" }] },
+        { type: "wait", ms: 250 },
+        set(doc, "count", { type: "output", name: "total" }),
+      ),
+    );
+    const src = home(doc);
+    expect(src).toContain("Future<void> _flow1(BuildContext context, WidgetRef ref) async {");
+    expect(src).toContain("final int total;\n    try {\n      total = await load(ref, ref.read(statusProvider), 2);\n    } catch (_) {");
+    expect(src).toContain("      if (!context.mounted) return;\n      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed ${ref.read(statusProvider)}')));\n      return;\n    }");
+    expect(src).toContain("    if (!context.mounted) return;\n    if (total > 1) {\n      context.push('/welcome');\n    } else {\n      context.pop();\n      return;\n    }");
+    expect(src).toContain("await Future<void>.delayed(const Duration(milliseconds: 250));\n    if (!context.mounted) return;\n    ref.read(countProvider.notifier).set(total);");
+    // Redundant guards are not repeated inside branches.
+    expect(src.match(/if \(!context\.mounted\) return;/g)).toHaveLength(3);
+  });
+
+  it("omits an unused output variable but keeps the awaited call", () => {
+    let doc = vars();
+    doc = put(doc, btn({ type: "call", name: "ping", output: { name: "unused", type: "bool" }, await: true }));
+    expect(home(doc)).toContain("    await ping(ref);");
+    expect(home(doc)).not.toContain("unused");
+  });
+
+  it("gives the function the return type of its call sites: Future<T>, T, Future<void>, with typed stubs", () => {
+    let doc = vars();
+    doc = put(doc, btn({ type: "call", name: "fetchName", output: { name: "name", type: "string" }, await: true }, set(doc, "status", { type: "output", name: "name" })));
+    doc = put(doc, btn({ type: "call", name: "computeTotal", args: [{ type: "value", value: 1.5 }], output: { name: "t", type: "double" } }, set(doc, "ratio", { type: "output", name: "t" })));
+    doc = put(doc, btn({ type: "call", name: "waitAll", await: true }));
+    const files = generateDart(doc).files;
+    const actions = files.find((f) => f.path === "lib/features/home/application/home_actions.dart")?.content ?? "";
+    expect(actions).toContain("Future<String> fetchName(WidgetRef ref) async {\n  // TODO: implement fetchName\n  return '';\n}");
+    expect(actions).toContain("double computeTotal(WidgetRef ref, double arg1) {\n  // TODO: implement computeTotal\n  return 0.0;\n}");
+    expect(actions).toContain("Future<void> waitAll(WidgetRef ref) async {");
+    const manifest = JSON.parse(files.find((f) => f.path === "flutter_ui_studio_manifest.json")?.content ?? "{}");
+    expect(manifest.actions.map((a: { signature: string }) => a.signature)).toContain("Future<String> fetchName(WidgetRef ref)");
+  });
+
+  it("flags one function used with two different return types", () => {
+    let doc = vars();
+    doc = put(doc, btn({ type: "call", name: "same", output: { name: "a", type: "int" }, await: true }));
+    doc = put(doc, btn({ type: "call", name: "same" }));
+    expect(generateDart(doc).diagnostics.some((d) => d.code === "codegen/action-signature")).toBe(true);
+  });
+
+  it("diagnoses an event value where the widget has none, instead of breaking the Dart", () => {
+    const base = vars();
+    const doc = structuredClone(base);
+    doc.screens[0].root.children.push(node("Button", { onPressed: flow(set(base, "status", { type: "event" })) })); // bypasses the command checks, like an import
+    const out = generateDart(doc);
+    expect(out.diagnostics.some((d) => d.severity === "error")).toBe(true);
+    expect(out.diagnostics.map((d) => d.message).join("\n")).toMatch(/no value to use|event value/);
+  });
+
+  it("uses an inline closure inside list item templates, where row data lives", () => {
+    let doc = vars();
+    const list = node("ListView", { data: { fields: ["name"], rows: [["a"], ["b"]] } }, [node("Button", { label: "{{name}}", onPressed: flow({ type: "snackbar", message: "Picked {{name}}" }) })]);
+    doc = put(doc, list);
+    const src = home(doc);
+    expect(src).toContain("onPressed: () => (() {");
+    expect(src).toContain("Picked ${_rows1[index]['name']}");
+    expect(src).not.toContain("_flow1");
+  });
+
+  it("keeps flows in scaffold actions and component instances working", () => {
+    let doc = vars();
+    doc = ok({ ok: true, doc: { ...doc, screens: [{ ...doc.screens[0], scaffold: { fab: { icon: "add", location: "endFloat", onPressed: flow(set(doc, "status", { type: "value", value: "fab" })) } } }] } });
+    expect(home(doc)).toContain("onPressed: () => _flow1(ref)");
+    expect(home(doc)).toContain("ref.read(statusProvider.notifier).set('fab');");
+  });
+});

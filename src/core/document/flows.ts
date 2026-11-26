@@ -1,0 +1,202 @@
+import { getVariable, type StateVariableType, type UseOwner } from "./state";
+import { functionNameError, type Condition, type FlowAction, type Operand, type Step } from "./values";
+import type { ProjectDocument, WidgetNode } from "./types";
+
+/** The value an event hands to a flow, by widget and property. Only these callbacks have one. */
+export const EVENT_VALUE_TYPES: Readonly<Record<string, StateVariableType>> = {
+  "TextField.onChanged": "string",
+  "TextField.onSubmitted": "string",
+  "Checkbox.onChanged": "bool",
+  "Switch.onChanged": "bool",
+  "Slider.onChanged": "double",
+  "RadioGroup.onChanged": "string",
+};
+export const eventValueType = (widget: string, prop: string): StateVariableType | undefined => EVENT_VALUE_TYPES[`${widget}.${prop}`];
+
+const RESERVED_OUTPUT_NAMES = new Set(["ref", "context", "value"]);
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isFlow = (v: unknown): v is FlowAction => isRecord(v) && v.type === "flow" && Array.isArray(v.steps);
+
+/** Every flow found anywhere inside `value` (props, scaffold, instance overrides). */
+export function findFlows(value: unknown, out: FlowAction[] = []): FlowAction[] {
+  if (Array.isArray(value)) value.forEach((v) => findFlows(v, out));
+  else if (isRecord(value)) {
+    if (isFlow(value)) out.push(value);
+    else Object.values(value).forEach((v) => findFlows(v, out));
+  }
+  return out;
+}
+
+/** Screen ids targeted by `navigate` actions or steps anywhere inside `value`. */
+export function navigationTargets(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) value.forEach((v) => navigationTargets(v, out));
+  else if (isRecord(value)) {
+    if (value.type === "navigate" && typeof value.screenId === "string") out.push(value.screenId);
+    Object.values(value).forEach((v) => navigationTargets(v, out));
+  }
+  return out;
+}
+
+/** Visits every step of `steps`, depth first (branches included). */
+export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): void {
+  for (const step of steps) {
+    visit(step);
+    if (step.type === "if") {
+      walkSteps(step.then, visit);
+      walkSteps(step.else ?? [], visit);
+    }
+    if (step.type === "call") walkSteps(step.onError ?? [], visit);
+  }
+}
+
+/** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */
+export const flowIsAsync = (steps: readonly Step[]): boolean => {
+  let found = false;
+  walkSteps(steps, (s) => {
+    if ((s.type === "call" && s.await) || s.type === "wait") found = true;
+  });
+  return found;
+};
+
+/** Where a flow reads its event value from: a type, `none` (the callback has no value) or `unknown` (not checked here). */
+export type FlowContext = { owner: UseOwner; event: StateVariableType | "none" | "unknown" };
+
+type Scope = { outputs: Map<string, StateVariableType> };
+const numeric = (t: StateVariableType | undefined) => t === "int" || t === "double";
+const literalType = (value: string | number | boolean): StateVariableType => (typeof value === "string" ? "string" : typeof value === "boolean" ? "bool" : Number.isInteger(value) ? "int" : "double");
+
+/** Whether a value of type `from` can be written to a variable of type `to` (an int fits a double). */
+export const assignable = (to: StateVariableType, from: StateVariableType): boolean => to === from || (to === "double" && from === "int");
+
+function operandType(doc: ProjectDocument, op: Operand, scope: Scope, ctx: FlowContext, errors: string[]): StateVariableType | undefined {
+  switch (op.type) {
+    case "value":
+      return literalType(op.value);
+    case "variable":
+      return getVariable(doc, op.variableId)?.type; // a missing variable is reported by the variable checks
+    case "event":
+      if (ctx.event === "none") errors.push("This event has no value to use (only text fields, checkboxes, switches, sliders and radio groups do)");
+      return ctx.event === "none" || ctx.event === "unknown" ? undefined : ctx.event;
+    case "output": {
+      const t = scope.outputs.get(op.name);
+      if (!t) errors.push(`"${op.name}" is not the output of an earlier call step`);
+      return t;
+    }
+  }
+}
+
+const OP_LABEL = { eq: "=", ne: "≠", lt: "<", le: "≤", gt: ">", ge: "≥" } as const;
+
+function checkCondition(doc: ProjectDocument, c: Condition, scope: Scope, ctx: FlowContext, errors: string[]): void {
+  if (c.type === "not") return checkCondition(doc, c.item, scope, ctx, errors);
+  if (c.type === "and" || c.type === "or") return c.items.forEach((i) => checkCondition(doc, i, scope, ctx, errors));
+  const l = operandType(doc, c.left, scope, ctx, errors);
+  const r = operandType(doc, c.right, scope, ctx, errors);
+  if (!l || !r) return;
+  const relational = c.op !== "eq" && c.op !== "ne";
+  const comparable = (numeric(l) && numeric(r)) || (!relational && l === r);
+  if (!comparable) errors.push(`Cannot compare ${l} ${OP_LABEL[c.op]} ${r}${relational ? " (only numbers can be ordered)" : ""}`);
+}
+
+function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, ctx: FlowContext, errors: string[]): boolean {
+  const scope: Scope = { outputs: new Map(outer.outputs) };
+  let terminated = false;
+  steps.forEach((step, i) => {
+    const at = `step ${i + 1}`;
+    const fail = (message: string) => errors.push(`${at}: ${message}`);
+    if (terminated) fail("unreachable: an earlier step terminates the flow");
+    const sub = (child: readonly Step[]) => {
+      const inner: string[] = [];
+      const ended = checkSteps(doc, child, scope, ctx, inner);
+      inner.forEach((m) => errors.push(`${at} › ${m}`));
+      return ended;
+    };
+    switch (step.type) {
+      case "update": {
+        const v = getVariable(doc, step.variableId);
+        const t = step.value ? operandType(doc, step.value, scope, ctx, errors) : undefined;
+        if (!v) break;
+        if (step.op === "set") {
+          if (!step.value) fail(`set "${v.name}" needs a value`);
+          else if (t && !assignable(v.type, t)) fail(`cannot set ${v.type} "${v.name}" to a ${t}`);
+        } else if (step.op === "increment" || step.op === "decrement") {
+          if (!numeric(v.type)) fail(`${step.op} needs a number variable, but "${v.name}" is ${v.type}`);
+          else if (t && !assignable(v.type, t)) fail(`cannot ${step.op} ${v.type} "${v.name}" by a ${t}`);
+        } else if (step.op === "toggle") {
+          if (v.type !== "bool") fail(`toggle needs a yes/no variable, but "${v.name}" is ${v.type}`);
+          if (step.value) fail("toggle takes no value");
+        } else if (step.value) fail("reset takes no value");
+        break;
+      }
+      case "call": {
+        (step.args ?? []).forEach((a) => operandType(doc, a, scope, ctx, errors));
+        if (step.onError && !step.await) fail("an error branch needs the call to be awaited");
+        if (step.output) {
+          const name = step.output.name;
+          const bad = functionNameError(name);
+          if (bad) fail(`output name "${name}": ${bad}`);
+          else if (RESERVED_OUTPUT_NAMES.has(name)) fail(`"${name}" is reserved in generated flows`);
+          else if (scope.outputs.has(name)) fail(`output "${name}" is already defined`);
+        }
+        if (step.onError) sub(step.onError);
+        if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, step.output.type);
+        break;
+      }
+      case "if": {
+        checkCondition(doc, step.condition, scope, ctx, errors);
+        const a = sub(step.then);
+        const b = step.else ? sub(step.else) : false;
+        if (a && b) terminated = true;
+        break;
+      }
+      case "terminate":
+        terminated = true;
+        break;
+      default:
+        break;
+    }
+  });
+  return terminated;
+}
+
+/** Semantic problems of one flow (types, outputs in scope, event value, unreachable steps); empty when fine. */
+export function flowErrors(doc: ProjectDocument, flow: FlowAction, ctx: FlowContext): string[] {
+  const errors: string[] = [];
+  checkSteps(doc, flow.steps, { outputs: new Map() }, ctx, errors);
+  return errors;
+}
+
+/** The first flow problem of `node`: its action props get the event value of their callback, instance overrides are not checked for it. */
+export function nodeFlowError(doc: ProjectDocument, node: WidgetNode, owner: UseOwner): string | null {
+  if (node.type === "Unsupported") return null;
+  const props = node.props as Record<string, unknown>;
+  for (const [key, value] of Object.entries(props)) {
+    const flows = isFlow(value) ? [value] : key === "overrides" ? findFlows(value) : [];
+    const event = isFlow(value) ? (eventValueType(node.type, key) ?? "none") : "unknown";
+    for (const flow of flows) {
+      const error = flowErrors(doc, flow, { owner, event })[0];
+      if (error) return `${node.type}.${key}: ${error}`;
+    }
+  }
+  return null;
+}
+
+export function subtreeFlowError(doc: ProjectDocument, node: WidgetNode, owner: UseOwner): string | null {
+  const own = nodeFlowError(doc, node, owner);
+  if (own) return own;
+  for (const child of node.children) {
+    const error = subtreeFlowError(doc, child, owner);
+    if (error) return error;
+  }
+  return null;
+}
+
+/** Problems of the flows in a screen scaffold (no event value there). */
+export function scaffoldFlowError(doc: ProjectDocument, scaffold: unknown, owner: UseOwner): string | null {
+  for (const flow of findFlows(scaffold)) {
+    const error = flowErrors(doc, flow, { owner, event: "none" })[0];
+    if (error) return `scaffold: ${error}`;
+  }
+  return null;
+}

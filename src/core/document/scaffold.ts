@@ -330,15 +330,21 @@ export function scaffoldReferences(scaffold: unknown): { colorTokenIds: string[]
   return out;
 }
 
-/** Copy of `value` without any `navigate` action that targets `screenId` (used when that screen is deleted). */
+/**
+ * Copy of `value` without any `navigate` action or flow step that targets `screenId` (used when that screen is deleted).
+ * A flow left with no step at the top level is removed too (a flow needs at least one).
+ */
 export function withoutNavigationTo<T>(value: T, screenId: string): T {
+  const isTarget = (v: unknown) => typeof v === "object" && v !== null && (v as { type?: unknown }).type === "navigate" && (v as { screenId?: unknown }).screenId === screenId;
   const strip = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(strip);
+    if (Array.isArray(v)) return v.filter((x) => !isTarget(x)).map(strip);
     if (typeof v !== "object" || v === null) return v;
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(v)) {
-      const isTarget = typeof child === "object" && child !== null && (child as { type?: unknown; screenId?: unknown }).type === "navigate" && (child as { screenId?: unknown }).screenId === screenId;
-      if (!isTarget) out[key] = strip(child);
+      if (isTarget(child)) continue;
+      const next = strip(child);
+      const emptiedFlow = typeof next === "object" && next !== null && (next as { type?: unknown }).type === "flow" && Array.isArray((next as { steps?: unknown }).steps) && (next as { steps: unknown[] }).steps.length === 0;
+      if (!emptiedFlow) out[key] = next;
     }
     return out;
   };

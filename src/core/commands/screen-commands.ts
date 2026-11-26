@@ -7,7 +7,10 @@ import {
   walkNodes,
   withoutNavigationTo,
   routeParams,
+  actionVariableUses,
   remapVariables,
+  scaffoldFlowError,
+  variableUseError,
   rewriteVariableIds,
   variablesOf,
   routeSchema,
@@ -49,14 +52,8 @@ export function deleteScreen(doc: ProjectDocument, screenId: string): CommandRes
     const clear = (root: Parameters<typeof walkNodes>[0]) =>
       walkNodes(root, (n) => {
         if (n.type === "Unsupported") return;
-        // Action parameters of component instances live one level down, in `overrides`.
-        if (n.type === "ComponentInstance") n.props.overrides = withoutNavigationTo(n.props.overrides, screenId);
-        const props = n.props as Record<string, unknown>;
-        for (const [key, value] of Object.entries(props)) {
-          if (typeof value === "object" && value !== null && (value as { type?: unknown; screenId?: unknown }).type === "navigate" && (value as { screenId?: unknown }).screenId === screenId) {
-            delete props[key];
-          }
-        }
+        // Plain actions, flow steps and component-instance overrides all hold `navigate` actions somewhere inside the props.
+        (n as { props: unknown }).props = withoutNavigationTo(n.props, screenId);
       });
     d.screens.forEach((s) => {
       clear(s.root);
@@ -148,6 +145,13 @@ export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: Sc
   const styles = new Set(doc.theme.textStyles.map((t) => t.id));
   for (const id of refs.textStyleTokenIds) if (!styles.has(id)) return fail("invalid-reference", `unknown text style token "${id}"`);
   for (const id of refs.screenIds) if (!screens.has(id)) return fail("invalid-reference", `action navigates to unknown screen "${id}"`);
+  const owner = { screenId };
+  for (const use of actionVariableUses(parsed.data)) {
+    const error = variableUseError(doc, use, owner);
+    if (error) return fail("invalid-reference", error);
+  }
+  const flowProblem = scaffoldFlowError(doc, parsed.data, owner);
+  if (flowProblem) return fail("invalid-props", flowProblem);
   const next = produce(doc, (d) => {
     const target = d.screens.find((s) => s.id === screenId);
     if (!target) return;

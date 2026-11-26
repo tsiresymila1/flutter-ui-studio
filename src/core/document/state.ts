@@ -72,6 +72,8 @@ export function nodeStateNames(node: WidgetNode): string[] {
 export type VariableUse =
   | { kind: "binding"; variableId: string; widget: BindableWidget }
   | { kind: "set"; variableId: string; value: unknown }
+  /** A flow `update` step (its type rules are checked with the rest of the flow). */
+  | { kind: "update"; variableId: string }
   | { kind: "arg"; variableId: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -81,9 +83,9 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
   if (Array.isArray(value)) value.forEach((v) => actionVariableUses(v, out));
   else if (isRecord(value)) {
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
-    if (value.type === "call" && Array.isArray(value.args)) {
-      for (const arg of value.args) if (isRecord(arg) && arg.type === "variable" && typeof arg.variableId === "string") out.push({ kind: "arg", variableId: arg.variableId });
-    }
+    if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
+    // A `variable` operand: a call argument, a flow condition side, a value to write…
+    if (value.type === "variable" && typeof value.variableId === "string") out.push({ kind: "arg", variableId: value.variableId });
     for (const v of Object.values(value)) actionVariableUses(v, out);
   }
   return out;

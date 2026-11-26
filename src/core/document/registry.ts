@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import { BOX_FITS, KEYBOARD_TYPES, propsSchemas, WIDGET_TYPES, type PropsMap, type WidgetType } from "./props";
+import { navigationTargets } from "./flows";
 import { ALIGNMENTS } from "./values";
 import type { Action, BoxDecoration, ColorValue, TextStyleProps } from "./values";
 
@@ -83,7 +84,7 @@ export type WidgetDefinition<T extends WidgetType = WidgetType> = {
 
 const opt = (values: readonly string[]): SelectOption[] => values.map((v) => ({ value: v, label: v }));
 
-const screenRefs = (a: Action | undefined): string[] => (a?.type === "navigate" ? [a.screenId] : []);
+const screenRefs = (a: Action | undefined): string[] => navigationTargets(a);
 
 const colorRefs = (c: ColorValue | undefined): string[] => (c && "tokenId" in c ? [c.tokenId] : []);
 

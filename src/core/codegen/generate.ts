@@ -6,6 +6,7 @@ import {
   PLACEHOLDER_PATTERN,
   STATE_PLACEHOLDER_PATTERN,
   getVariable,
+  flowIsAsync,
   functionHomes,
   functionsOf,
   variableDartType,
@@ -16,6 +17,10 @@ import {
   type DataSet,
   colorValueSchema,
   type Action,
+  type Condition,
+  type FlowAction,
+  type Operand,
+  type Step,
   dimensionSchema,
   edgeInsetsSchema,
   defaultSlotChildren,
@@ -155,6 +160,13 @@ type Ctx = {
   homes: Map<string, FunctionHome>;
   /** Every named function an action calls, with the Dart parameters (after `WidgetRef ref`) it must accept. Becomes the actions files. */
   actionStubs: Map<string, ActionSignature>;
+  /** Dart return type of every called function (`void`, `bool`, `Future<void>`, `Future<String>`…). */
+  actionReturns: Map<string, string>;
+  /** Private flow methods (`_flow1`) of the file being generated, appended to its class. */
+  flowMethods: string[];
+  flowCount: number;
+  /** How state is read in the code being generated: widgets `watch` (rebuild); flow methods `read`. */
+  readMode: "watch" | "read";
   classNames: Map<string, string>;
   params: Map<string, ParamSpec[]>;
   /** `${nodeId}\0${path}` → parameter name, only while generating a component body. */
@@ -399,30 +411,227 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
         if (a.type === "variable") return `${variableDartType(vars[i]?.type ?? "string")} arg${i + 1}`;
         return `${a.type === "string" ? "String" : a.type === "boolean" ? "bool" : Number.isInteger(a.value) ? "int" : "double"} arg${i + 1}`;
       });
-      const full = [signature, ...extra].filter(Boolean).join(", ");
       const literals = args.map((a, i) => {
         if (a.type === "variable") return vars[i] ? readState(vars[i], "read") : "''";
         return a.type === "string" ? printExpr(dartString(a.value), 0, 0) : String(a.value);
       });
-      const known = ctx.actionStubs.get(action.name);
-      if (known !== undefined && known !== full) {
-        diagnose(
-          ctx,
-          "error",
-          "codegen/action-signature",
-          `Function "${action.name}" is used with different parameter lists ("${known || "none"}" and "${full || "none"}"); give each use its own function name.`,
-          nodeId,
-        );
-      } else {
-        ctx.actionStubs.set(action.name, full);
-      }
-      // The function takes `ref` first, so the call site needs it: the widget becomes a `ConsumerWidget`.
-      ctx.usesState = true;
-      ctx.actionFiles.add(actionsPathOf(ctx.homes.get(action.name), ctx));
-      const callArgs = ["ref", ...(signature === "" ? [] : ["value"]), ...literals].join(", ");
-      return { call: `${action.name}(${callArgs})` };
+      registerFunction(ctx, action.name, [signature, ...extra].filter(Boolean).join(", "), "void", nodeId);
+      return { call: `${action.name}(${["ref", ...(signature === "" ? [] : ["value"]), ...literals].join(", ")})` };
+    }
+    case "flow":
+      return genFlow(action, signature, ctx, nodeId);
+  }
+}
+
+/**
+ * Records a called function (its parameters after `WidgetRef ref`, and its Dart return type) so the actions file can declare it,
+ * and makes the current file import that file. Two uses with different signatures or returns are an error.
+ */
+function registerFunction(ctx: Ctx, name: string, params: string, returns: string, nodeId: string): void {
+  const knownParams = ctx.actionStubs.get(name);
+  const knownReturn = ctx.actionReturns.get(name);
+  if (knownParams !== undefined && (knownParams !== params || knownReturn !== returns)) {
+    diagnose(
+      ctx,
+      "error",
+      "codegen/action-signature",
+      `Function "${name}" is used with different signatures ("${knownReturn} ${knownParams || "no parameters"}" and "${returns} ${params || "no parameters"}"); give each use its own function name.`,
+      nodeId,
+    );
+  } else {
+    ctx.actionStubs.set(name, params);
+    ctx.actionReturns.set(name, returns);
+  }
+  // The function takes `ref` first, so the call site needs it: the widget becomes a `ConsumerWidget`.
+  ctx.usesState = true;
+  ctx.actionFiles.add(actionsPathOf(ctx.homes.get(name), ctx));
+}
+
+/* ------------------------------------------------------------------ flows */
+
+const COMPARE_DART = { eq: "==", ne: "!=", lt: "<", le: "<=", gt: ">", ge: ">=" } as const;
+const DART_DEFAULT = { String: "''", int: "0", double: "0.0", bool: "false" } as const;
+type FlowType = "string" | "int" | "double" | "bool";
+const flowDartType = (t: FlowType): "String" | "int" | "double" | "bool" => variableDartType(t);
+
+type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set<string> };
+
+/** `value`'s Dart expression with null-safety applied (`bool? value` → `(value ?? false)`), and its type. */
+function eventOperand(g: FlowGen): { expr: string; type: FlowType } | null {
+  const m = /^(String|bool|double|int)(\?)? value$/.exec(g.signature);
+  if (!m) {
+    diagnose(g.ctx, "error", "codegen/flow-event", "This flow uses the event value, but the widget's callback has none; exported with an empty value.", g.nodeId);
+    return null;
+  }
+  const type = ({ String: "string", bool: "bool", double: "double", int: "int" } as const)[m[1] as "String"];
+  if (!m[2]) return { expr: "value", type };
+  return { expr: `(value ?? ${DART_DEFAULT[m[1] as keyof typeof DART_DEFAULT]})`, type };
+}
+
+function flowOperand(g: FlowGen, op: Operand, outputs: ReadonlyMap<string, FlowType>): { expr: string; type: FlowType } {
+  switch (op.type) {
+    case "value":
+      return typeof op.value === "string"
+        ? { expr: printExpr(dartString(op.value), 0, 0), type: "string" }
+        : typeof op.value === "boolean"
+          ? { expr: String(op.value), type: "bool" }
+          : { expr: printExpr(dartNumber(op.value), 0, 0), type: Number.isInteger(op.value) ? "int" : "double" };
+    case "variable": {
+      const v = claimVariable(g.ctx, getVariable(g.ctx.doc, op.variableId), "A flow value", g.nodeId);
+      return v ? { expr: readState(v, "read"), type: v.type } : { expr: "''", type: "string" };
+    }
+    case "event":
+      return eventOperand(g) ?? { expr: "''", type: "string" };
+    case "output": {
+      const type = outputs.get(op.name);
+      if (!type) diagnose(g.ctx, "error", "codegen/flow-output", `"${op.name}" is not the output of an earlier call step; exported as an empty value.`, g.nodeId);
+      return type ? { expr: op.name, type } : { expr: "''", type: "string" };
     }
   }
+}
+
+function flowCondition(g: FlowGen, c: Condition, outputs: ReadonlyMap<string, FlowType>, nested = false): string {
+  if (c.type === "not") return `!(${flowCondition(g, c.item, outputs)})`;
+  if (c.type === "and" || c.type === "or") {
+    const joined = c.items.map((i) => flowCondition(g, i, outputs, true)).join(c.type === "and" ? " && " : " || ");
+    return nested ? `(${joined})` : joined;
+  }
+  return `${flowOperand(g, c.left, outputs).expr} ${COMPARE_DART[c.op]} ${flowOperand(g, c.right, outputs).expr}`;
+}
+
+const pad = (level: number) => "  ".repeat(level);
+
+/**
+ * Dart statements of `steps`, indented `level` times. `outputs` are the call outputs visible so far (branches see a copy);
+ * `guard` says an await ran just before (the widget may be gone), and is returned for what follows.
+ */
+function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: Map<string, FlowType>, startGuard = false): { lines: string[]; guard: boolean } {
+  const out: string[] = [];
+  const scope = new Map(outputs);
+  let guard = startGuard;
+  const emit = (line: string) => out.push(`${pad(level)}${line}`);
+  for (const step of steps) {
+    // After an await the widget may be gone: check before touching `context`/`ref` again.
+    if (guard && step.type !== "wait" && step.type !== "terminate") {
+      emit("if (!context.mounted) return;");
+      guard = false;
+    }
+    switch (step.type) {
+      case "navigate":
+      case "back": {
+        const r = resolveAction(step, "", g.ctx, g.nodeId);
+        if (r) emit(`${r.call};`);
+        break;
+      }
+      case "update": {
+        const v = claimVariable(g.ctx, getVariable(g.ctx.doc, step.variableId), "A flow update", g.nodeId);
+        if (!v) break;
+        const write = (expr: string) => emit(`${writeState(v, expr)};`);
+        if (step.op === "toggle") write(`!${readState(v, "read")}`);
+        else if (step.op === "reset") write(stateLiteral(v.type, v.initial));
+        else if (step.op === "set") {
+          if (!step.value) break;
+          const val = step.value.type === "value" ? null : flowOperand(g, step.value, scope);
+          if (!val) write(stateLiteral(v.type, (step.value as { value: string | number | boolean }).value));
+          else write(v.type === "double" && val.type === "int" ? `${val.expr}.toDouble()` : val.expr);
+        } else {
+          const amount = step.value ? flowOperand(g, step.value, scope).expr : "1";
+          write(`${readState(v, "read")} ${step.op === "increment" ? "+" : "-"} ${amount}`);
+        }
+        break;
+      }
+      case "call": {
+        const args = (step.args ?? []).map((a) => flowOperand(g, a, scope));
+        const params = args.map((a, i) => `${flowDartType(a.type)} arg${i + 1}`).join(", ");
+        const returns = step.output ? flowDartType(step.output.type) : "void";
+        registerFunction(g.ctx, step.name, params, step.await ? `Future<${returns}>` : returns, g.nodeId);
+        const invoke = `${step.await ? "await " : ""}${step.name}(${["ref", ...args.map((a) => a.expr)].join(", ")})`;
+        const keep = step.output && g.used.has(step.output.name) ? step.output : undefined;
+        if (step.onError) {
+          // On failure run the error steps and stop: the flow never continues with a missing output.
+          if (keep) emit(`final ${flowDartType(keep.type)} ${keep.name};`);
+          emit("try {");
+          out.push(`${pad(level + 1)}${keep ? `${keep.name} = ` : ""}${invoke};`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else if (keep) emit(`final ${flowDartType(keep.type)} ${keep.name} = ${invoke};`);
+        else emit(`${invoke};`);
+        if (step.await) guard = true;
+        if (keep) scope.set(keep.name, keep.type);
+        break;
+      }
+      case "if": {
+        emit(`if (${flowCondition(g, step.condition, scope)}) {`);
+        const then = flowSteps(g, step.then, level + 1, scope, guard);
+        out.push(...then.lines);
+        let after = then.guard;
+        if (step.else) {
+          emit("} else {");
+          const other = flowSteps(g, step.else, level + 1, scope, guard);
+          out.push(...other.lines);
+          after = after || other.guard;
+        }
+        emit("}");
+        guard = step.else ? after : guard || after;
+        break;
+      }
+      case "snackbar": {
+        const message = printExpr(itemString(step.message, g.ctx, g.nodeId), 0, 0);
+        emit(`ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(${message})));`);
+        break;
+      }
+      case "wait":
+        emit(`await Future<void>.delayed(const Duration(milliseconds: ${step.ms}));`);
+        guard = true;
+        break;
+      case "terminate":
+        emit("return;");
+        break;
+    }
+  }
+  return { lines: out, guard };
+}
+
+/**
+ * A flow as a private method of the screen/component (`_flow1(context, ref, value)`), called from the widget; inside list item
+ * templates (row data is not reachable from a method) as an inline closure. State is read, not watched, while it is generated.
+ */
+function genFlow(flow: FlowAction, signature: ActionSignature, ctx: Ctx, nodeId: string): ResolvedAction {
+  const used = new Set<string>();
+  const scan = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(scan);
+    else if (typeof v === "object" && v !== null) {
+      const r = v as Record<string, unknown>;
+      if (r.type === "output" && typeof r.name === "string") used.add(r.name);
+      Object.values(r).forEach(scan);
+    }
+  };
+  scan(flow.steps);
+  const g: FlowGen = { ctx, nodeId, signature, used };
+  const previous = ctx.readMode;
+  ctx.readMode = "read";
+  const body = flowSteps(g, flow.steps, 1, new Map()).lines;
+  ctx.readMode = previous;
+  const text = body.join("\n");
+  const usesRef = /\bref\b/.test(text);
+  const usesContext = /\bcontext\b/.test(text);
+  const usesValue = /\bvalue\b/.test(text) && signature !== "";
+  if (usesRef) ctx.usesState = true;
+  const async = flowIsAsync(flow.steps);
+  const eventParam = signature !== "" ? [signature] : [];
+  if (ctx.rowScope !== null) {
+    // Inline closure: row data (`_rows1[index]`) is only in scope here.
+    const closure = `(${signature === "" ? "" : "value"})${async ? " async" : ""} {\n${text}\n}`;
+    return { call: `(${closure})(${signature === "" ? "" : "value"})` };
+  }
+  ctx.flowCount += 1;
+  const name = `_flow${ctx.flowCount}`;
+  const params = [...(usesContext ? ["BuildContext context"] : []), ...(usesRef ? ["WidgetRef ref"] : []), ...(usesValue ? eventParam : [])].join(", ");
+  ctx.flowMethods.push([`${async ? "Future<void>" : "void"} ${name}(${params})${async ? " async" : ""} {`, text, "}"].join("\n"));
+  const args = [...(usesContext ? ["context"] : []), ...(usesRef ? ["ref"] : []), ...(usesValue ? ["value"] : [])].join(", ");
+  return { call: `${name}(${args})` };
 }
 
 /** The callback for an action, or `fallback` (an empty closure) when the widget has none. */
@@ -446,7 +655,7 @@ function itemString(text: string, ctx: Ctx, nodeId: string, encode = false): Dar
     if (m[1] !== undefined && m[2] === undefined) {
       // `{{state.name}}`: the variable's current value (rebuilds the widget when it changes).
       const variable = claimVariable(ctx, variablesOf(ctx.doc).find((v) => v.name === m[1]), `{{state.${m[1]}}}`, nodeId);
-      out += variable ? (encode ? `\${Uri.encodeComponent(${readState(variable, "watch")}.toString())}` : `\${${readState(variable, "watch")}}`) : literal(m[0]);
+      out += variable ? (encode ? `\${Uri.encodeComponent(${readState(variable, ctx.readMode)}.toString())}` : `\${${readState(variable, ctx.readMode)}}`) : literal(m[0]);
       last = (m.index ?? 0) + m[0].length;
       continue;
     }
@@ -1085,6 +1294,11 @@ function uniqueClassNames(doc: ProjectDocument): { screens: Map<string, string>;
   return { screens, components };
 }
 
+/** The flow methods of the file being generated, indented as class members, each preceded by a blank line. */
+function flowMethodLines(ctx: Ctx): string[] {
+  return ctx.flowMethods.flatMap((m) => ["", ...m.split("\n").map((l) => (l === "" ? l : `  ${l}`))]);
+}
+
 /** `import` block: Material first, then a blank line and sorted relative imports (computed from the file being generated). */
 function importBlock(ctx: Ctx): string[] {
   const targets = new Set<string>();
@@ -1117,6 +1331,9 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.screenParams = new Set();
   ctx.usesConvert = false;
   ctx.actionFiles = new Set();
+  ctx.flowMethods = [];
+  ctx.flowCount = 0;
+  ctx.readMode = "watch";
   ctx.usesState = false;
   ctx.stateFiles = new Set();
 }
@@ -1270,6 +1487,7 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     `  Widget build(BuildContext context${ctx.usesState ? ", WidgetRef ref" : ""}) {`,
     `    return ${returnExpr};`,
     "  }",
+    ...flowMethodLines(ctx),
     "}",
     "",
     ...ctx.dataDecls.flatMap((d) => [d, ""]),
@@ -1340,6 +1558,7 @@ function generateComponentFile(component: ComponentDefinition, className: string
     `  Widget build(BuildContext context${ctx.usesState ? ", WidgetRef ref" : ""}) {`,
     `    return ${root};`,
     "  }",
+    ...flowMethodLines(ctx),
     "}",
     "",
     ...ctx.dataDecls.flatMap((d) => [d, ""]),
@@ -1575,6 +1794,7 @@ function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
   for (const f of functionsOf(doc)) {
     if (ctx.actionStubs.has(f.name)) continue;
     ctx.actionStubs.set(f.name, "");
+    ctx.actionReturns.set(f.name, "void");
     place(f.name, SHARED_ACTIONS_PATH);
     ctx.diagnostics.push({ severity: "info", code: "codegen/function-unused", message: `Function "${f.name}" is not called by any action; exported to ${SHARED_ACTIONS_PATH}.` });
   }
@@ -1590,8 +1810,11 @@ function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
     for (const name of names.sort()) {
       const signature = ["WidgetRef ref", ctx.actionStubs.get(name) ?? ""].filter(Boolean).join(", ");
       const def = defs.get(name);
-      const body = def ? indentBody(def.body) : [`  // TODO: implement ${name}`];
-      lines.push(`void ${name}(${signature}) {`, ...body, "}", "");
+      const returns = ctx.actionReturns.get(name) ?? "void";
+      // A stub returns the type's default so the generated code compiles until the body is written.
+      const inner = /^(?:Future<)?(String|int|double|bool)>?$/.exec(returns)?.[1] as keyof typeof DART_DEFAULT | undefined;
+      const body = def ? indentBody(def.body) : [`  // TODO: implement ${name}`, ...(inner ? [`  return ${DART_DEFAULT[inner]};`] : [])];
+      lines.push(`${returns} ${name}(${signature})${returns.startsWith("Future<") ? " async" : ""} {`, ...body, "}", "");
     }
     files.push({ path, content: lines.join("\n") });
   }
@@ -1664,6 +1887,10 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     componentPaths,
     homes: functionHomes(doc),
     actionStubs: new Map(),
+    actionReturns: new Map(),
+    flowMethods: [],
+    flowCount: 0,
+    readMode: "watch",
     classNames: names.components,
     params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),
     bindings: null,
@@ -1711,7 +1938,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     screens: doc.screens.map((s) => ({ name: s.name, class: names.screens.get(s.id), file: screenPaths.get(s.id) })),
     assets: assets.map((a) => ({ id: a.assetId, path: a.path, mimeType: a.mimeType })),
     routes: withRouter ? doc.screens.map((s) => ({ path: ctx.routes.get(s.id), class: names.screens.get(s.id) })) : [],
-    actions: [...ctx.actionStubs].sort(([a], [b]) => a.localeCompare(b)).map(([name, signature]) => ({ name, signature: `void ${name}(${["WidgetRef ref", signature].filter(Boolean).join(", ")})`, file: actionsPathOf(ctx.homes.get(name), ctx) })),
+    actions: [...ctx.actionStubs].sort(([a], [b]) => a.localeCompare(b)).map(([name, signature]) => ({ name, signature: `${ctx.actionReturns.get(name) ?? "void"} ${name}(${["WidgetRef ref", signature].filter(Boolean).join(", ")})`, file: actionsPathOf(ctx.homes.get(name), ctx) })),
     components: doc.components.map((c) => ({
       name: c.name,
       class: names.components.get(c.id),

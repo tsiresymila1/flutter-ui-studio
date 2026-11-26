@@ -2,7 +2,8 @@
 
 import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { BINDING_TYPES, defaultInitial, functionsOf, isBindableWidget, routeParams, type StateVariable } from "@/core/document";
+import { BINDING_TYPES, defaultInitial, eventValueType, functionsOf, isBindableWidget, routeParams, type FlowAction, type FlowValueType, type StateVariable } from "@/core/document";
+import { FlowEditorDialog } from "@/features/flows/FlowEditorDialog";
 import { FunctionEditorDialog } from "@/features/functions/FunctionEditorDialog";
 import type {
   Action,
@@ -41,13 +42,15 @@ export type ControlFieldProps = {
   theme: ThemeDefinition;
   /** Returns an error message to show inline, or `null` when the edit was accepted. */
   onCommit: (value: unknown) => string | null;
+  /** The property path on the selected widget (an action's flow may read the event value of that callback). */
+  path?: string;
 };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Renders the editor for one value according to its descriptor `control`. Recursive for `object` / `list`. */
-export function ControlField({ id, label, control, value, theme, onCommit }: ControlFieldProps): ReactNode {
+export function ControlField({ id, label, control, value, theme, onCommit, path }: ControlFieldProps): ReactNode {
   switch (control.kind) {
     case "text":
       return <TextControl id={id} label={label} value={String(value ?? "")} onCommit={onCommit} multiline={control.multiline} />;
@@ -89,7 +92,7 @@ export function ControlField({ id, label, control, value, theme, onCommit }: Con
         />
       );
     case "action":
-      return <ActionControl id={id} label={label} allow={control.allow} value={isObj(value) ? (value as Action) : undefined} onCommit={onCommit} />;
+      return <ActionControl id={id} label={label} allow={control.allow} value={isObj(value) ? (value as Action) : undefined} onCommit={onCommit} path={path} />;
     case "variable":
       return <VariableControl id={id} label={label} value={typeof value === "string" ? value : undefined} onCommit={onCommit} />;
     case "textStyleToken":
@@ -306,6 +309,7 @@ const ACTION_TYPES = [
   { value: "back", label: "Go back" },
   { value: "call", label: "Call function" },
   { value: "set", label: "Set variable" },
+  { value: "flow", label: "Flow (several steps)" },
 ] as const;
 
 /** Action editor: what happens when the user taps / changes the widget. */
@@ -315,15 +319,20 @@ function ActionControl({
   allow,
   value,
   onCommit,
+  path,
 }: {
   id: string;
   label: string;
   allow: "any" | "call";
   value: Action | undefined;
   onCommit: (value: unknown) => string | null;
+  path?: string;
 }) {
   const screens = useEditorStore(selectDoc).screens;
   const variables = useVisibleVariables();
+  const nodeType = useSelectedNodeType();
+  const event: FlowValueType | null = (nodeType && path ? eventValueType(nodeType, path) : undefined) ?? null;
+  const [flowOpen, setFlowOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const commit = (next: Action) => {
     const err = onCommit(next);
@@ -331,7 +340,7 @@ function ActionControl({
     return err;
   };
   const current: Action = value ?? (allow === "call" ? { type: "call", name: "" } : { type: "back" });
-  const types = ACTION_TYPES.filter((t) => allow === "any" || t.value === "call");
+  const types = ACTION_TYPES.filter((t) => allow === "any" || t.value === "call" || t.value === "flow");
 
   const changeType = (type: string): string | null => {
     if (type === "navigate") {
@@ -339,6 +348,7 @@ function ActionControl({
       return first ? commit({ type: "navigate", screenId: first.id, mode: "push", ...(routeParams(first.route ?? "").length ? { params: Object.fromEntries(routeParams(first.route ?? "").map((p) => [p, ""])) } : {}) }) : "This project has no screen to go to";
     }
     if (type === "call") return commit({ type: "call", name: "onAction" });
+    if (type === "flow") return commit(asFlow(current));
     if (type === "set") {
       const first = variables[0];
       return first ? commit({ type: "set", variableId: first.id, value: defaultInitial(first.type) }) : "Create a variable in the State tab first";
@@ -391,6 +401,21 @@ function ActionControl({
             onCommit={(v) => commit({ ...current, mode: v === "replace" ? "replace" : "push" })}
           />
         </>
+      )}
+      {current.type === "flow" && (
+        <>
+          <button type="button" className="studio-btn studio-btn-border w-full justify-start" aria-label={`Edit ${label} flow`} onClick={() => setFlowOpen(true)}>
+            Edit flow ({current.steps.length} step{current.steps.length === 1 ? "" : "s"})
+          </button>
+          <FlowEditorDialog flow={current} event={event} open={flowOpen} onClose={() => setFlowOpen(false)} onChange={(next) => commit(next)} />
+        </>
+      )}
+      {current.type !== "flow" && (
+        <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Open ${label} in the flow editor`} onClick={() => {
+          if (commit(asFlow(current)) === null) setFlowOpen(true);
+        }}>
+          Open in flow editor
+        </button>
       )}
       {current.type === "set" && (
         <SetVariableFields id={id} label={label} action={current} variables={variables} onChange={commit} />
@@ -684,4 +709,23 @@ function FunctionBodyButton({ name }: { name: string }) {
       <FunctionEditorDialog name={name} open={open} onClose={() => setOpen(false)} />
     </>
   );
+}
+
+/** A simple action as a one-step flow (the starting point of the flow editor); a flow stays as it is. */
+function asFlow(action: Action): FlowAction {
+  switch (action.type) {
+    case "flow":
+      return action;
+    case "navigate":
+      return { type: "flow", steps: [{ type: "navigate", screenId: action.screenId, mode: action.mode, ...(action.params ? { params: action.params } : {}) }] };
+    case "back":
+      return { type: "flow", steps: [{ type: "back" }] };
+    case "set":
+      return { type: "flow", steps: [{ type: "update", variableId: action.variableId, op: "set", value: { type: "value", value: action.value } }] };
+    case "call":
+      return {
+        type: "flow",
+        steps: [{ type: "call", name: action.name, ...(action.args?.length ? { args: action.args.map((a) => (a.type === "variable" ? { type: "variable" as const, variableId: a.variableId } : { type: "value" as const, value: a.value })) } : {}) }],
+      };
+  }
 }

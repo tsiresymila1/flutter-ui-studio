@@ -122,7 +122,7 @@ export function variantKeyError(key: string): string | null {
 
 /** Whether a parameter value is an action (`{ type: "call" | "navigate" | "back" }`): it needs `context`, so it cannot be a constant default. */
 export const isActionValue = (value: unknown): boolean =>
-  typeof value === "object" && value !== null && ["call", "navigate", "back"].includes(String((value as { type?: unknown }).type));
+  typeof value === "object" && value !== null && ["call", "navigate", "back", "flow"].includes(String((value as { type?: unknown }).type));
 
 /** Whether a parameter value is (or holds) a theme color role, which Dart cannot use as a constructor default. */
 export const isRoleValue = (value: unknown): boolean => typeof value === "object" && value !== null && "role" in value;

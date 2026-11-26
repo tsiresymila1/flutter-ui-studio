@@ -10,6 +10,7 @@ import {
   locateNodeInProject,
   nodeReferences,
   projectVariableError,
+  subtreeFlowError,
   subtreeVariableError,
   propsSchemas,
   regenerateIds,
@@ -135,6 +136,8 @@ export function insertNode(doc: ProjectDocument, { parentId, node, index }: Inse
   if (refErr) return fail("invalid-reference", refErr);
   const variableErr = subtreeVariableError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { component: true });
   if (variableErr) return fail("invalid-reference", variableErr);
+  const flowErr = subtreeFlowError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { component: true });
+  if (flowErr) return fail("invalid-props", flowErr);
 
   const next = produce(doc, (draft) => {
     const loc = locateNodeInProject(draft, parentId);
@@ -162,6 +165,8 @@ export function setNodeProps(doc: ProjectDocument, nodeId: string, props: unknow
   if (refErr) return fail("invalid-reference", refErr);
   const variableErr = subtreeVariableError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { component: true });
   if (variableErr) return fail("invalid-reference", variableErr);
+  const flowErr = subtreeFlowError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { component: true });
+  if (flowErr) return fail("invalid-props", flowErr);
   if (loc.owner.kind === "component") {
     const component = getComponent(doc, loc.owner.id);
     const orphaned = component?.exposedProps.find(

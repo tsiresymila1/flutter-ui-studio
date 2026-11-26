@@ -4,7 +4,7 @@ import {
   actionSchema,
   dataSetSchema,
   alignmentSchema,
-  callActionSchema,
+  eventActionSchema,
   borderSideSchema,
   boxDecorationSchema,
   clipBehaviorSchema,
@@ -178,8 +178,8 @@ export const textFieldPropsSchema = z
     /** Two-way binding to a state variable (its `initial` replaces the static value; see `BINDING_TYPES`). */
     valueVariable: z.string().min(1).optional(),
     /** Called with the new text on every edit / when the user submits. */
-    onChanged: callActionSchema.optional(),
-    onSubmitted: callActionSchema.optional(),
+    onChanged: eventActionSchema.optional(),
+    onSubmitted: eventActionSchema.optional(),
   })
   // Flutter asserts both in the TextField constructor.
   .refine((p) => !p.obscureText || (p.maxLines ?? 1) === 1, { message: "obscureText requires maxLines: 1", path: ["maxLines"] })
@@ -194,7 +194,7 @@ export const checkboxPropsSchema = z.strictObject({
   enabled: z.boolean(),
   activeColor: colorValueSchema.optional(),
   /** Called with the new value. */
-  onChanged: callActionSchema.optional(),
+  onChanged: eventActionSchema.optional(),
 });
 export const listTilePropsSchema = z.strictObject({
   title: z.string(),
@@ -215,7 +215,7 @@ export const radioGroupPropsSchema = z
     valueVariable: z.string().min(1).optional(),
     activeColor: colorValueSchema.optional(),
     enabled: z.boolean(),
-    onChanged: callActionSchema.optional(),
+    onChanged: eventActionSchema.optional(),
   })
   .refine((p) => p.selected < p.options.length, { message: "selected must point at an option", path: ["selected"] })
   // `RadioGroup` identifies options by their value, so two equal labels would select both.
@@ -230,7 +230,7 @@ export const sliderPropsSchema = z
     divisions: z.number().int().min(1).optional(),
     activeColor: colorValueSchema.optional(),
     enabled: z.boolean(),
-    onChanged: callActionSchema.optional(),
+    onChanged: eventActionSchema.optional(),
   })
   // Flutter asserts `min <= max` and `min <= value <= max` in the Slider constructor.
   .refine((p) => p.min <= p.max, { message: "min cannot exceed max", path: ["min"] })
@@ -242,7 +242,7 @@ export const switchPropsSchema = z.strictObject({
   enabled: z.boolean(),
   activeColor: colorValueSchema.optional(),
   /** Called with the new value. */
-  onChanged: callActionSchema.optional(),
+  onChanged: eventActionSchema.optional(),
 });
 
 export const cardPropsSchema = z.strictObject({
