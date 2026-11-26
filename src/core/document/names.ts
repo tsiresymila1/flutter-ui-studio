@@ -24,3 +24,6 @@ export const functionNameSchema = z.string().superRefine((name, ctx) => {
   if (error) ctx.addIssue({ code: "custom", message: error });
 });
 
+
+/** A path into decoded JSON: `data.items`, `user.name`, `items[0].title`, `[0]` (letters, digits, `_`, dots and `[index]`). */
+export const jsonPathSchema = z.string().max(120).regex(/^(?:[A-Za-z_][A-Za-z0-9_]*|\[\d+\])(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$/, "Use a path like data.items or user.name or [0].title");

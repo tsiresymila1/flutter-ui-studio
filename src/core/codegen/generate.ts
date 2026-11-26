@@ -145,6 +145,8 @@ type Ctx = {
   usesRouter: boolean;
   /** Extra import directives of the file being generated (`import 'package:http/http.dart' as http;`), from flow blocks. */
   flowImports: Set<string>;
+  /** Some file reads JSON paths: the project gets `lib/shared/utils/json_path.dart`. */
+  usesJson: boolean;
   /** Packages flow blocks need (`http`, `shared_preferences`…): declared in the pubspec. */
   flowPackages: Set<string>;
   /** Screen id → go_router path. */
@@ -480,7 +482,7 @@ function registerFunction(ctx: Ctx, name: string, params: string, returns: strin
 const COMPARE_DART = { eq: "==", ne: "!=", lt: "<", le: "<=", gt: ">", ge: ">=" } as const;
 const DART_DEFAULT = { String: "''", int: "0", double: "0.0", bool: "false" } as const;
 type FlowType = "string" | "int" | "double" | "bool";
-const flowDartType = (t: FlowType): "String" | "int" | "double" | "bool" => variableDartType(t);
+const flowDartType = (t: FlowType): "String" | "int" | "double" | "bool" => variableDartType(t) as "String" | "int" | "double" | "bool";
 
 type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set<string>; loopDepth: number; seq: number };
 
@@ -493,6 +495,74 @@ const FLOW_PACKAGES = {
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
+const DART_CONVERT_IMPORT = "import 'dart:convert';";
+const JSON_UTIL_PATH = "lib/shared/utils/json_path.dart";
+/** The file being generated reads JSON paths: import the helpers, and the project gets them. */
+function requireJsonUtil(ctx: Ctx): void {
+  ctx.usesJson = true;
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, JSON_UTIL_PATH)}';`);
+}
+
+/** `lib/shared/utils/json_path.dart`: reading values out of decoded JSON by path (`data.items[0].name`). */
+function jsonUtilFile(): ExportFile {
+  return {
+    path: JSON_UTIL_PATH,
+    content: [
+      "import 'dart:convert';",
+      "",
+      "final RegExp _segment = RegExp(r'([A-Za-z_][A-Za-z0-9_]*)|\\[(\\d+)\\]');",
+      "",
+      "/// The value at `path` (`data.items[0].name`) inside decoded JSON, or null when the path leads nowhere.",
+      "Object? jsonAt(Object? json, String path) {",
+      "  Object? current = json;",
+      "  for (final match in _segment.allMatches(path)) {",
+      "    if (current == null) return null;",
+      "    final key = match.group(1);",
+      "    if (key != null) {",
+      "      current = current is Map ? current[key] : null;",
+      "    } else {",
+      "      final index = int.parse(match.group(2)!);",
+      "      current = current is List && index < current.length ? current[index] : null;",
+      "    }",
+      "  }",
+      "  return current;",
+      "}",
+      "",
+      "String? jsonStringAt(Object? json, String path) {",
+      "  final value = jsonAt(json, path);",
+      "  if (value == null) return null;",
+      "  return value is Map || value is List ? jsonEncode(value) : value.toString();",
+      "}",
+      "",
+      "int? jsonIntAt(Object? json, String path) {",
+      "  final value = jsonAt(json, path);",
+      "  return value is num ? value.toInt() : value is String ? int.tryParse(value) : null;",
+      "}",
+      "",
+      "double? jsonDoubleAt(Object? json, String path) {",
+      "  final value = jsonAt(json, path);",
+      "  return value is num ? value.toDouble() : value is String ? double.tryParse(value) : null;",
+      "}",
+      "",
+      "bool? jsonBoolAt(Object? json, String path) {",
+      "  final value = jsonAt(json, path);",
+      "  if (value is bool) return value;",
+      "  if (value is String) return value == 'true' ? true : value == 'false' ? false : null;",
+      "  return null;",
+      "}",
+      "",
+      "/// One `{field: text}` row per item of the list at `path`; `keys` maps each field to its path inside an item.",
+      "List<Map<String, String>> jsonRows(Object? json, String path, Map<String, String> keys) {",
+      "  final list = jsonAt(json, path);",
+      "  if (list is! List) return const [];",
+      "  return [",
+      "    for (final item in list) {for (final entry in keys.entries) entry.key: jsonStringAt(item, entry.value) ?? ''},",
+      "  ];",
+      "}",
+      "",
+    ].join("\n"),
+  };
+}
 function requirePackage(g: FlowGen, key: keyof typeof FLOW_PACKAGES): void {
   g.ctx.flowPackages.add(FLOW_PACKAGES[key].package);
   g.ctx.flowImports.add(FLOW_PACKAGES[key].import);
@@ -525,7 +595,11 @@ function flowOperand(g: FlowGen, op: Operand, outputs: ReadonlyMap<string, FlowT
           : { expr: printExpr(dartNumber(op.value), 0, 0), type: Number.isInteger(op.value) ? "int" : "double" };
     case "variable": {
       const v = claimVariable(g.ctx, getVariable(g.ctx.doc, op.variableId), "A flow value", g.nodeId);
-      return v ? { expr: readState(v, "read"), type: v.type } : { expr: "''", type: "string" };
+      if (v?.type === "json") {
+        diagnose(g.ctx, "error", "codegen/flow-json", `"${v.name}" is a JSON variable and cannot be used as a value; use Get from JSON.`, g.nodeId);
+        return { expr: "''", type: "string" };
+      }
+      return v ? { expr: readState(v, "read"), type: v.type as FlowType } : { expr: "''", type: "string" };
     }
     case "event":
       return eventOperand(g) ?? { expr: "''", type: "string" };
@@ -743,6 +817,40 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         for (const k of keeps) scope.set(k.name, k.type);
         break;
       }
+      case "parseJson": {
+        const target = claimVariable(g.ctx, getVariable(g.ctx.doc, step.variableId), "A Parse JSON step", g.nodeId);
+        if (!target) break;
+        g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+        const write = `${writeState(target, `jsonDecode(${asText(flowOperand(g, step.source, scope))})`)};`;
+        if (step.onError) {
+          // Text that is not JSON: run the error steps and stop.
+          emit("try {");
+          out.push(`${pad(level + 1)}${write}`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, false);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else emit(write);
+        break;
+      }
+      case "jsonGet": {
+        const from = claimVariable(g.ctx, getVariable(g.ctx.doc, step.variableId), "A Get from JSON step", g.nodeId);
+        const into = claimVariable(g.ctx, getVariable(g.ctx.doc, step.into), "A Get from JSON step", g.nodeId);
+        if (!from || !into) break;
+        if (into.type === "json") {
+          diagnose(g.ctx, "error", "codegen/flow-json", `"${into.name}" is a JSON variable; Get from JSON fills a text, number or yes/no variable.`, g.nodeId);
+          break;
+        }
+        requireJsonUtil(g.ctx);
+        const n = ++g.seq;
+        const reader = { string: "jsonStringAt", int: "jsonIntAt", double: "jsonDoubleAt", bool: "jsonBoolAt" }[into.type];
+        emit(`final json${n} = ${reader}(${readState(from, "read")}, ${printExpr(dartString(step.path), 0, 0)});`);
+        // Missing path: the variable keeps its value.
+        emit(`if (json${n} != null) {`);
+        out.push(`${pad(level + 1)}${writeState(into, `json${n}`)};`);
+        emit("}");
+        break;
+      }
       case "storage": {
         const key = printExpr(dartString(step.key), 0, 0);
         if (step.secure) {
@@ -755,6 +863,10 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
           } else {
             const v = claimVariable(g.ctx, step.variableId ? getVariable(g.ctx.doc, step.variableId) : undefined, "A flow load", g.nodeId);
             if (!v) break;
+            if (v.type === "json") {
+              diagnose(g.ctx, "error", "codegen/storage-json", `"${v.name}" is a JSON variable; storage loads text, numbers and yes/no values.`, g.nodeId);
+              break;
+            }
             const n = ++g.seq;
             emit(`final stored${n} = await ${store}.read(key: ${key});`);
             emit("if (!context.mounted) return;");
@@ -782,6 +894,10 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         } else {
           const v = claimVariable(g.ctx, step.variableId ? getVariable(g.ctx.doc, step.variableId) : undefined, "A flow load", g.nodeId);
           if (!v) break;
+          if (v.type === "json") {
+            diagnose(g.ctx, "error", "codegen/storage-json", `"${v.name}" is a JSON variable; plain storage loads text, numbers and yes/no values.`, g.nodeId);
+            break;
+          }
           const n = ++g.seq;
           emit(`final stored${n} = ${prefs}.${PREFS_GETTER[v.type]}(${key});`);
           emit("if (!context.mounted) return;");
@@ -920,14 +1036,27 @@ function declareRows(data: DataSet, ctx: Ctx): string {
 }
 
 /** `itemCount` + `itemBuilder` arguments for a list/grid with sample data (the first child is the template). */
-function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): DartArg[] | null {
+function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): { args: DartArg[]; wrap: (list: DartExpr) => DartExpr } | null {
   const template = node.children[0];
   if (!template) {
     diagnose(ctx, "warning", "codegen/missing-template", `${node.type} has sample data but no child to use as the item template; exported without items.`, node.id);
     return null;
   }
   if (node.children.length > 1) diagnose(ctx, "warning", "codegen/extra-template-children", `${node.type} with data repeats only its first child; the other ${node.children.length - 1} are not exported.`, node.id);
-  const rows = declareRows(data, ctx);
+  // Rows from a JSON variable are computed inside a `Consumer` (so the list rebuilds when the variable changes);
+  // otherwise the sample rows are a file-level constant.
+  let rows: string;
+  let wrap = (list: DartExpr): DartExpr => list;
+  const source = data.source;
+  const sourceVar = source ? claimVariable(ctx, getVariable(ctx.doc, source.variableId), "A list data source", node.id) : null;
+  if (source && sourceVar) {
+    requireJsonUtil(ctx);
+    rows = `rows${ctx.dataDecls.length + ctx.rowDepth + 1}`;
+    ctx.dataDecls.push(""); // keeps the numbering of the next list unique
+    const keys = `const {${data.fields.map((f) => `'${f}': ${printExpr(dartString(source.keys?.[f] ?? f), 0, 0)}`).join(", ")}}`;
+    const init = `final ${rows} = jsonRows(${readState(sourceVar, "watch")}, ${printExpr(dartString(source.path ?? ""), 0, 0)}, ${keys});`;
+    wrap = (list) => raw(`Consumer(builder: (context, ref, _) {\n${init}\nreturn ${printExpr(list, 0, 0)};\n})`);
+  } else rows = declareRows(data, ctx);
   const outer = ctx.rowScope;
   ctx.rowDepth += 1;
   const index = ctx.rowDepth === 1 ? "index" : `index${ctx.rowDepth}`;
@@ -935,7 +1064,7 @@ function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): DartArg[] | nul
   const built = genNode(template, ctx);
   ctx.rowScope = outer;
   ctx.rowDepth -= 1;
-  return [named("itemCount", raw(`${rows}.length`)), named("itemBuilder", raw(`(context, ${index}) => ${printExpr(built, 0, 0)}`))];
+  return { args: [named("itemCount", raw(`${rows}.length`)), named("itemBuilder", raw(`(context, ${index}) => ${printExpr(built, 0, 0)}`))], wrap };
 }
 
 /** Widgets that can run an action when tapped (`onTap`): exported inside a `GestureDetector`. */
@@ -1315,8 +1444,8 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const gap = p.itemSpacing > 0 ? call("SizedBox", [named(p.scrollDirection === "horizontal" ? "width" : "height", dartNumber(p.itemSpacing))]) : null;
       const built = p.data ? builderArgs(node, p.data, ctx) : null;
       if (built) {
-        if (gap) return call("ListView.separated", [...args, ...built, named("separatorBuilder", raw(`(context, index) => ${printExpr(gap, 0, 0)}`))]);
-        return call("ListView.builder", [...args, ...built]);
+        if (gap) return built.wrap(call("ListView.separated", [...args, ...built.args, named("separatorBuilder", raw(`(context, index) => ${printExpr(gap, 0, 0)}`))]));
+        return built.wrap(call("ListView.builder", [...args, ...built.args]));
       }
       if (!p.data) args.push(...childrenArg(node, ctx, gap));
       return call("ListView", args);
@@ -1341,7 +1470,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const built = p.data ? builderArgs(node, p.data, ctx) : null;
       if (built) {
         const delegate = call("SliverGridDelegateWithFixedCrossAxisCount", [named("crossAxisCount", dartNumber(p.crossAxisCount)), ...spacing]);
-        return call("GridView.builder", [named("gridDelegate", delegate), ...common, ...built]);
+        return built.wrap(call("GridView.builder", [named("gridDelegate", delegate), ...common, ...built.args]));
       }
       const args: DartArg[] = [named("crossAxisCount", dartNumber(p.crossAxisCount)), ...spacing, ...common];
       if (!p.data) args.push(...childrenArg(node, ctx));
@@ -2253,6 +2382,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     usesRouter: false,
     flowImports: new Set(),
     flowPackages: new Set(),
+    usesJson: false,
     routes: routePaths(doc, names.screens),
     routerUsed: false,
     assetPaths: assetPaths(doc),
@@ -2294,6 +2424,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const hasState = stateFiles.length > 0 || actionFiles.length > 0 || guardsOf(doc).length > 0; // guards live in a provider
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
   if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
+  if (ctx.usesJson) files.push(jsonUtilFile());
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));

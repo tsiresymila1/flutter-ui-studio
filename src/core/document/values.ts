@@ -183,7 +183,7 @@ export type CrossAxisAlignment = z.infer<typeof crossAxisAlignmentSchema>;
 /* ------------------------------------------------------------------ actions */
 
 import { flowActionSchema, type FlowAction } from "./flow-model";
-import { functionNameSchema } from "./names";
+import { functionNameSchema, jsonPathSchema } from "./names";
 export { DART_FUNCTION_NAME, functionNameError } from "./names";
 
 /** What happens when the user acts on a widget. Always data, never code: the export turns it into Dart. */
@@ -251,8 +251,20 @@ export const PLACEHOLDER_PATTERN = /\{\{\s*([a-z][A-Za-z0-9]*)\s*\}\}/g;
  * Sample rows for a `ListView`/`GridView`: its first child becomes the item template (`ListView.builder`),
  * repeated once per row, with `{{field}}` placeholders replaced by the row's values.
  */
+/** Where the rows of a list come from at run time instead of the sample rows: a JSON variable holding a list. */
+export const dataSourceSchema = z.strictObject({
+  variableId: z.string().min(1),
+  /** Path to the list inside the JSON (`data.items`); empty = the variable itself is the list. */
+  path: jsonPathSchema.optional(),
+  /** JSON path of each field inside one item (defaults to the field's own name). */
+  keys: z.record(z.string().regex(DATA_FIELD_PATTERN), jsonPathSchema).optional(),
+});
+export type DataSource = z.infer<typeof dataSourceSchema>;
+
 export const dataSetSchema = z
   .strictObject({
+    /** Run-time rows from a JSON variable; the sample rows below are what the canvas shows. */
+    source: dataSourceSchema.optional(),
     fields: z.array(z.string().regex(DATA_FIELD_PATTERN, "Field names use lowerCamelCase: a lowercase letter then letters and digits")).min(1).max(8),
     rows: z.array(z.array(z.string())).max(50),
   })

@@ -102,12 +102,13 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
     () =>
       ALL_KINDS.map((kind) => ({
         kind,
-        disabled: kind === "update" && variables.length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : undefined,
+        disabled:
+          (kind === "parseJson" || kind === "jsonGet") && !variables.some((v) => v.type === "json") ? "Create a JSON variable in the Logic tab first" : kind === "jsonGet" && !variables.some((v) => v.type !== "json") ? "Create a text, number or yes/no variable to fill first" : kind === "update" && variables.filter((v) => v.type !== "json").length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : undefined,
       })),
-    [variables.length, doc.screens.length],
+    [variables, doc.screens.length],
   );
 
-  const bodyFor = useCallback((kind: NodeKind): NodeBody | null => defaultBody(kind, { variableId: variables[0]?.id, screenId: doc.screens[0]?.id }), [variables, doc.screens]);
+  const bodyFor = useCallback((kind: NodeKind): NodeBody | null => defaultBody(kind, { variableId: variables.find((v) => v.type !== "json")?.id, screenId: doc.screens[0]?.id, jsonVariableId: variables.find((v) => v.type === "json")?.id, scalarVariableId: variables.find((v) => v.type !== "json")?.id }), [variables, doc.screens]);
 
   const free = (id: string, ports: FlowPort[]) => ports.filter((p) => !flow.edges.some((e) => e.from === id && e.port === p));
 

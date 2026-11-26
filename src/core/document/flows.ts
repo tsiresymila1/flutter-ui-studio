@@ -1,11 +1,11 @@
-import { getVariable, type StateVariableType, type UseOwner } from "./state";
+import { getVariable, type ScalarType, type StateVariableType, type UseOwner } from "./state";
 
 import { flowStructure, type AnyFlow } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
 /** The value an event hands to a flow, by widget and property. Only these callbacks have one. */
-export const EVENT_VALUE_TYPES: Readonly<Record<string, StateVariableType>> = {
+export const EVENT_VALUE_TYPES: Readonly<Record<string, ScalarType>> = {
   "TextField.onChanged": "string",
   "TextField.onSubmitted": "string",
   "Checkbox.onChanged": "bool",
@@ -13,7 +13,7 @@ export const EVENT_VALUE_TYPES: Readonly<Record<string, StateVariableType>> = {
   "Slider.onChanged": "double",
   "RadioGroup.onChanged": "string",
 };
-export const eventValueType = (widget: string, prop: string): StateVariableType | undefined => EVENT_VALUE_TYPES[`${widget}.${prop}`];
+export const eventValueType = (widget: string, prop: string): ScalarType | undefined => EVENT_VALUE_TYPES[`${widget}.${prop}`];
 
 const RESERVED_OUTPUT_NAMES = new Set(["ref", "context", "value"]);
 
@@ -48,7 +48,7 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
-    if (step.type === "call" || step.type === "http") walkSteps(step.onError ?? [], visit);
+    if (step.type === "call" || step.type === "http" || step.type === "parseJson") walkSteps(step.onError ?? [], visit);
     if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
   }
 }
@@ -67,11 +67,11 @@ export const flowIsAsync = (steps: readonly Step[]): boolean => {
 };
 
 /** Where a flow reads its event value from: a type, `none` (the callback has no value) or `unknown` (not checked here). */
-export type FlowContext = { owner: UseOwner; event: StateVariableType | "none" | "unknown" };
+export type FlowContext = { owner: UseOwner; event: ScalarType | "none" | "unknown" };
 
-type Scope = { outputs: Map<string, StateVariableType> };
+type Scope = { outputs: Map<string, ScalarType> };
 const numeric = (t: StateVariableType | undefined) => t === "int" || t === "double";
-const literalType = (value: string | number | boolean): StateVariableType => (typeof value === "string" ? "string" : typeof value === "boolean" ? "bool" : Number.isInteger(value) ? "int" : "double");
+const literalType = (value: string | number | boolean): ScalarType => (typeof value === "string" ? "string" : typeof value === "boolean" ? "bool" : Number.isInteger(value) ? "int" : "double");
 
 /** Whether a value of type `from` can be written to a variable of type `to` (an int fits a double). */
 export const assignable = (to: StateVariableType, from: StateVariableType): boolean => to === from || (to === "double" && from === "int");
@@ -80,8 +80,14 @@ function operandType(doc: ProjectDocument, op: Operand, scope: Scope, ctx: FlowC
   switch (op.type) {
     case "value":
       return literalType(op.value);
-    case "variable":
-      return getVariable(doc, op.variableId)?.type; // a missing variable is reported by the variable checks
+    case "variable": {
+      const v = getVariable(doc, op.variableId); // a missing variable is reported by the variable checks
+      if (v?.type === "json") {
+        errors.push(`"${v.name}" is a JSON variable: read a value out of it with Get from JSON first`);
+        return undefined;
+      }
+      return v?.type;
+    }
     case "event":
       if (ctx.event === "none") errors.push("This event has no value to use (only text fields, checkboxes, switches, sliders and radio groups do)");
       return ctx.event === "none" || ctx.event === "unknown" ? undefined : ctx.event;
@@ -175,6 +181,24 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (step.status && !functionNameError(step.status.name)) scope.outputs.set(step.status.name, "int");
         break;
       }
+      case "parseJson": {
+        const t = operandType(doc, step.source, scope, ctx, errors);
+        if (t && t !== "string") fail(`the source must be text, but it is a ${t}`);
+        const target = getVariable(doc, step.variableId);
+        if (!target) fail("the variable to fill does not exist");
+        else if (target.type !== "json") fail(`"${target.name}" is ${target.type}, not a JSON variable`);
+        if (step.onError) sub(step.onError);
+        break;
+      }
+      case "jsonGet": {
+        const from = getVariable(doc, step.variableId);
+        const into = getVariable(doc, step.into);
+        if (!from) fail("the JSON variable does not exist");
+        else if (from.type !== "json") fail(`"${from.name}" is ${from.type}, not a JSON variable`);
+        if (!into) fail("the variable to fill does not exist");
+        else if (into.type === "json") fail(`"${into.name}" is a JSON variable; Get from JSON fills a text, number or yes/no variable`);
+        break;
+      }
       case "storage": {
         const v = step.variableId ? getVariable(doc, step.variableId) : undefined;
         if (step.value) operandType(doc, step.value, scope, ctx, errors);
@@ -184,6 +208,7 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         } else if (step.op === "load") {
           if (!step.variableId) fail("load needs a variable to put the value in");
           else if (!v) fail("load: the variable does not exist");
+          else if (v.type === "json") fail(`"${v.name}" is a JSON variable; storage loads text, numbers and yes/no values`);
           if (step.value) fail("load takes no value");
         } else if (step.value || step.variableId) fail("remove takes only a key");
         break;

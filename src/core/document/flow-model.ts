@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createId } from "./ids";
-import { functionNameSchema } from "./names";
+import { functionNameSchema, jsonPathSchema } from "./names";
 
 /* ------------------------------------------------------------------ limits */
 
@@ -58,6 +58,9 @@ export type DialogSpec = { title: string; message?: string; confirmLabel?: strin
 /** An HTTP call. The response body and status code can be kept under a name for the steps that follow. */
 export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?: boolean; output?: { name: string }; status?: { name: string } };
 
+/** Decodes JSON text into a `json` variable; a text that is not JSON takes the error port. */
+export type ParseJsonSpec = { source: Operand; variableId: string };
+
 /** Blocks with a single `next` port: they are the same as a step and as a node. */
 export type LeafBlock =
   | { type: "sheet"; title?: string; message: string }
@@ -66,7 +69,9 @@ export type LeafBlock =
   | { type: "openUrl"; url: Operand }
   | { type: "copy"; text: Operand }
   | { type: "share"; text: Operand }
-  | { type: "haptic"; feedback: HapticKind };
+  | { type: "haptic"; feedback: HapticKind }
+  /** Reads the value at `path` of a `json` variable into a text/number/yes-no variable (kept as it is when the path is missing). */
+  | { type: "jsonGet"; variableId: string; path: string; into: string };
 
 const storageKey = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,39}$/, "letters, digits, _ . - (start with a letter, 40 max)");
 const dialogShape = {
@@ -91,7 +96,9 @@ const leafSchemas = [
   z.strictObject({ type: z.literal("copy"), text: operandSchema }),
   z.strictObject({ type: z.literal("share"), text: operandSchema }),
   z.strictObject({ type: z.literal("haptic"), feedback: z.enum(HAPTIC_KINDS) }),
+  z.strictObject({ type: z.literal("jsonGet"), variableId: z.string().min(1), path: z.union([z.literal(""), jsonPathSchema]), into: z.string().min(1) }),
 ] as const;
+const parseJsonShape = { source: operandSchema, variableId: z.string().min(1) };
 
 /* ------------------------------------------------------- structured steps */
 
@@ -109,6 +116,7 @@ export type Step =
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec & { then: Step[]; else?: Step[] })
   | ({ type: "http" } & HttpSpec & { onError?: Step[] })
+  | ({ type: "parseJson" } & ParseJsonSpec & { onError?: Step[] })
   | LeafBlock;
 
 const stepsArray = (): z.ZodType<Step[]> => z.array(stepSchema).max(FLOW_STEP_LIMIT);
@@ -133,6 +141,7 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("terminate") }),
     z.strictObject({ type: z.literal("dialog"), ...dialogShape, then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("http"), ...httpShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape, onError: stepsArray().optional() }),
     ...leafSchemas,
   ]),
 );
@@ -153,6 +162,7 @@ export type NodeBody =
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec)
   | ({ type: "http" } & HttpSpec)
+  | ({ type: "parseJson" } & ParseJsonSpec)
   | LeafBlock;
 export type NodeKind = NodeBody["type"];
 
@@ -175,6 +185,7 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("terminate") }),
   z.strictObject({ type: z.literal("dialog"), ...dialogShape }),
   z.strictObject({ type: z.literal("http"), ...httpShape }),
+  z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape }),
   ...leafSchemas,
 ]);
 
@@ -226,6 +237,7 @@ export function portsOf(body: NodeBody): FlowPort[] {
     case "call":
       return body.await ? ["next", "error"] : ["next"];
     case "http":
+    case "parseJson":
       return ["next", "error"];
     default:
       return ["next"];
@@ -264,7 +276,8 @@ const withBranches = (body: NodeBody, branch: (port: FlowPort) => Step[] | undef
       const els = branch("else");
       return { ...body, then: branch("then") ?? [], ...(els ? { else: els } : {}) };
     }
-    case "http": {
+    case "http":
+    case "parseJson": {
       const onError = branch("error");
       return { ...body, ...(onError ? { onError } : {}) };
     }
@@ -334,7 +347,8 @@ const bodyOf = (step: Step): NodeBody => {
     case "while":
       return { type: "while", condition: step.condition };
     case "call":
-    case "http": {
+    case "http":
+    case "parseJson": {
       const { onError: _drop, ...rest } = step;
       void _drop;
       return rest;
@@ -366,7 +380,7 @@ export function stepsToFlow(steps: readonly Step[]): FlowAction {
       edges.push({ from: parent, port: parentPort, to: id });
       cursor += ROW_H;
       const branches: [FlowPort, readonly Step[] | undefined][] =
-        step.type === "if" || step.type === "dialog" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" ? [["error", step.onError]] : [];
+        step.type === "if" || step.type === "dialog" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "parseJson" ? [["error", step.onError]] : [];
       // Branches go to the right of the chain (first free column), so the straight link down to the continuation stays clear.
       let next = col + 1;
       let bottom = cursor;

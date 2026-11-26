@@ -3,10 +3,23 @@ import type { ProjectDocument, ScreenDocument, WidgetNode } from "./types";
 import { functionNameError } from "./values";
 
 /** Typed app state. Variables are referenced by `id`; widgets bind to them, actions read and write them. */
-export const STATE_VARIABLE_TYPES = ["string", "int", "double", "bool"] as const;
+export const STATE_VARIABLE_TYPES = ["string", "int", "double", "bool", "json"] as const;
 export type StateVariableType = (typeof STATE_VARIABLE_TYPES)[number];
+/** The types a flow can compute with (everything but `json`). */
+export type ScalarType = Exclude<StateVariableType, "json">;
 
+/** A `json` variable holds any decoded JSON (`Object?` in Dart); its `initial` is JSON text (`null`, `[]`, `{"a": 1}`). */
 export type StateVariableValue = string | number | boolean;
+
+const isJsonText = (value: unknown): boolean => {
+  if (typeof value !== "string") return false;
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
 /** `component`: one copy per instance of that component (like FlutterFlow component state). */
 export type StateScope = { type: "app" } | { type: "screen"; screenId: string } | { type: "component"; componentId: string };
 /** `persist`: the value is kept between launches in the device's secure storage (global variables only). */
@@ -24,6 +37,8 @@ export function valueMatchesType(type: StateVariableType, value: unknown): boole
       return typeof value === "number" && Number.isInteger(value);
     case "double":
       return typeof value === "number" && Number.isFinite(value);
+    case "json":
+      return isJsonText(value);
   }
 }
 
@@ -40,12 +55,13 @@ export const stateVariableSchema = z
     scope: z.discriminatedUnion("type", [z.strictObject({ type: z.literal("app") }), z.strictObject({ type: z.literal("screen"), screenId: z.string().min(1) }), z.strictObject({ type: z.literal("component"), componentId: z.string().min(1) })]),
   })
   .refine((v) => valueMatchesType(v.type, v.initial), { message: "initial value does not match the variable type", path: ["initial"] })
-  .refine((v) => !v.persist || v.scope.type === "app", { message: "only global variables can be kept between launches", path: ["persist"] });
+  .refine((v) => !v.persist || v.scope.type === "app", { message: "only global variables can be kept between launches", path: ["persist"] })
+  .refine((v) => !v.persist || v.type !== "json", { message: "a JSON variable cannot be kept between launches", path: ["persist"] });
 
 export const stateSchema = z.strictObject({ variables: z.array(stateVariableSchema) });
 
-export const variableDartType = (type: StateVariableType): "String" | "int" | "double" | "bool" =>
-  ({ string: "String", int: "int", double: "double", bool: "bool" })[type] as "String" | "int" | "double" | "bool";
+export const variableDartType = (type: StateVariableType): "String" | "int" | "double" | "bool" | "Object?" =>
+  ({ string: "String", int: "int", double: "double", bool: "bool", json: "Object?" })[type] as "String" | "int" | "double" | "bool" | "Object?";
 
 /** The variable type each bindable widget takes (`valueVariable`). */
 export const BINDING_TYPES = { TextField: "string", Checkbox: "bool", Switch: "bool", Slider: "double", RadioGroup: "int" } as const satisfies Record<string, StateVariableType>;
@@ -78,7 +94,11 @@ export type VariableUse =
   | { kind: "set"; variableId: string; value: unknown }
   /** A flow `update` step (its type rules are checked with the rest of the flow). */
   | { kind: "update"; variableId: string }
-  | { kind: "arg"; variableId: string };
+  | { kind: "arg"; variableId: string }
+  /** A step or list source that needs a `json` variable (Parse JSON target, Get from JSON source, list data source). */
+  | { kind: "json"; variableId: string }
+  /** A step that writes a plain value (Get from JSON target): not a `json` variable. */
+  | { kind: "scalar"; variableId: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -88,6 +108,8 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
   else if (isRecord(value)) {
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
     if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
+    if ((value.type === "parseJson" || value.type === "jsonGet") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
+    if (value.type === "jsonGet" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
     // A `variable` operand: a call argument, a flow condition side, a value to write…
     if (value.type === "variable" && typeof value.variableId === "string") out.push({ kind: "arg", variableId: value.variableId });
     for (const v of Object.values(value)) actionVariableUses(v, out);
@@ -99,6 +121,10 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
 export function nodeVariableUses(node: WidgetNode): VariableUse[] {
   if (node.type === "Unsupported") return [];
   const uses = actionVariableUses(node.props);
+  if (node.type === "ListView" || node.type === "GridView") {
+    const source = node.props.data?.source;
+    if (source) uses.push({ kind: "json", variableId: source.variableId });
+  }
   if (isBindableWidget(node.type)) {
     const id = (node.props as { valueVariable?: string }).valueVariable;
     if (id) uses.push({ kind: "binding", variableId: id, widget: node.type });
@@ -114,6 +140,9 @@ export function variableUseError(doc: ProjectDocument, use: VariableUse, owner: 
   const variable = getVariable(doc, use.variableId);
   if (!variable) return `unknown variable "${use.variableId}"`;
   if (use.kind === "binding" && BINDING_TYPES[use.widget] !== variable.type) return `${use.widget} needs a ${BINDING_TYPES[use.widget]} variable, but "${variable.name}" is ${variable.type}`;
+  if (use.kind === "json" && variable.type !== "json") return `"${variable.name}" is ${variable.type}, but this needs a JSON variable`;
+  if (use.kind === "scalar" && variable.type === "json") return `"${variable.name}" is a JSON variable; Get from JSON writes a text, number or yes/no variable`;
+  if (use.kind === "set" && variable.type === "json") return `"${variable.name}" is a JSON variable; fill it with a flow (Parse JSON)`;
   if (use.kind === "set" && !valueMatchesType(variable.type, use.value)) return `Setting "${variable.name}" needs ${variable.type === "int" ? "an" : "a"} ${variable.type} value`;
   if (variable.scope.type === "screen") {
     if ("componentId" in owner) return `"${variable.name}" is scoped to a screen; components can only use app-scope variables and their own`;
@@ -195,7 +224,7 @@ export function subtreeVariableError(doc: ProjectDocument, node: WidgetNode, own
   return null;
 }
 
-export const defaultInitial = (type: StateVariableType): StateVariableValue => (type === "string" ? "" : type === "bool" ? false : 0);
+export const defaultInitial = (type: StateVariableType): StateVariableValue => (type === "string" ? "" : type === "bool" ? false : type === "json" ? "null" : 0);
 
 /** Rewrites variable ids in bindings/actions and `{{state.name}}` texts of a subtree (used when a screen is duplicated). */
 export function rewriteVariableIds(value: unknown, ids: ReadonlyMap<string, string>): void {

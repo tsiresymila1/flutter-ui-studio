@@ -9,6 +9,7 @@ import {
   type NodeBody,
   type Operand,
   type StateVariable,
+  type StateVariableType,
 } from "@/core/document";
 import { HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
@@ -40,6 +41,8 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   copy: "Copy to clipboard",
   share: "Share",
   haptic: "Haptic feedback",
+  parseJson: "Parse JSON",
+  jsonGet: "Get from JSON",
 };
 
 const opText = (op: Operand, ctx: FlowCtx): string => {
@@ -104,10 +107,14 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return opText(body.text, ctx);
     case "haptic":
       return body.feedback;
+    case "parseJson":
+      return `${opText(body.source, ctx)} → ${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}`;
+    case "jsonGet":
+      return `${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}${body.path ? `.${body.path}` : ""} → ${ctx.variables.find((v) => v.id === body.into)?.name ?? "?"}`;
   }
 }
 
-const OPS_FOR = (t: FlowValueType | undefined) => [
+const OPS_FOR = (t: StateVariableType | undefined) => [
   { value: "set", label: "Set to" },
   ...(t === "int" || t === "double" ? [{ value: "increment", label: "Increase by" }, { value: "decrement", label: "Decrease by" }] : []),
   ...(t === "bool" ? [{ value: "toggle", label: "Toggle" }] : []),
@@ -138,7 +145,7 @@ const withoutBody = (b: Extract<NodeBody, { type: "http" }>): NodeBody => {
 
 /** Settings of the selected node. Every control is named; selects are the Radix ones. */
 export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx: FlowCtx; outputs: OperandScope["outputs"]; onChange: (next: NodeBody) => void }) {
-  const scope: OperandScope = { variables: ctx.variables, outputs, event: ctx.event };
+  const scope: OperandScope = { variables: ctx.variables.filter((v) => v.type !== "json"), outputs, event: ctx.event };
   switch (body.type) {
     case "update": {
       const v = ctx.variables.find((x) => x.id === body.variableId);
@@ -148,7 +155,7 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
             <SimpleSelect
               label="Variable"
               value={body.variableId}
-              options={[...ctx.variables.map((x) => ({ value: x.id, label: x.name })), ...(v ? [] : [{ value: body.variableId, label: "Unavailable variable" }])]}
+              options={[...ctx.variables.filter((x) => x.type !== "json").map((x) => ({ value: x.id, label: x.name })), ...(v ? [] : [{ value: body.variableId, label: "Unavailable variable" }])]}
               onValueChange={(variableId) => {
                 const next = ctx.variables.find((x) => x.id === variableId);
                 if (next) onChange({ type: "update", variableId, op: "reset" });
@@ -405,6 +412,38 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <p className="text-[11px] text-[var(--studio-muted)]">{body.type === "copy" ? "Puts the text on the clipboard." : "Opens the system share sheet (share_plus)."}</p>
         </Field>
       );
+    case "parseJson": {
+      const jsonVars = ctx.variables.filter((v) => v.type === "json");
+      return (
+        <div className="grid gap-3">
+          <Field label="Text to decode">
+            <OperandEditor label="JSON text" value={body.source} scope={scope} onChange={(source) => onChange({ ...body, source })} />
+          </Field>
+          <Field label="Store in JSON variable">
+            <SimpleSelect label="JSON variable" value={body.variableId} options={jsonVars.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">Usually the response of an HTTP request. Text that is not valid JSON takes the “error” port.</p>
+        </div>
+      );
+    }
+    case "jsonGet": {
+      const jsonVars = ctx.variables.filter((v) => v.type === "json");
+      const targets = ctx.variables.filter((v) => v.type !== "json");
+      return (
+        <div className="grid gap-3">
+          <Field label="From JSON variable">
+            <SimpleSelect label="Source JSON variable" value={body.variableId} options={jsonVars.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+          </Field>
+          <Field label="Path">
+            <DraftInput label="JSON path" value={body.path} mono placeholder="data.user.name or items[0].id" onCommit={(path) => onChange({ ...body, path })} />
+          </Field>
+          <Field label="Put it in">
+            <SimpleSelect label="Target variable" value={body.into} options={targets.map((v) => ({ value: v.id, label: `${v.name} (${v.type})` }))} onValueChange={(into) => onChange({ ...body, into })} />
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">The value is converted to the variable&rsquo;s type. If the path leads nowhere, the variable keeps its value.</p>
+        </div>
+      );
+    }
     case "haptic":
       return (
         <Field label="Feedback">

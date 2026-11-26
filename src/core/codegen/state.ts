@@ -12,6 +12,7 @@ export const notifierName = (v: StateVariable): string => `${toPascalCase(v.name
 
 /** A variable value as Dart source (`'text'`, `3`, `0.5`, `true`). Doubles always print a decimal point. */
 export function stateLiteral(type: StateVariable["type"], value: StateVariableValue): string {
+  if (type === "json") return `jsonDecode(${printExpr(dartString(String(value)), 0, 0)})`;
   if (type === "string") return printExpr(dartString(String(value)), 0, 0);
   if (type === "bool") return value === true ? "true" : "false";
   if (type === "double") return Number.isInteger(value) ? `${value}.0` : String(value);
@@ -19,7 +20,7 @@ export function stateLiteral(type: StateVariable["type"], value: StateVariableVa
 }
 
 function stateFile(path: string, variables: readonly StateVariable[]): { path: string; content: string } {
-  const lines = [`import '${RIVERPOD_IMPORT}';`, ...(variables.some((v) => v.persist === true && v.scope.type === "app") ? ["", "import 'persistence.dart';"] : []), ""];
+  const lines = [...(variables.some((v) => v.type === "json") ? ["import 'dart:convert';", ""] : []), `import '${RIVERPOD_IMPORT}';`, ...(variables.some((v) => v.persist === true && v.scope.type === "app") ? ["", "import 'persistence.dart';"] : []), ""];
   for (const v of variables) {
     const type = variableDartType(v.type);
     const component = v.scope.type === "component";

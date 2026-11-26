@@ -3,13 +3,13 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { addVariable, deleteVariable, updateVariable } from "@/core/commands";
-import { STATE_VARIABLE_TYPES, countVariableUses, defaultInitial, variablesOf, type StateScope, type StateVariable, type StateVariableType } from "@/core/document";
+import { STATE_VARIABLE_TYPES, countVariableUses, defaultInitial, valueMatchesType, variablesOf, type StateScope, type StateVariable, type StateVariableType } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
 import { PanelHeader } from "@/shared/ui";
 import { FunctionsSection } from "./FunctionsSection";
 import { selectDoc, useEditorStore } from "./store";
 
-const TYPE_LABELS: Record<StateVariableType, string> = { string: "Text", int: "Integer", double: "Decimal", bool: "Yes/No" };
+const TYPE_LABELS: Record<StateVariableType, string> = { string: "Text", int: "Integer", double: "Decimal", bool: "Yes/No", json: "JSON" };
 
 function scopeValue(scope: StateScope): string {
   return scope.type === "app" ? "app" : scope.type === "screen" ? `screen:${scope.screenId}` : `component:${scope.componentId}`;
@@ -39,7 +39,29 @@ function NameInput({ variable, onCommit }: { variable: StateVariable; onCommit: 
   );
 }
 
+/** A JSON variable starts from JSON text; it is saved only while it parses. */
+function JsonInitial({ variable, onCommit }: { variable: StateVariable; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? String(variable.initial);
+  const valid = valueMatchesType("json", text);
+  return (
+    <input
+      className="studio-input min-w-0 flex-1 font-mono"
+      aria-label={`Initial value of ${variable.name}`}
+      aria-invalid={valid ? undefined : true}
+      title={valid ? "JSON text: null, [], {\"a\": 1}" : "Not valid JSON yet"}
+      value={text}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (valueMatchesType("json", e.target.value)) onCommit(e.target.value);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 function InitialInput({ variable, onCommit }: { variable: StateVariable; onCommit: (value: string | number | boolean) => void }) {
+  if (variable.type === "json") return <JsonInitial variable={variable} onCommit={onCommit} />;
   if (variable.type === "bool") {
     return (
       <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`Initial value of ${variable.name}`} checked={variable.initial === true} onChange={(e) => onCommit(e.target.checked)} />
@@ -86,7 +108,7 @@ function VariableCard({ variable: v, scopes }: { variable: StateVariable; scopes
         <span className="shrink-0">Initial</span>
         <InitialInput variable={v} onCommit={(initial) => run((d) => updateVariable(d, v.id, { initial }))} />
       </div>
-      {v.scope.type === "app" && (
+      {v.scope.type === "app" && v.type !== "json" && (
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`Keep ${v.name} between launches`} checked={v.persist === true} onChange={(e) => run((d) => updateVariable(d, v.id, { persist: e.target.checked }))} />
           Keep between launches (secure storage)

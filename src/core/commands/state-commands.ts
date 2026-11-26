@@ -46,6 +46,7 @@ export function addVariable(doc: ProjectDocument, args: NewVariable): CommandRes
   const scopeProblem = scopeError(doc, scope);
   if (scopeProblem) return fail("not-found", scopeProblem);
   if (args.persist && scope.type !== "app") return fail("invalid-props", "Only global variables can be kept between launches");
+  if (args.persist && args.type === "json") return fail("invalid-props", "A JSON variable cannot be kept between launches");
   const variable: StateVariable = { id: createId("variable"), name, type: args.type, initial, scope, ...(args.persist ? { persist: true } : {}) };
   const next = produce(doc, (d) => {
     d.state = { variables: [...(d.state?.variables ?? []), variable] };
@@ -74,7 +75,8 @@ export function updateVariable(doc: ProjectDocument, id: string, patch: { name?:
   const scopeProblem = scopeError(doc, scope);
   if (scopeProblem) return fail("not-found", scopeProblem);
 
-  const persist = scope.type === "app" ? (patch.persist ?? current.persist ?? false) : false; // moving off the global scope stops persisting
+  const persist = scope.type === "app" && type !== "json" ? (patch.persist ?? current.persist ?? false) : false; // moving off the global scope (or to JSON) stops persisting
+  if (patch.persist && type === "json") return fail("invalid-props", "A JSON variable cannot be kept between launches");
   if (patch.persist && scope.type !== "app") return fail("invalid-props", "Only global variables can be kept between launches");
   const next = produce(doc, (d) => {
     const v = d.state?.variables.find((x) => x.id === id);

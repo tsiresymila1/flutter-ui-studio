@@ -10,6 +10,7 @@ import type {
   ActionArg,
   ColorValue,
   DataSet,
+  DataSource,
   Dimension,
   EdgeInsets,
   IconName,
@@ -456,6 +457,7 @@ function AssetControl({ id, label, value, onCommit }: { id: string; label: strin
 /** Sample rows of a list/grid: column names plus a small table; the first child of the widget is the item template. */
 function DatasetControl({ id, label, value, onCommit }: { id: string; label: string; value: DataSet | undefined; onCommit: (value: unknown) => string | null }) {
   const data: DataSet = value ?? { fields: ["title"], rows: [] };
+  const variables = useVisibleVariables();
   const [error, setError] = useState<string | null>(null);
   const [fieldsDraft, setFieldsDraft] = useState<string | null>(null);
   const commit = (next: DataSet): string | null => {
@@ -469,11 +471,44 @@ function DatasetControl({ id, label, value, onCommit }: { id: string; label: str
     const fields = text.split(",").map((f) => f.trim()).filter(Boolean);
     // Keep each column's values when its name is kept at the same position; new columns start empty.
     const rows = data.rows.map((row) => fields.map((_, i) => row[i] ?? ""));
-    commit({ fields, rows });
+    commit({ ...data, fields, rows });
+  };
+
+  const jsonVars = variables.filter((v) => v.type === "json");
+  const source = data.source;
+  const setSource = (next: DataSource | undefined) => {
+    const { source: _old, ...rest } = data;
+    void _old;
+    return commit(next ? { ...rest, source: next } : rest);
   };
 
   return (
     <div className="grid gap-1.5">
+      <div className="grid grid-cols-[52px_1fr] items-center gap-x-1.5">
+        <span className="text-[11px] text-[var(--studio-muted)]">Rows from</span>
+        <SimpleSelect
+          label={`${label} rows source`}
+          value={source ? "json" : "sample"}
+          options={[{ value: "sample", label: "Sample rows (design only)" }, { value: "json", label: jsonVars.length ? "JSON variable (at run time)" : "JSON variable (create one in Logic first)" }]}
+          onValueChange={(v) => (v === "json" ? (jsonVars[0] ? setSource({ variableId: jsonVars[0].id }) : setError("Create a JSON variable in the Logic tab first")) : setSource(undefined))}
+        />
+      </div>
+      {source && (
+        <div className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
+          <SimpleSelect label={`${label} JSON variable`} value={source.variableId} options={jsonVars.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => setSource({ ...source, variableId })} />
+          <div className="grid grid-cols-[52px_1fr] items-center gap-x-1.5">
+            <span className="text-[11px] text-[var(--studio-muted)]">List path</span>
+            <input className="studio-input font-mono" aria-label={`${label} list path`} placeholder="empty = the variable is the list, or data.items" defaultValue={source.path ?? ""} onBlur={(e) => setSource({ ...source, ...(e.target.value.trim() ? { path: e.target.value.trim() } : { path: undefined }) })} />
+          </div>
+          {data.fields.map((f) => (
+            <div key={f} className="grid grid-cols-[52px_1fr] items-center gap-x-1.5">
+              <code className="truncate text-[11px] text-[var(--studio-muted)]">{`{{${f}}}`}</code>
+              <input className="studio-input font-mono" aria-label={`${label} path of ${f}`} placeholder={`${f} (path inside one item)`} defaultValue={source.keys?.[f] ?? ""} onBlur={(e) => setSource({ ...source, keys: { ...(source.keys ?? {}), ...(e.target.value.trim() ? { [f]: e.target.value.trim() } : {}) } })} />
+            </div>
+          ))}
+          <p className="text-[11px] text-[var(--studio-muted)]">The canvas shows the sample rows below; the exported app builds the list from the variable.</p>
+        </div>
+      )}
       <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
         The first child is the item template: it repeats once per row. Write <code>{"{{title}}"}</code> in a Text, Button label or Image URL to use a value.
       </p>

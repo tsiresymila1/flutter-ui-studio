@@ -56,7 +56,7 @@ export function disconnect(flow: FlowAction, from: string, port: FlowPort): Flow
 }
 
 /** A fresh node body of `kind`, with values that are valid as they are. */
-export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string } = {}): NodeBody | null {
+export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string } = {}): NodeBody | null {
   switch (kind) {
     case "update":
       return ctx.variableId ? { type: "update", variableId: ctx.variableId, op: "reset" } : null;
@@ -94,6 +94,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return { type: "share", text: { type: "value", value: "Text to share" } };
     case "haptic":
       return { type: "haptic", feedback: "light" };
+    case "parseJson":
+      return ctx.jsonVariableId ? { type: "parseJson", source: { type: "value", value: "{}" }, variableId: ctx.jsonVariableId } : null;
+    case "jsonGet":
+      return ctx.jsonVariableId && ctx.scalarVariableId ? { type: "jsonGet", variableId: ctx.jsonVariableId, path: "", into: ctx.scalarVariableId } : null;
   }
 }
 
