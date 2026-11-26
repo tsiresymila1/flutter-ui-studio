@@ -96,7 +96,11 @@ Every color property has a **source** list: *Custom color*, your *Tokens*, or **
 ## Actions as component parameters
 In a component, select a widget that has an action (Button *On press*, Switch *On change*, ListTile *On tap*, …) and press ◆ next to it: the action becomes a parameter. Each instance can then set its own action (go to screen, go back, call a function) in the Inspector; if it sets none, the component's own action runs. Exported as a nullable callback (`final VoidCallback? onBuy;`, `ValueChanged<double>?` for sliders…) used as `onPressed: onBuy ?? (<component action>)`. A parameter whose name equals an action function gets a numeric suffix so it never shadows that function. Variants cannot set action parameters (Dart needs a constant there).
 
+## Run (local, hot restart)
+When the studio runs on your own machine and Flutter is installed (on the `PATH`, or set `FLUTTER_BIN` in `.env.local`), the toolbar shows **Run**. It opens a panel that builds your exported project with your own Flutter SDK (`flutter run -d web-server`) and shows the running app; the first run creates the web project and runs `pub get` (about a minute), and later changes are written and **hot-restarted** within a second or so while the panel is open. All packages work (`http`, `flutter_secure_storage`, …). *Log* shows Flutter's output (compile errors), *Restart* rebuilds from scratch, closing the panel stops Flutter. The project lives in a temp folder; nothing is written to your own folders. On a hosted studio (not localhost) the button is hidden and **Preview** (DartPad) is used instead; the API refuses non-localhost requests because it runs commands.
+
 ## Preview with real Flutter
+
 Toolbar → **Preview** opens DartPad (dartpad.dev) inside the editor with your whole project (pubspec + `lib/`, loaded from the editor's own server); press **Run** there. Stored images up to 256 KB are embedded (larger ones show as placeholders and are listed). It needs internet and runs the *exported* code, so it shows exactly what Flutter renders, unlike the approximate canvas. **Copy source** copies the merged file if you prefer to paste it into DartPad yourself.
 
 ## Route parameters and nested routes
