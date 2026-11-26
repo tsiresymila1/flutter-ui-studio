@@ -2,13 +2,22 @@
 
 import { LayoutPanelTop, Plus, Trash2 } from "lucide-react";
 import { useId } from "react";
-import { setScaffoldPart } from "@/core/commands";
+import { SCREEN_BODIES, bodyKindOf, setScaffoldPart, setScreenBody, type ScreenBody } from "@/core/commands";
+import { SimpleSelect } from "@/components/ui/select";
 import { SCAFFOLD_PARTS, getScreen, type ColorValue, type ScaffoldConfig, type ScaffoldPart } from "@/core/document";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { ClearButton, ColorControl } from "./controls";
 import { ControlField } from "./control-field";
+
+const BODY_LABEL: Record<ScreenBody, string> = {
+  column: "Column",
+  listView: "List (scrolls)",
+  scroll: "Scroll view (Column inside)",
+  stack: "Stack",
+  center: "Center",
+};
 
 /** Shown when no widget is selected on a screen: the screen's Scaffold slots (app bar, bottom navigation, FAB, drawer). */
 export function ScreenInspector() {
@@ -28,6 +37,19 @@ export function ScreenInspector() {
         <p className="mb-3 text-xs text-[var(--studio-muted)]">
           <b>{screen.name}</b>: select a widget to edit it, or set up the screen chrome below.
         </p>
+
+        <div className="mb-3 grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">
+          <span className="pt-1.5 text-xs text-[var(--studio-muted)]">Body</span>
+          <div className="grid gap-1">
+            <SimpleSelect
+              label="Screen body"
+              value={bodyKindOf(screen.root) ?? "custom"}
+              options={[...SCREEN_BODIES.map((b) => ({ value: b, label: BODY_LABEL[b] })), ...(bodyKindOf(screen.root) === null ? [{ value: "custom", label: `Custom (${screen.root.type})` }] : [])]}
+              onValueChange={(b) => b !== "custom" && useEditorStore.getState().run((d) => setScreenBody(d, screen.id, b as ScreenBody))}
+            />
+            <p className="text-[11px] text-[var(--studio-muted)]">The widget at the top of this screen. Your widgets are kept.</p>
+          </div>
+        </div>
 
         <div className="mb-3 grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">
           <label htmlFor={bgId} className="pt-1.5 text-xs text-[var(--studio-muted)]">

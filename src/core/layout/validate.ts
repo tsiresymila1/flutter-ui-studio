@@ -1,6 +1,5 @@
 import type { Diagnostic } from "@/core/diagnostics";
-import { expandInstances, scaffoldInsets, selectableNodeId, type ProjectDocument, type ScreenDocument, type WidgetNode } from "@/core/document";
-import { SAFE_AREA } from "./constants";
+import { expandInstances, safeInsets, scaffoldInsets, selectableNodeId, type ProjectDocument, type ScreenDocument, type WidgetNode } from "@/core/document";
 import { SCREEN_CONSTRAINTS, childConstraints, isFlexChild, type Constraints } from "./constraints";
 
 const isPx = (v: unknown): v is number => typeof v === "number";
@@ -170,5 +169,6 @@ function validateScreen(doc: ProjectDocument, screen: ScreenDocument, out: Diagn
   };
 
   const chrome = scaffoldInsets(screen.scaffold);
-  visit(expandInstances(doc, screen.root), null, SCREEN_CONSTRAINTS, { w: screen.width, h: screen.height - SAFE_AREA.top - SAFE_AREA.bottom - chrome.top - chrome.bottom });
+  const safe = safeInsets(screen.scaffold);
+  visit(expandInstances(doc, screen.root), null, SCREEN_CONSTRAINTS, { w: screen.width, h: screen.height - safe.top - safe.bottom - chrome.top - chrome.bottom });
 }

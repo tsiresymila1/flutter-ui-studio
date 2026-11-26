@@ -197,10 +197,13 @@ function HomeButtonBezel({ top, bottom }: { top: number; bottom: number }) {
 export function DeviceOverlay({
   skin,
   color,
+  background,
   time = "9:41",
 }: {
   skin: Skin;
   color: string;
+  /** Status bar fill (Android `statusBarColor`). */
+  background?: string;
   time?: string;
 }) {
   const ios = skin.id !== "android-punch";
@@ -223,6 +226,7 @@ export function DeviceOverlay({
           left: 0,
           right: 0,
           height: SAFE_AREA.top,
+          background,
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",

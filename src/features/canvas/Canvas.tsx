@@ -15,6 +15,7 @@ import {
   routeParams,
   locateNodeInProject,
   resolveColorHex,
+  safeInsets,
   scaffoldInsets,
 } from "@/core/document";
 import { COMPONENT_CONSTRAINTS, SCREEN_CONSTRAINTS } from "@/core/layout";
@@ -23,7 +24,6 @@ import {
   useActiveRoot,
   useEditorStore,
 } from "@/features/editor/store";
-import { SAFE_AREA } from "./devices";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { useCanvasScheme } from "./useScheme";
 import { ScaffoldChrome } from "./ScaffoldChrome";
@@ -127,6 +127,13 @@ export function Canvas() {
   );
   const scaffold = !isComponent ? active.scaffold : undefined;
   const chrome = scaffoldInsets(scaffold);
+  const safe = safeInsets(scaffold);
+  const statusBar = scaffold?.statusBar;
+  const statusColor = statusBar?.icons === "light" ? "#FFFFFF" : statusBar?.icons === "dark" ? "#000000" : scheme.onSurface;
+  const statusBackground = useMemo(() => {
+    const hex = resolveColorHex(statusBar?.color, theme, scheme);
+    return hex ? hexToCss(hex) : undefined;
+  }, [statusBar?.color, theme, scheme]);
   const pageBackground = useMemo(() => {
     const hex = resolveColorHex(scaffold?.backgroundColor, theme, scheme);
     return hex ? hexToCss(hex) : scheme.surface;
@@ -413,8 +420,8 @@ export function Canvas() {
                   data-testid="screen-content"
                   style={{
                     position: "absolute",
-                    top: SAFE_AREA.top + chrome.top,
-                    bottom: SAFE_AREA.bottom + chrome.bottom,
+                    top: safe.top + chrome.top,
+                    bottom: safe.bottom + chrome.bottom,
                     left: 0,
                     right: 0,
                     display: "flex",
@@ -426,14 +433,14 @@ export function Canvas() {
                 >
                   {preview}
                 </div>
-                <DeviceOverlay skin={skin} color={scheme.onSurface} />
+                <DeviceOverlay skin={skin} color={statusColor} background={statusBackground} />
                 {empty && (
                   <div
                     aria-hidden
                     style={{
                       position: "absolute",
-                      top: SAFE_AREA.top,
-                      bottom: SAFE_AREA.bottom,
+                      top: safe.top,
+                      bottom: safe.bottom,
                       left: 0,
                       right: 0,
                       display: "grid",

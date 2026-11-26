@@ -7,3 +7,4 @@ export * from "./component-commands";
 export * from "./asset-commands";
 export * from "./state-commands";
 export * from "./function-commands";
+export * from "./body-commands";

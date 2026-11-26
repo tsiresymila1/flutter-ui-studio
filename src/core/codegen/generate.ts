@@ -1700,7 +1700,10 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   if (sc?.appBar) scaffoldArgs.push(named("appBar", genAppBar(screen, sc.appBar, ctx)));
   if (sc?.drawer) scaffoldArgs.push(named("drawer", genDrawer(screen, sc.drawer, ctx)));
   if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", genDrawer(screen, sc.endDrawer, ctx)));
-  scaffoldArgs.push(named("body", call("SafeArea", [named("child", genNode(screen.root, ctx))])));
+  const safeArgs: DartArg[] = [];
+  if (sc?.safeArea?.top === false) safeArgs.push(named("top", raw("false")));
+  if (sc?.safeArea?.bottom === false) safeArgs.push(named("bottom", raw("false")));
+  scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", genNode(screen.root, ctx))])));
   if (sc?.fab) {
     scaffoldArgs.push(named("floatingActionButton", genFab(screen, sc.fab, ctx)));
     if (sc.fab.location !== "endFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw(`FloatingActionButtonLocation.${sc.fab.location}`)));
@@ -1709,7 +1712,17 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", genBottomAppBar(screen, sc.bottomAppBar, ctx)));
   const scaffold = call("Scaffold", scaffoldArgs);
   // A TabBar needs a controller above it.
-  const body = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", dartNumber(sc.appBar.tabs.length)), named("child", scaffold)]) : scaffold;
+  const tabbed = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", dartNumber(sc.appBar.tabs.length)), named("child", scaffold)]) : scaffold;
+  // Status bar icons/color: `auto` with no color leaves Flutter's own choice (the app bar sets it).
+  const bar = sc?.statusBar;
+  const overlayArgs: DartArg[] = [];
+  if (bar && bar.icons !== "auto") {
+    overlayArgs.push(named("statusBarIconBrightness", raw(`Brightness.${bar.icons}`)));
+    overlayArgs.push(named("statusBarBrightness", raw(`Brightness.${bar.icons === "dark" ? "light" : "dark"}`))); // iOS names the *page* brightness
+  }
+  if (bar?.color) overlayArgs.push(named("statusBarColor", colorExpr(bar.color, ctx, screen.id)));
+  if (overlayArgs.length > 0) ctx.flowImports.add(SERVICES_IMPORT);
+  const body = overlayArgs.length > 0 ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", call("SystemUiOverlayStyle", overlayArgs)), named("child", tabbed)]) : tabbed;
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
   const content = [

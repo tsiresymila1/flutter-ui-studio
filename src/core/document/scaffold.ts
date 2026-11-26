@@ -4,6 +4,7 @@ import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import type { ObjectField, PropertyControl } from "./registry";
 import { actionSchema, colorValueSchema, textStyleSchema } from "./values";
+import { SAFE_AREA } from "../layout/constants";
 
 /**
  * Screen chrome that Flutter puts in `Scaffold` slots. Structured data rather than widget trees: each part has a
@@ -85,8 +86,15 @@ export const drawerSchema = z.strictObject({
   items: z.array(navItemSchema).max(10).default([]),
 });
 
+/** The system status bar: icon brightness (`auto` leaves Flutter's choice) and, on Android, its color. Exported as `AnnotatedRegion<SystemUiOverlayStyle>`. */
+export const statusBarSchema = z.strictObject({ icons: z.enum(["auto", "light", "dark"]), color: optionalColor });
+/** Whether the body keeps clear of the status bar (`top`) and the home indicator (`bottom`): `SafeArea(top:, bottom:)`. */
+export const safeAreaSchema = z.strictObject({ top: z.boolean(), bottom: z.boolean() });
+
 export const scaffoldSchema = z
   .strictObject({
+    statusBar: statusBarSchema.optional(),
+    safeArea: safeAreaSchema.optional(),
     appBar: appBarSchema.optional(),
     bottomNav: bottomNavSchema.optional(),
     bottomAppBar: bottomAppBarSchema.optional(),
@@ -113,6 +121,17 @@ export type ScaffoldPart = keyof ScaffoldConfig;
 export const APP_BAR_HEIGHT = 56;
 export const NAV_BAR_HEIGHT = 80;
 export const TAB_BAR_HEIGHT = 48;
+
+/**
+ * Space the simulated device keeps free around the body for the status bar and home indicator. An app bar or a bottom
+ * bar handles its own safe area, so only a screen without them can opt out (`safeArea`).
+ */
+export function safeInsets(scaffold: ScaffoldConfig | undefined): { top: number; bottom: number } {
+  return {
+    top: scaffold?.appBar || scaffold?.safeArea?.top !== false ? SAFE_AREA.top : 0,
+    bottom: scaffold?.bottomNav || scaffold?.bottomAppBar || scaffold?.safeArea?.bottom !== false ? SAFE_AREA.bottom : 0,
+  };
+}
 
 export function scaffoldInsets(scaffold: ScaffoldConfig | undefined): { top: number; bottom: number } {
   return {
@@ -167,6 +186,26 @@ export type ScaffoldPartSpec = {
 
 /** Inspector descriptors for the four Scaffold slots. `backgroundColor` is edited as a plain color. */
 export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
+  {
+    key: "statusBar",
+    label: "Status bar",
+    hint: "Icon brightness and (Android) color of the system status bar.",
+    initial: () => ({ icons: "auto" }),
+    fields: [
+      { key: "icons", label: "Icons", control: { kind: "select", options: [{ value: "auto", label: "Automatic" }, { value: "dark", label: "Dark icons (on a light page)" }, { value: "light", label: "Light icons (on a dark page)" }] } },
+      { key: "color", label: "Color (Android)", control: color, optional: true, initial: { hex: "#00000000" } },
+    ],
+  },
+  {
+    key: "safeArea",
+    label: "Safe area",
+    hint: "Untick to let the content run under the status bar or the home indicator (SafeArea). An app bar or bottom bar keeps its own.",
+    initial: () => ({ top: false, bottom: true }),
+    fields: [
+      { key: "top", label: "Below the status bar", control: bool },
+      { key: "bottom", label: "Above the home indicator", control: bool },
+    ],
+  },
   {
     key: "appBar",
     label: "App bar",

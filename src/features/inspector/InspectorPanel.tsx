@@ -31,6 +31,7 @@ import {
   setInstanceOverride,
   unexposeComponentProp,
 } from "@/core/commands";
+import { WrapMenu } from "./WrapMenu";
 import { createComponentBlocker } from "@/features/components/ComponentsPanel";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
@@ -205,6 +206,7 @@ export function InspectorPanel() {
         >
           <Component size={13} aria-hidden /> Make component
         </button>
+        <WrapMenu nodeId={node.id} />
         {owningComponent && slotCandidateError(node) === null && <SlotMenu component={owningComponent} nodeId={node.id} />}
       </PanelHeader>
       <div className="border-b border-[var(--studio-border)] px-3 py-2">
