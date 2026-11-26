@@ -295,6 +295,16 @@ Future<void> main() async {
           await stopApp();
           return await send(req, 200, stateJson());
         }
+        if (req.method == 'POST' && req.uri.queryParameters.containsKey('action')) {
+          final kind = req.uri.queryParameters['action'];
+          if (kind != 'reload' && kind != 'restart') return await send(req, 400, {'error': 'Unknown action'});
+          final p = proc;
+          if (p == null || status == 'starting' || status == 'setting-up') return await send(req, 409, {'error': 'The app is not running yet.'});
+          status = 'restarting';
+          error = null;
+          p.stdin.writeln(kind == 'reload' ? 'r' : 'R');
+          return await send(req, 200, {'started': true});
+        }
         if (req.method == 'POST') {
           if (req.contentLength > maxBody) return await send(req, 413, {'error': 'Project too large'});
           final body = jsonDecode(await utf8.decoder.bind(req).join());

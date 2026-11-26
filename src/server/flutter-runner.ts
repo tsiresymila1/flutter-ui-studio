@@ -233,6 +233,15 @@ export function run(files: RunFile[], projectKey: string): Promise<void> {
   return runner.busy;
 }
 
+/** Hot reload (`reload`) or hot restart (`restart`) of the running app, on request. False when nothing is running. */
+export function action(kind: "reload" | "restart"): boolean {
+  const proc = runner.proc;
+  if (!proc || runner.state.status === "starting" || runner.state.status === "setting-up") return false;
+  runner.state = { ...runner.state, status: "restarting", error: null };
+  proc.stdin.write(kind === "reload" ? "r\n" : "R\n");
+  return true;
+}
+
 export async function detectFlutter(): Promise<string | null> {
   const lines: string[] = [];
   const code = await new Promise<number>((resolve) => {

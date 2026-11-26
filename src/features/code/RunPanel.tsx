@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Square, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, RefreshCw, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DeviceBody, DeviceOverlay, skinFor } from "@/features/canvas/DeviceSkin";
 import { useBrightness, useCanvasScheme } from "@/features/canvas/useScheme";
@@ -43,7 +43,10 @@ async function projectFiles(doc: ProjectDocument, view: RunView): Promise<RunFil
  * Local Run: the studio's server runs your exported project with your own Flutter SDK (`flutter run -d web-server`) and this
  * panel shows it. While it is open, every change you make is written to the project and hot-restarted.
  */
-export function RunPanel({ doc, onClose }: { doc: ProjectDocument; onClose: () => void }) {
+/**
+ * `hidden` hides the whole panel without stopping anything (the app keeps running and keeps its state); closing it (×) stops Flutter.
+ */
+export function RunPanel({ doc, onClose, hidden = false }: { doc: ProjectDocument; onClose: () => void; hidden?: boolean }) {
   const [target, setTarget] = useState<RunTarget | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -52,15 +55,15 @@ export function RunPanel({ doc, onClose }: { doc: ProjectDocument; onClose: () =
       live = false;
     };
   }, []);
-  if (target === undefined) return <Shell onClose={onClose} subtitle="Looking for Flutter on this computer…" />;
-  if (target === null) return <PairForm onClose={onClose} onPaired={() => void findRunTarget().then(setTarget)} />;
-  return <Running doc={doc} target={target} onClose={onClose} onForget={() => { forgetRunner(); setTarget(null); }} />;
+  if (target === undefined) return <Shell onClose={onClose} hidden={hidden} subtitle="Looking for Flutter on this computer…" />;
+  if (target === null) return <PairForm onClose={onClose} hidden={hidden} onPaired={() => void findRunTarget().then(setTarget)} />;
+  return <Running doc={doc} target={target} hidden={hidden} onClose={onClose} onForget={() => { forgetRunner(); setTarget(null); }} />;
 }
 
-function Shell({ onClose, subtitle, children }: { onClose: () => void; subtitle: string; children?: React.ReactNode }) {
+function Shell({ onClose, hidden, subtitle, children }: { onClose: () => void; hidden: boolean; subtitle: string; children?: React.ReactNode }) {
   return (
-    <aside aria-label="Local Run" className="fixed bottom-3 right-3 z-30 flex w-[min(420px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-3 py-2">
+    <aside aria-label="Local Run" hidden={hidden} className="fixed bottom-3 right-3 z-30 flex whitespace-normal w-[min(420px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl data-[hidden=true]:hidden" data-hidden={hidden}>
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold">Run</h2>
           <p role="status" className="text-[11px] text-[var(--studio-muted)]">{subtitle}</p>
@@ -75,16 +78,16 @@ function Shell({ onClose, subtitle, children }: { onClose: () => void; subtitle:
 }
 
 /** Hosted studio with no runner yet: how to start one, and where to paste its pairing code. */
-function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => void }) {
+function PairForm({ onClose, hidden, onPaired }: { onClose: () => void; hidden: boolean; onPaired: () => void }) {
   const [code, setCode] = useState("");
   const [url, setUrl] = useState(DEFAULT_RUNNER_URL);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const command = `curl -O ${typeof window === "undefined" ? "" : window.location.origin}/flutter-ui-studio-runner.dart\ndart flutter-ui-studio-runner.dart`;
   return (
-    <Shell onClose={onClose} subtitle="Connect the Flutter on your computer">
+    <Shell onClose={onClose} hidden={hidden} subtitle="Connect the Flutter on your computer">
       <form
-        className="grid gap-2 p-3 text-xs"
+        className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 text-xs"
         onSubmit={(e) => {
           e.preventDefault();
           setBusy(true);
@@ -96,7 +99,7 @@ function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => 
         }}
       >
         <p className="text-[var(--studio-muted)]">This studio is online, so it cannot run Flutter itself. On your computer (Flutter installed), run these two commands in a terminal: the runner prints a pairing code. Paste it here.</p>
-        <div className="flex items-start gap-1">
+        <div className="flex min-w-0 items-start gap-1">
           <pre className="min-w-0 flex-1 overflow-x-auto rounded border border-[var(--studio-border)] bg-black/30 p-2 font-mono text-[10px] leading-snug" aria-label="Runner commands">{command}</pre>
           <button type="button" className="studio-btn studio-btn-border shrink-0" onClick={() => void navigator.clipboard.writeText(command)}>
             Copy
@@ -104,18 +107,18 @@ function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => 
         </div>
         <label className="grid gap-1">
           <span className="text-[var(--studio-muted)]">Pairing code</span>
-          <input className="studio-input font-mono" aria-label="Pairing code" placeholder="1234-abcd" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+          <input className="studio-input h-9 px-3 font-mono" aria-label="Pairing code" placeholder="1234-abcd" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
         </label>
         <label className="grid gap-1">
           <span className="text-[var(--studio-muted)]">Runner address</span>
-          <input className="studio-input font-mono" aria-label="Runner address" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input className="studio-input h-9 px-3 font-mono" aria-label="Runner address" value={url} onChange={(e) => setUrl(e.target.value)} />
         </label>
         {error && (
           <p role="alert" className="text-[var(--studio-danger)]">
             {error}
           </p>
         )}
-        <button type="submit" className="studio-btn studio-btn-border justify-center" disabled={busy || code.trim() === ""}>
+        <button type="submit" className="studio-btn studio-btn-border h-9 justify-center" disabled={busy || code.trim() === ""}>
           {busy ? "Connecting…" : "Connect"}
         </button>
         <p className="text-[11px] text-[var(--studio-muted)]">Chrome, Edge and Firefox let an online page reach your own computer. Safari does not: use DartPad there.</p>
@@ -124,8 +127,9 @@ function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => 
   );
 }
 
-function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; target: RunTarget; onClose: () => void; onForget: () => void }) {
+function Running({ doc, target, hidden, onClose, onForget }: { doc: ProjectDocument; target: RunTarget; hidden: boolean; onClose: () => void; onForget: () => void }) {
   const [state, setState] = useState<RunState | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const docRef = useRef(doc);
@@ -210,38 +214,65 @@ function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; tar
   const bar = screen.scaffold?.statusBar;
   const statusColor = bar?.icons === "light" ? "#FFFFFF" : bar?.icons === "dark" ? "#000000" : scheme.onSurface;
 
+  /** Hot reload / hot restart on demand (the changes themselves are applied automatically after every edit). */
+  const act = async (kind: "reload" | "restart") => {
+    const res = await fetch(`${target.base}?action=${kind}`, { method: "POST", headers: target.headers }).catch(() => null);
+    const body = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+    setProblem(res?.ok ? null : (body?.error ?? "Could not reach the runner"));
+  };
+  const ready = state?.status === "ready";
   const busy = !state || state.status === "setting-up" || state.status === "starting" || state.status === "restarting";
   const error = problem ?? (state?.status === "error" ? state.error : null);
   return (
-    <aside aria-label="Local Run" className="fixed bottom-3 right-3 z-30 flex h-[min(920px,92vh)] w-[min(470px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-3 py-2">
+    <aside
+      aria-label="Local Run"
+      hidden={hidden}
+      data-hidden={hidden}
+      className={`fixed bottom-3 right-3 z-30 flex whitespace-normal w-[min(470px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl data-[hidden=true]:hidden ${collapsed ? "" : "h-[min(920px,92vh)]"}`}
+    >
+      <div className="flex items-center justify-between gap-2 px-4 py-2.5">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">Run</h2>
           <p role="status" className="flex items-center gap-1.5 truncate text-[11px] text-[var(--studio-muted)]">
             {busy && <Loader2 size={11} className="animate-spin" aria-hidden />}
             {state ? LABEL[state.status] : "Starting…"}
-            {state?.flutter ? ` · ${state.flutter}` : ""}
+            {state?.flutter ? ` · ${/^Flutter\s+\S+/.exec(state.flutter)?.[0] ?? state.flutter}` : ""}
           </p>
         </div>
         <div className="flex items-center gap-1">
+          <button type="button" className="studio-btn studio-icon-btn" aria-label={collapsed ? "Expand Run" : "Collapse Run"} aria-expanded={!collapsed} title={collapsed ? "Expand" : "Collapse (keeps running)"} onClick={() => setCollapsed((v) => !v)}>
+            {collapsed ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
+          </button>
+          <button type="button" className="studio-btn studio-icon-btn" aria-label="Stop and close Run" title="Stop Flutter and close" onClick={onClose}>
+            <X size={15} aria-hidden />
+          </button>
+        </div>
+      </div>
+      {!collapsed && (
+        <div className="flex flex-wrap items-center gap-1.5 border-y border-[var(--studio-border)] px-4 py-2">
+          <button type="button" className="studio-btn studio-btn-border" disabled={!ready} title="Apply your changes without losing the screen or state (r)" onClick={() => void act("reload")}>
+            <Zap size={12} aria-hidden /> Hot reload
+          </button>
+          <button type="button" className="studio-btn studio-btn-border" disabled={!ready} title="Restart the app from its first screen (R)" onClick={() => void act("restart")}>
+            <RefreshCw size={12} aria-hidden /> Hot restart
+          </button>
+          <button type="button" className="studio-btn studio-btn-border" title="Stop Flutter and build everything again" onClick={() => void fetch(target.base, { method: "DELETE", headers: target.headers }).then(() => send())}>
+            Rebuild
+          </button>
+          <span className="flex-1" />
           <button type="button" className="studio-btn studio-btn-border" onClick={() => setShowLog((v) => !v)}>
             {showLog ? "Hide log" : "Log"}
-          </button>
-          <button type="button" className="studio-btn studio-btn-border" title="Stop and rebuild from scratch" onClick={() => void fetch(target.base, { method: "DELETE", headers: target.headers }).then(() => send())}>
-            <Square size={12} aria-hidden /> Restart
           </button>
           {target.kind === "runner" && (
             <button type="button" className="studio-btn studio-btn-border" title="Forget the paired runner" onClick={onForget}>
               Unpair
             </button>
           )}
-          <button type="button" className="studio-btn studio-icon-btn" aria-label="Close Run" onClick={onClose}>
-            <X size={15} aria-hidden />
-          </button>
         </div>
-      </div>
+      )}
+      <div hidden={collapsed} className={collapsed ? undefined : "flex min-h-0 flex-1 flex-col"}>
       {error && (
-        <p role="alert" className="border-b border-[var(--studio-border)] px-3 py-2 text-xs text-[var(--studio-danger)]">
+        <p role="alert" className="border-b border-[var(--studio-border)] px-4 py-2 text-xs text-[var(--studio-danger)]">
           {error}
         </p>
       )}
@@ -267,6 +298,7 @@ function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; tar
           {(state?.log ?? []).slice(-60).join("\n") || "No output yet."}
         </pre>
       )}
+      </div>
     </aside>
   );
 }

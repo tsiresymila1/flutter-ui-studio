@@ -172,6 +172,7 @@ export function Toolbar({
   const [nameEdit, setNameEdit] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
+  const [runHidden, setRunHidden] = useState(false);
   const nameDraft = nameEdit ?? doc.name;
 
   return (
@@ -238,13 +239,13 @@ export function Toolbar({
         <IconButton label="Toggle code panel" icon={PanelBottom} pressed={bottomOpen} onClick={() => (bottomOpen ? setBottomOpen(false) : openBottom("code"))} />
         <IconButton label="Toggle inspector" icon={PanelRight} pressed={panels.right} onClick={panels.toggleRight} />
         <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-pressed={runOpen} title="Run the app with your own Flutter SDK; changes hot-restart" onClick={() => setRunOpen((v) => !v)}>
-          <Play size={13} aria-hidden /> Run
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-pressed={runOpen && !runHidden} title={!runOpen ? "Run the app with your own Flutter SDK" : runHidden ? "Show the running app" : "Hide the running app (it keeps running)"} onClick={() => (runOpen ? setRunHidden((v) => !v) : (setRunOpen(true), setRunHidden(false)))}>
+          <Play size={13} aria-hidden /> Run{runOpen && runHidden && <span aria-label="running in the background" className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--studio-accent)]" />}
         </button>
         <button type="button" className="studio-btn hidden xl:inline-flex" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
           <Play size={13} aria-hidden /> DartPad
         </button>
-        {runOpen && <RunPanel doc={doc} onClose={() => setRunOpen(false)} />}
+        {runOpen && <RunPanel doc={doc} hidden={runHidden} onClose={() => { setRunOpen(false); setRunHidden(false); }} />}
         <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />
         <ExportMenu />
       </div>

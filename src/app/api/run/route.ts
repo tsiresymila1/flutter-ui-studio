@@ -1,4 +1,4 @@
-import { detectFlutter, getState, run, stop, type RunFile } from "@/server/flutter-runner";
+import { action, detectFlutter, getState, run, stop, type RunFile } from "@/server/flutter-runner";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +21,11 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (!isLocal(request)) return refuse();
+  const kind = new URL(request.url).searchParams.get("action");
+  if (kind !== null) {
+    if (kind !== "reload" && kind !== "restart") return Response.json({ error: "Unknown action" }, { status: 400 });
+    return action(kind) ? Response.json({ started: true }) : Response.json({ error: "The app is not running yet." }, { status: 409 });
+  }
   const body = (await request.json().catch(() => null)) as { projectId?: string; files?: RunFile[] } | null;
   if (!body || typeof body.projectId !== "string" || !Array.isArray(body.files)) return Response.json({ error: "Bad request" }, { status: 400 });
   if (getState().flutter === null && (await detectFlutter()) === null) {
