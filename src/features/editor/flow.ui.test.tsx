@@ -70,6 +70,44 @@ describe("flow editor", () => {
     expect(stepsOf("s-btn", "onPressed").map((s) => s.type)).toEqual(["back", "snackbar"]);
   });
 
+  it("names the flow from the header (kept as you type, cleared when emptied) and shows it on the inspector button", () => {
+    act(() => void store().run((d) => setNodeProp(d, "s-btn", "onPressed", singleNodeFlow({ type: "back" }))));
+    act(() => store().select("s-btn"));
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Edit On press flow"));
+    const name = screen.getByLabelText("Flow name") as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "  Login user  " } });
+    fireEvent.blur(name);
+    expect(flowOf("s-btn", "onPressed").name).toBe("Login user");
+    fireEvent.click(screen.getByLabelText("Close action flow"));
+    expect(screen.getByLabelText("Edit On press flow").textContent).toContain("“Login user”");
+    fireEvent.click(screen.getByLabelText("Edit On press flow"));
+    const again = screen.getByLabelText("Flow name") as HTMLInputElement;
+    fireEvent.change(again, { target: { value: "" } });
+    fireEvent.blur(again);
+    expect(flowOf("s-btn", "onPressed").name).toBeUndefined();
+  });
+
+  it("drops a node dragged from the palette onto the canvas, unlinked until you connect it", () => {
+    act(() => void store().run((d) => setNodeProp(d, "s-btn", "onPressed", singleNodeFlow({ type: "back" }))));
+    act(() => store().select("s-btn"));
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Edit On press flow"));
+    const palette = within(screen.getByLabelText("Nodes"));
+    const item = palette.getByRole("button", { name: /Show snackbar/ });
+    expect(item.getAttribute("draggable")).toBe("true");
+    const data = new Map<string, string>();
+    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "", types: ["application/x-flow-node"], effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(item, { dataTransfer });
+    const canvas = screen.getByLabelText("Flow canvas");
+    fireEvent.dragOver(canvas, { dataTransfer });
+    fireEvent.drop(canvas, { dataTransfer, clientX: 300, clientY: 200 });
+    const flow = flowOf("s-btn", "onPressed");
+    expect(flow.nodes.map((n) => n.body.type)).toEqual(["back", "snackbar"]);
+    // dropped, not attached: the chain from Start is unchanged
+    expect(flowToSteps(flow).map((s) => s.type)).toEqual(["back"]);
+  });
+
   it("closes with Escape or Done", () => {
     act(() => void store().run((d) => setNodeProp(d, "s-btn", "onPressed", singleNodeFlow({ type: "back" }))));
     act(() => store().select("s-btn"));

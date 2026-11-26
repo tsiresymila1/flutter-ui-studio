@@ -135,6 +135,24 @@ describe("flow codegen", () => {
   });
 });
 
+describe("named flows", () => {
+  it("name the generated method after the flow, keep it unique, and fall back to _flowN", () => {
+    let doc = vars();
+    const named = (name: string | undefined, message: string) => ({ ...stepsToFlow([{ type: "snackbar", message }]), ...(name ? { name } : {}) });
+    doc = put(doc, node("Button", { onPressed: named("Login user", "a") }));
+    doc = put(doc, node("Button", { onPressed: named("Login user", "b") }));
+    doc = put(doc, node("Button", { onPressed: named(undefined, "c") }));
+    doc = put(doc, node("Button", { onPressed: named("class", "d") }));
+    const src = home(doc);
+    expect(src).toContain("onPressed: () => _loginUser(context),");
+    expect(src).toContain("onPressed: () => _loginUser2(context),");
+    expect(src).toContain("void _loginUser(BuildContext context) {");
+    expect(src).toContain("void _loginUser2(BuildContext context) {");
+    expect(src).toMatch(/_flow3\(context\)/);
+    expect(src).toContain("void _classValue(BuildContext context) {");
+  });
+});
+
 describe("loops and graph flows", () => {
   it("exports repeat as a bounded for loop and while with an iteration cap, nested counters stay distinct", () => {
     let doc = vars();

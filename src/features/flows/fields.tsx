@@ -123,10 +123,10 @@ export function ConditionEditor({ label, value, scope, onChange }: { label: stri
 }
 
 /** Commits on blur or Enter: a half-typed identifier is not valid yet. */
-export function DraftInput({ label, value, onCommit, mono }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean }) {
-  return <DraftField label={label} value={value} onCommit={onCommit} mono={mono} />;
+export function DraftInput({ label, value, onCommit, mono, placeholder, max }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean; placeholder?: string; max?: number }) {
+  return <DraftField label={label} value={value} onCommit={onCommit} mono={mono} placeholder={placeholder} max={max} />;
 }
-function DraftField({ label, value, onCommit, mono }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean }) {
+function DraftField({ label, value, onCommit, mono, placeholder, max }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean; placeholder?: string; max?: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   const finish = () => {
     if (draft !== null && draft !== value) onCommit(draft);
@@ -136,6 +136,8 @@ function DraftField({ label, value, onCommit, mono }: { label: string; value: st
     <input
       className={`studio-input h-7 min-w-0 flex-1 ${mono ? "font-mono" : ""}`}
       aria-label={label}
+      placeholder={placeholder}
+      maxLength={max}
       value={draft ?? value}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={finish}

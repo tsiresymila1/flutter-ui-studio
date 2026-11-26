@@ -406,7 +406,7 @@ function ActionControl({
       {current.type === "flow" && (
         <>
           <button type="button" className="studio-btn studio-btn-border w-full justify-start" aria-label={`Edit ${label} flow`} onClick={() => setFlowOpen(true)}>
-            Edit flow ({current.nodes.length} node{current.nodes.length === 1 ? "" : "s"})
+            Edit flow{current.name ? ` “${current.name}”` : ""} ({current.nodes.length} node{current.nodes.length === 1 ? "" : "s"})
           </button>
           <FlowEditor flow={current} event={event} eventLabel={eventLabel} title={`${nodeType ?? "Widget"} · ${label}`} open={flowOpen} onClose={() => setFlowOpen(false)} onChange={(next) => commit(next)} />
         </>

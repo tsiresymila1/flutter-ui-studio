@@ -138,6 +138,17 @@ describe("legacy steps ↔ graph", () => {
     expect(new Set(positions).size).toBe(positions.length);
   });
 
+  it("a flow can carry a name (trimmed, 1-60 chars) that graph edits keep", () => {
+    const base = stepsToFlow([{ type: "back" }]);
+    expect(actionSchema.parse({ ...base, name: "  Login  " })).toMatchObject({ name: "Login" });
+    expect(actionSchema.safeParse({ ...base, name: "" }).success).toBe(false);
+    expect(actionSchema.safeParse({ ...base, name: "x".repeat(61) }).success).toBe(false);
+    const named: FlowAction = { ...base, name: "Login" };
+    const added = addNode(named, body("wait"), { x: 0, y: 0 });
+    expect(added.flow?.name).toBe("Login");
+    expect(moveNode(named, START, { x: 1, y: 1 }).name).toBe("Login");
+  });
+
   it("the schema accepts the old shape and the graph, and stores the graph", () => {
     const parsed = actionSchema.parse({ type: "flow", steps });
     expect("nodes" in parsed && parsed.nodes.length).toBe(stepsToFlow(steps).nodes.length);

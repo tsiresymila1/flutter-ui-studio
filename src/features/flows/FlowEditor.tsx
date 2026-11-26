@@ -18,6 +18,7 @@ import "@xyflow/react/dist/style.css";
 import { Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  FLOW_NAME_MAX,
   START,
   addNode,
   callCounts,
@@ -38,10 +39,12 @@ import {
 } from "@/core/document";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { useVisibleVariables } from "@/features/inspector/variables";
+import { DraftInput } from "./fields";
 import { NodeForm, KIND_LABEL, type FlowCtx } from "./NodeForm";
 import { FlowEditorContext, KIND_ICON, nodeTypes, PORT_LABEL, type StartNodeType, type StepNodeType } from "./nodes";
 import type { OperandScope } from "./fields";
 
+const NODE_DRAG_TYPE = "application/x-flow-node";
 const KINDS: NodeKind[] = ["update", "call", "if", "repeat", "while", "navigate", "back", "snackbar", "wait", "terminate"];
 const OFFSET: Record<FlowPort, { x: number; y: number }> = { next: { x: 0, y: 150 }, then: { x: -150, y: 150 }, else: { x: 150, y: 150 }, body: { x: -150, y: 150 }, error: { x: 220, y: 100 } };
 
@@ -141,6 +144,16 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
     if (applied && id) setSelected(id);
   };
 
+  /** A node dropped from the palette lands where it is dropped, not linked yet (link it from a port). */
+  const dropNode = (kind: NodeKind, position: { x: number; y: number }) => {
+    const body = bodyFor(kind);
+    if (!body) return;
+    // Before the canvas is measured (or when the drop is not over it) the position can be NaN: the document only takes finite numbers.
+    const at = { x: Number.isFinite(position.x) ? Math.round(position.x) : 0, y: Number.isFinite(position.y) ? Math.round(position.y) : 0 };
+    const result = addNode(flow, body, at);
+    if (apply(result) && result.nodeId) setSelected(result.nodeId);
+  };
+
   const nodes: Node[] = useMemo(() => {
     const start: StartNodeType = { id: START, type: "start", position: dragging[START] ?? flow.start ?? { x: 0, y: 0 }, data: { freePorts: free(START, ["next"]), eventLabel }, deletable: false, selected: selected === START };
     const steps: StepNodeType[] = flow.nodes.map((n) => ({
@@ -219,11 +232,17 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
         }}
       >
         <div className="flex items-center justify-between gap-3 border-b border-[var(--studio-border)] px-4 py-2.5">
-          <div className="min-w-0">
-            <h2 id="flow-title" className="text-sm font-semibold">
-              Action flow
+          <div className="min-w-0 flex-1">
+            <h2 id="flow-title" className="sr-only">
+              Action flow {flow.name ?? ""}
             </h2>
-            <p className="truncate text-[11px] text-[var(--studio-muted)]">{title}. Drag from a port to a node to link them, press + for the next node. Preview runs it in real Flutter.</p>
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-xs text-[var(--studio-muted)]">Flow</span>
+              <div className="flex max-w-[320px] flex-1">
+                <DraftInput label="Flow name" value={flow.name ?? ""} placeholder="Name this flow" max={FLOW_NAME_MAX} onCommit={(name) => apply(name.trim() === "" ? (({ name: _n, ...rest }) => (void _n, rest))(flow) : { ...flow, name: name.trim() })} />
+              </div>
+            </div>
+            <p className="truncate text-[11px] text-[var(--studio-muted)]">{title}. Drag nodes from the left onto the canvas, from a port to a node to link them, or press +. Preview runs it in real Flutter.</p>
           </div>
           <button type="button" className="studio-btn studio-btn-border" aria-label="Close action flow" onClick={onClose}>
             <X size={14} aria-hidden /> Done
@@ -236,15 +255,42 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
               {kinds.map(({ kind, disabled }) => {
                 const Icon = KIND_ICON[kind];
                 return (
-                  <button key={kind} type="button" disabled={Boolean(disabled)} title={disabled} className="studio-btn studio-btn-border justify-start disabled:opacity-40" onClick={() => addFromPalette(kind)}>
+                  <button
+                    key={kind}
+                    type="button"
+                    draggable={!disabled}
+                    disabled={Boolean(disabled)}
+                    title={disabled ?? `Drag onto the canvas, or click to add (${KIND_LABEL[kind]})`}
+                    className="studio-btn studio-btn-border cursor-grab justify-start disabled:opacity-40"
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(NODE_DRAG_TYPE, kind);
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    onClick={() => addFromPalette(kind)}
+                  >
                     <Icon size={13} aria-hidden /> {KIND_LABEL[kind]}
                   </button>
                 );
               })}
             </div>
-            <p className="mt-2 text-[11px] text-[var(--studio-muted)]">Added after the selected node, or at the end of the flow.</p>
+            <p className="mt-2 text-[11px] text-[var(--studio-muted)]">Drag onto the canvas to place a node. Click to add it after the selected node, or at the end of the flow.</p>
           </aside>
-          <div className="relative min-w-0" aria-label="Flow canvas">
+          <div
+            className="relative min-w-0"
+            aria-label="Flow canvas"
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(NODE_DRAG_TYPE)) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+              }
+            }}
+            onDrop={(e) => {
+              const kind = e.dataTransfer.getData(NODE_DRAG_TYPE) as NodeKind;
+              if (!kind || !KINDS.includes(kind)) return;
+              e.preventDefault();
+              dropNode(kind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+            }}
+          >
             <ReactFlow
               nodes={nodes}
               edges={edges}

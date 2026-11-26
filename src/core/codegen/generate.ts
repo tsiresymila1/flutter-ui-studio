@@ -8,6 +8,7 @@ import {
   getVariable,
   flowIsAsync,
   flowStructure,
+  isLegacyFlow as isLegacy,
   FLOW_WHILE_MAX,
   FLOW_REPEAT_MAX,
   functionHomes,
@@ -172,6 +173,8 @@ type Ctx = {
   /** Private flow methods (`_flow1`) of the file being generated, appended to its class. */
   flowMethods: string[];
   flowCount: number;
+  /** Names of the flow methods already used in the file being generated. */
+  flowNames: Set<string>;
   /** How state is read in the code being generated: widgets `watch` (rebuild); flow methods `read`. */
   readMode: "watch" | "read";
   classNames: Map<string, string>;
@@ -664,7 +667,11 @@ function genFlow(flow: AnyFlow, signature: ActionSignature, ctx: Ctx, nodeId: st
     return { call: `(${closure})(${signature === "" ? "" : "value"})` };
   }
   ctx.flowCount += 1;
-  const name = `_flow${ctx.flowCount}`;
+  // A named flow gives its method that name (`Login` → `_login`); unnamed ones are `_flow1`, `_flow2`…
+  const given = !isLegacy(flow) && flow.name ? `_${toCamelCase(flow.name, "flow")}` : null;
+  let name = given ?? `_flow${ctx.flowCount}`;
+  for (let i = 2; ctx.flowNames.has(name); i += 1) name = `${given ?? `_flow${ctx.flowCount}`}${i}`;
+  ctx.flowNames.add(name);
   const params = [...(usesContext ? ["BuildContext context"] : []), ...(usesRef ? ["WidgetRef ref"] : []), ...(usesValue ? eventParam : [])].join(", ");
   ctx.flowMethods.push([`${async ? "Future<void>" : "void"} ${name}(${params})${async ? " async" : ""} {`, text, "}"].join("\n"));
   const args = [...(usesContext ? ["context"] : []), ...(usesRef ? ["ref"] : []), ...(usesValue ? ["value"] : [])].join(", ");
@@ -1370,6 +1377,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.actionFiles = new Set();
   ctx.flowMethods = [];
   ctx.flowCount = 0;
+  ctx.flowNames = new Set();
   ctx.readMode = "watch";
   ctx.usesState = false;
   ctx.stateFiles = new Set();
@@ -1938,6 +1946,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     actionReturns: new Map(),
     flowMethods: [],
     flowCount: 0,
+    flowNames: new Set(),
     readMode: "watch",
     classNames: names.components,
     params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),

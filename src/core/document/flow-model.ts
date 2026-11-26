@@ -126,14 +126,17 @@ export type FlowPoint = { x: number; y: number };
 export type FlowNode = { id: string; position: FlowPoint; body: NodeBody };
 export type FlowEdge = { from: string; port: FlowPort; to: string };
 /** A flow as a node graph. Start → … links form chains; `if`/`repeat`/`while`/`call` fork into extra ports. */
-export type FlowAction = { type: "flow"; nodes: FlowNode[]; edges: FlowEdge[]; start?: FlowPoint };
+/** `name` is the author's label (shown in the editor; the exported method is named after it). */
+export type FlowAction = { type: "flow"; name?: string; nodes: FlowNode[]; edges: FlowEdge[]; start?: FlowPoint };
 /** The first version of flows: a plain list of steps with nested branches. Still accepted, converted to a graph. */
 export type LegacyFlow = { type: "flow"; steps: Step[] };
 export type AnyFlow = FlowAction | LegacyFlow;
 
 const pointSchema = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
+export const FLOW_NAME_MAX = 60;
 const graphFlowSchema = z.strictObject({
   type: z.literal("flow"),
+  name: z.string().trim().min(1).max(FLOW_NAME_MAX).optional(),
   nodes: z.array(z.strictObject({ id: z.string().min(1).max(40), position: pointSchema, body: nodeBodySchema })).max(FLOW_STEP_LIMIT),
   edges: z.array(z.strictObject({ from: z.string().min(1), port: z.enum(FLOW_PORTS), to: z.string().min(1) })).max(FLOW_EDGE_LIMIT),
   start: pointSchema.optional(),
