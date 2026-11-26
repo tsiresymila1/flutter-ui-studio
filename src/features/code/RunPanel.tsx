@@ -6,6 +6,7 @@ import { generateDart } from "@/core/codegen";
 import type { ProjectDocument } from "@/core/document";
 import { getAssetStore } from "@/features/projects/asset-service";
 import { blobToBase64 } from "@/shared/base64";
+import { DEFAULT_RUNNER_URL, findRunTarget, forgetRunner, pairRunner, type RunTarget } from "./run-target";
 
 type RunState = { status: "idle" | "setting-up" | "starting" | "ready" | "restarting" | "error"; url: string | null; log: string[]; error: string | null; flutter: string | null };
 
@@ -30,21 +31,88 @@ async function projectFiles(doc: ProjectDocument): Promise<RunFile[]> {
   return files;
 }
 
-/** Whether the studio's own server can run Flutter (it answers only on localhost, so false when the studio is hosted). */
-export async function localRunAvailable(): Promise<boolean> {
-  try {
-    const res = await fetch("/api/run", { cache: "no-store" });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Local Run: the studio's server runs your exported project with your own Flutter SDK (`flutter run -d web-server`) and this
  * panel shows it. While it is open, every change you make is written to the project and hot-restarted.
  */
 export function RunPanel({ doc, onClose }: { doc: ProjectDocument; onClose: () => void }) {
+  const [target, setTarget] = useState<RunTarget | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void findRunTarget().then((t) => live && setTarget(t));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (target === undefined) return <Shell onClose={onClose} subtitle="Looking for Flutter on this computer…" />;
+  if (target === null) return <PairForm onClose={onClose} onPaired={() => void findRunTarget().then(setTarget)} />;
+  return <Running doc={doc} target={target} onClose={onClose} onForget={() => { forgetRunner(); setTarget(null); }} />;
+}
+
+function Shell({ onClose, subtitle, children }: { onClose: () => void; subtitle: string; children?: React.ReactNode }) {
+  return (
+    <aside aria-label="Local Run" className="fixed bottom-3 right-3 z-30 flex w-[min(420px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-3 py-2">
+        <div>
+          <h2 className="text-sm font-semibold">Run</h2>
+          <p role="status" className="text-[11px] text-[var(--studio-muted)]">{subtitle}</p>
+        </div>
+        <button type="button" className="studio-btn studio-icon-btn" aria-label="Close Run" onClick={onClose}>
+          <X size={15} aria-hidden />
+        </button>
+      </div>
+      {children}
+    </aside>
+  );
+}
+
+/** Hosted studio with no runner yet: how to start one, and where to paste its pairing code. */
+function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => void }) {
+  const [code, setCode] = useState("");
+  const [url, setUrl] = useState(DEFAULT_RUNNER_URL);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Shell onClose={onClose} subtitle="Connect the Flutter on your computer">
+      <form
+        className="grid gap-2 p-3 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          void pairRunner(url, code).then((err) => {
+            setBusy(false);
+            setError(err);
+            if (!err) onPaired();
+          });
+        }}
+      >
+        <p className="text-[var(--studio-muted)]">
+          This studio is online, so it cannot run Flutter itself. On your computer (Flutter installed), run <code>pnpm runner</code> in the studio folder: it prints a pairing code. Paste it here.
+        </p>
+        <label className="grid gap-1">
+          <span className="text-[var(--studio-muted)]">Pairing code</span>
+          <input className="studio-input font-mono" aria-label="Pairing code" placeholder="1234-abcd" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+        </label>
+        <label className="grid gap-1">
+          <span className="text-[var(--studio-muted)]">Runner address</span>
+          <input className="studio-input font-mono" aria-label="Runner address" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
+        {error && (
+          <p role="alert" className="text-[var(--studio-danger)]">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="studio-btn studio-btn-border justify-center" disabled={busy || code.trim() === ""}>
+          {busy ? "Connecting…" : "Connect"}
+        </button>
+        <p className="text-[11px] text-[var(--studio-muted)]">Chrome, Edge and Firefox let an online page reach your own computer. Safari does not: use DartPad there.</p>
+      </form>
+    </Shell>
+  );
+}
+
+function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; target: RunTarget; onClose: () => void; onForget: () => void }) {
   const [state, setState] = useState<RunState | null>(null);
   const [showLog, setShowLog] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -57,26 +125,40 @@ export function RunPanel({ doc, onClose }: { doc: ProjectDocument; onClose: () =
   const send = async () => {
     const current = docRef.current;
     sent.current = current;
-    const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: current.id, files: await projectFiles(current) }) });
+    const res = await fetch(target.base, { method: "POST", headers: { "Content-Type": "application/json", ...target.headers }, body: JSON.stringify({ projectId: current.id, files: await projectFiles(current) }) });
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     setProblem(res.ok ? null : (body.error ?? "Could not start"));
   };
 
   /* Start once, stop when the panel closes. */
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const started = useRef(false);
   useEffect(() => {
-    void send();
-    return () => void fetch("/api/run", { method: "DELETE" }).catch(() => undefined);
+    // React's dev double-mount closes and reopens the panel at once: a stop is delayed so the reopening can cancel it.
+    if (stopTimer.current) clearTimeout(stopTimer.current);
+    if (!started.current) {
+      started.current = true;
+      void send();
+    }
+    return () => {
+      stopTimer.current = setTimeout(() => {
+        started.current = false;
+        void fetch(target.base, { method: "DELETE", headers: target.headers }).catch(() => undefined);
+      }, 400);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /* Poll progress. */
   useEffect(() => {
     const t = setInterval(() => {
-      void fetch("/api/run", { cache: "no-store" })
+      void fetch(target.base, { headers: target.headers, cache: "no-store" })
         .then((r) => r.json() as Promise<RunState>)
         .then(setState)
         .catch(() => undefined);
     }, 1000);
     return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /* Send changes after a short pause. */
@@ -84,6 +166,7 @@ export function RunPanel({ doc, onClose }: { doc: ProjectDocument; onClose: () =
     if (sent.current === doc) return;
     const t = setTimeout(() => void send(), 900);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc]);
 
   const busy = !state || state.status === "setting-up" || state.status === "starting" || state.status === "restarting";
@@ -103,9 +186,14 @@ export function RunPanel({ doc, onClose }: { doc: ProjectDocument; onClose: () =
           <button type="button" className="studio-btn studio-btn-border" onClick={() => setShowLog((v) => !v)}>
             {showLog ? "Hide log" : "Log"}
           </button>
-          <button type="button" className="studio-btn studio-btn-border" title="Stop and rebuild from scratch" onClick={() => void fetch("/api/run", { method: "DELETE" }).then(() => send())}>
+          <button type="button" className="studio-btn studio-btn-border" title="Stop and rebuild from scratch" onClick={() => void fetch(target.base, { method: "DELETE", headers: target.headers }).then(() => send())}>
             <Square size={12} aria-hidden /> Restart
           </button>
+          {target.kind === "runner" && (
+            <button type="button" className="studio-btn studio-btn-border" title="Forget the paired runner" onClick={onForget}>
+              Unpair
+            </button>
+          )}
           <button type="button" className="studio-btn studio-icon-btn" aria-label="Close Run" onClick={onClose}>
             <X size={15} aria-hidden />
           </button>

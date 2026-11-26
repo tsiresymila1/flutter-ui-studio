@@ -25,7 +25,7 @@ import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
 import { PreviewDialog } from "@/features/code/PreviewDialog";
-import { RunPanel, localRunAvailable } from "@/features/code/RunPanel";
+import { RunPanel } from "@/features/code/RunPanel";
 import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
 import { buildDartExport } from "@/features/code/useDartExport";
 import { saveNow } from "@/features/projects/autosave";
@@ -172,10 +172,6 @@ export function Toolbar({
   const [nameEdit, setNameEdit] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
-  const [localRun, setLocalRun] = useState(false);
-  useEffect(() => {
-    void localRunAvailable().then(setLocalRun);
-  }, []);
   const nameDraft = nameEdit ?? doc.name;
 
   return (
@@ -242,13 +238,11 @@ export function Toolbar({
         <IconButton label="Toggle code panel" icon={PanelBottom} pressed={bottomOpen} onClick={() => (bottomOpen ? setBottomOpen(false) : openBottom("code"))} />
         <IconButton label="Toggle inspector" icon={PanelRight} pressed={panels.right} onClick={panels.toggleRight} />
         <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
-        {localRun && (
-          <button type="button" className="studio-btn hidden xl:inline-flex" aria-pressed={runOpen} title="Run the app with your Flutter SDK; changes hot-restart" onClick={() => setRunOpen((v) => !v)}>
-            <Play size={13} aria-hidden /> Run
-          </button>
-        )}
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-pressed={runOpen} title="Run the app with your own Flutter SDK; changes hot-restart" onClick={() => setRunOpen((v) => !v)}>
+          <Play size={13} aria-hidden /> Run
+        </button>
         <button type="button" className="studio-btn hidden xl:inline-flex" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
-          <Play size={13} aria-hidden /> {localRun ? "DartPad" : "Preview"}
+          <Play size={13} aria-hidden /> DartPad
         </button>
         {runOpen && <RunPanel doc={doc} onClose={() => setRunOpen(false)} />}
         <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />
