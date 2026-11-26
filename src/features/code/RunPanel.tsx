@@ -73,6 +73,7 @@ function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => 
   const [url, setUrl] = useState(DEFAULT_RUNNER_URL);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const command = `curl -O ${typeof window === "undefined" ? "" : window.location.origin}/flutter-ui-studio-runner.dart\ndart flutter-ui-studio-runner.dart`;
   return (
     <Shell onClose={onClose} subtitle="Connect the Flutter on your computer">
       <form
@@ -87,9 +88,13 @@ function PairForm({ onClose, onPaired }: { onClose: () => void; onPaired: () => 
           });
         }}
       >
-        <p className="text-[var(--studio-muted)]">
-          This studio is online, so it cannot run Flutter itself. On your computer (Flutter installed), run <code>pnpm runner</code> in the studio folder: it prints a pairing code. Paste it here.
-        </p>
+        <p className="text-[var(--studio-muted)]">This studio is online, so it cannot run Flutter itself. On your computer (Flutter installed), run these two commands in a terminal: the runner prints a pairing code. Paste it here.</p>
+        <div className="flex items-start gap-1">
+          <pre className="min-w-0 flex-1 overflow-x-auto rounded border border-[var(--studio-border)] bg-black/30 p-2 font-mono text-[10px] leading-snug" aria-label="Runner commands">{command}</pre>
+          <button type="button" className="studio-btn studio-btn-border shrink-0" onClick={() => void navigator.clipboard.writeText(command)}>
+            Copy
+          </button>
+        </div>
         <label className="grid gap-1">
           <span className="text-[var(--studio-muted)]">Pairing code</span>
           <input className="studio-input font-mono" aria-label="Pairing code" placeholder="1234-abcd" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />

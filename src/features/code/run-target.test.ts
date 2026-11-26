@@ -35,6 +35,6 @@ describe("run target", () => {
 
   it("says how to start the runner when nothing answers", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await pairRunner("", "x-1")).toContain("pnpm runner");
+    expect(await pairRunner("", "x-1")).toContain("dart flutter-ui-studio-runner.dart");
   });
 });

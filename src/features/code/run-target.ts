@@ -1,6 +1,6 @@
 /**
  * Where Local Run lives. On a studio running on your own machine, its own `/api/run`. On a hosted studio, a runner you start
- * yourself (`pnpm runner`) on `127.0.0.1:4455`, paired with the code it prints and remembered in this browser.
+ * yourself (`dart flutter-ui-studio-runner.dart`, a file the studio serves) on `127.0.0.1:4455`, paired with the code it prints and remembered in this browser.
  */
 export type RunTarget = { base: string; headers: Record<string, string>; kind: "same-origin" | "runner" };
 
@@ -52,7 +52,7 @@ export async function pairRunner(url: string, code: string): Promise<string | nu
     const ping = await fetch(`${base}/ping`, { cache: "no-store" });
     if (!ping.ok) return "That address is not a Flutter UI Studio runner.";
   } catch {
-    return "Cannot reach the runner. Start it on your computer with `pnpm runner`, then try again.";
+    return "Cannot reach the runner. Start it on your computer with `dart flutter-ui-studio-runner.dart`, then try again.";
   }
   const saved = { url: base, code: code.trim() };
   const res = await fetch(runnerTarget(saved).base, { headers: runnerTarget(saved).headers, cache: "no-store" }).catch(() => null);
