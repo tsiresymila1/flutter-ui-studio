@@ -134,9 +134,9 @@ export function insertNode(doc: ProjectDocument, { parentId, node, index }: Inse
   if (collectNodeIds(node).some((id) => taken.has(id))) return fail("duplicate-id", "Inserted node IDs must be unique in the project");
   const refErr = subtreeReferenceError(doc, node);
   if (refErr) return fail("invalid-reference", refErr);
-  const variableErr = subtreeVariableError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { component: true });
+  const variableErr = subtreeVariableError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { componentId: parentLoc.owner.id });
   if (variableErr) return fail("invalid-reference", variableErr);
-  const flowErr = subtreeFlowError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { component: true });
+  const flowErr = subtreeFlowError(doc, node, parentLoc.owner.kind === "screen" ? { screenId: parentLoc.owner.id } : { componentId: parentLoc.owner.id });
   if (flowErr) return fail("invalid-props", flowErr);
 
   const next = produce(doc, (draft) => {
@@ -163,9 +163,9 @@ export function setNodeProps(doc: ProjectDocument, nodeId: string, props: unknow
   }
   const refErr = referenceError(doc, { ...node, props: parsed.data } as WidgetNode);
   if (refErr) return fail("invalid-reference", refErr);
-  const variableErr = subtreeVariableError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { component: true });
+  const variableErr = subtreeVariableError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { componentId: loc.owner.id });
   if (variableErr) return fail("invalid-reference", variableErr);
-  const flowErr = subtreeFlowError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { component: true });
+  const flowErr = subtreeFlowError(doc, { ...node, props: parsed.data, children: [] } as WidgetNode, loc.owner.kind === "screen" ? { screenId: loc.owner.id } : { componentId: loc.owner.id });
   if (flowErr) return fail("invalid-props", flowErr);
   if (loc.owner.kind === "component") {
     const component = getComponent(doc, loc.owner.id);

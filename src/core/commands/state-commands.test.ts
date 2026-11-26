@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createProject, createWidgetNode, validateInvariants, type ProjectDocument, type WidgetNode } from "@/core/document";
-import { addScreen, addVariable, createComponentFromNode, deleteScreen, deleteVariable, duplicateScreen, insertNode, moveNode, setNodeProp, updateVariable } from "./index";
+import { addScreen, addVariable, createComponentFromNode, deleteComponent, deleteNode as deleteNodeCmd, deleteScreen, deleteVariable, detachInstance, duplicateScreen, insertNode, moveNode, setNodeProp, updateVariable } from "./index";
 
 function ok(r: { ok: boolean } & Record<string, unknown>): ProjectDocument {
   if (!r.ok) throw new Error(JSON.stringify((r as { error?: unknown }).error));
@@ -90,5 +90,53 @@ describe("screen scope", () => {
     const removed = ok(deleteScreen(dup, doc.screens[1].id));
     expect(removed.state?.variables.map((v) => v.name)).toEqual(["draftCopy"]);
     expect(validateInvariants(removed)).toEqual([]);
+  });
+});
+
+describe("component scope", () => {
+  const withComponent = () => {
+    let doc = createProject("C");
+    const col = createWidgetNode("Column");
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: col }));
+    const field = createWidgetNode("TextField");
+    doc = ok(insertNode(doc, { parentId: col.id, node: field }));
+    doc = ok(createComponentFromNode(doc, col.id, "Counter"));
+    const component = doc.components[0];
+    doc = ok(addVariable(doc, { name: "taps", type: "int", scope: { type: "component", componentId: component.id } }));
+    doc = ok(addVariable(doc, { name: "label", type: "string" }));
+    return { doc, component, fieldId: field.id };
+  };
+
+  it("lets only that component use its variable, and refuses a screen or another scope", () => {
+    const { doc, component, fieldId } = withComponent();
+    const taps = idOf(doc, "taps");
+    // the field lives in the component and takes a string variable: use a text one scoped to the component
+    const text = ok(addVariable(doc, { name: "note", type: "string", scope: { type: "component", componentId: component.id } }));
+    expect(setNodeProp(text, fieldId, "valueVariable", idOf(text, "note"))).toMatchObject({ ok: true });
+    // a screen widget cannot bind to it
+    const onScreen = ok(insertNode(text, { parentId: text.screens[0].root.id, node: { ...createWidgetNode("TextField") } }));
+    const screenField = onScreen.screens[0].root.children.at(-1)?.id ?? "";
+    expect(setNodeProp(onScreen, screenField, "valueVariable", idOf(text, "note"))).toMatchObject({ ok: false });
+    expect(taps).not.toBe("");
+    // a component can still use a global variable
+    expect(setNodeProp(text, fieldId, "valueVariable", idOf(text, "label"))).toMatchObject({ ok: true });
+    expect(validateInvariants(text)).toEqual([]);
+  });
+
+  it("deleting the component removes its variables; detaching an instance that uses them is refused", () => {
+    const { doc, component, fieldId } = withComponent();
+    const note = ok(addVariable(doc, { name: "note", type: "string", scope: { type: "component", componentId: component.id } }));
+    const used = ok(setNodeProp(note, fieldId, "valueVariable", idOf(note, "note")));
+    const instance = used.screens[0].root.children[0];
+    expect(detachInstance(used, instance.id)).toMatchObject({ ok: false, error: { code: "invalid-reference" } });
+    const without = ok(deleteNodeCmd(used, instance.id));
+    const gone = ok(deleteComponent(ok(setNodeProp(without, fieldId, "valueVariable", undefined)), component.id));
+    expect(gone.state?.variables.map((v) => v.name)).toEqual(["label"]);
+    expect(validateInvariants(gone)).toEqual([]);
+  });
+
+  it("rejects a scope that points at a missing component", () => {
+    const { doc } = withComponent();
+    expect(addVariable(doc, { name: "x", type: "int", scope: { type: "component", componentId: "cmp_missing" } })).toMatchObject({ ok: false });
   });
 });

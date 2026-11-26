@@ -7,7 +7,8 @@ export const STATE_VARIABLE_TYPES = ["string", "int", "double", "bool"] as const
 export type StateVariableType = (typeof STATE_VARIABLE_TYPES)[number];
 
 export type StateVariableValue = string | number | boolean;
-export type StateScope = { type: "app" } | { type: "screen"; screenId: string };
+/** `component`: one copy per instance of that component (like FlutterFlow component state). */
+export type StateScope = { type: "app" } | { type: "screen"; screenId: string } | { type: "component"; componentId: string };
 export type StateVariable = { id: string; name: string; type: StateVariableType; initial: StateVariableValue; scope: StateScope };
 export type StateDefinition = { variables: StateVariable[] };
 
@@ -34,7 +35,7 @@ export const stateVariableSchema = z
     }),
     type: z.enum(STATE_VARIABLE_TYPES),
     initial: z.union([z.string(), z.number().finite(), z.boolean()]),
-    scope: z.discriminatedUnion("type", [z.strictObject({ type: z.literal("app") }), z.strictObject({ type: z.literal("screen"), screenId: z.string().min(1) })]),
+    scope: z.discriminatedUnion("type", [z.strictObject({ type: z.literal("app") }), z.strictObject({ type: z.literal("screen"), screenId: z.string().min(1) }), z.strictObject({ type: z.literal("component"), componentId: z.string().min(1) })]),
   })
   .refine((v) => valueMatchesType(v.type, v.initial), { message: "initial value does not match the variable type", path: ["initial"] });
 
@@ -102,8 +103,8 @@ export function nodeVariableUses(node: WidgetNode): VariableUse[] {
   return uses;
 }
 
-/** Where a use sits: inside a screen, or inside a reusable component (which can only see app-scope variables). */
-export type UseOwner = { screenId: string } | { component: true };
+/** Where a use sits: inside a screen (sees app + that screen's variables) or inside a component (app + that component's). */
+export type UseOwner = { screenId: string } | { componentId: string };
 
 /** Why `use` is not valid in `owner`, or `null`. */
 export function variableUseError(doc: ProjectDocument, use: VariableUse, owner: UseOwner): string | null {
@@ -112,8 +113,11 @@ export function variableUseError(doc: ProjectDocument, use: VariableUse, owner: 
   if (use.kind === "binding" && BINDING_TYPES[use.widget] !== variable.type) return `${use.widget} needs a ${BINDING_TYPES[use.widget]} variable, but "${variable.name}" is ${variable.type}`;
   if (use.kind === "set" && !valueMatchesType(variable.type, use.value)) return `Setting "${variable.name}" needs ${variable.type === "int" ? "an" : "a"} ${variable.type} value`;
   if (variable.scope.type === "screen") {
-    if ("component" in owner) return `"${variable.name}" is scoped to a screen; components can only use app-scope variables`;
+    if ("componentId" in owner) return `"${variable.name}" is scoped to a screen; components can only use app-scope variables and their own`;
     if (owner.screenId !== variable.scope.screenId) return `"${variable.name}" is scoped to another screen`;
+  }
+  if (variable.scope.type === "component" && !("componentId" in owner && owner.componentId === variable.scope.componentId)) {
+    return `"${variable.name}" belongs to a component; only that component can use it`;
   }
   return null;
 }
@@ -165,7 +169,7 @@ export function projectVariableError(doc: ProjectDocument): string | null {
     }
   }
   for (const component of doc.components) {
-    const error = walk(component.root, { component: true });
+    const error = walk(component.root, { componentId: component.id });
     if (error) return error;
   }
   return null;

@@ -23,12 +23,14 @@ HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
 beforeEach(() => act(() => store().loadProject(createSampleProject())));
 afterEach(cleanup);
 
-describe("State panel", () => {
-  it("adds, renames (on blur) and deletes a variable", () => {
+describe("Logic panel: variables grouped by scope", () => {
+  const group = (name: string) => screen.getByRole("region", { name: `${name} variables` });
+
+  it("adds, renames (on blur) and deletes a global variable", () => {
     render(<StatePanel />);
-    expect(screen.getByText(/Variables hold values/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
-    expect(variablesOf(doc()).map((v) => v.name)).toEqual(["variable1"]);
+    expect(within(group("Global")).getByText(/Shared by the whole app/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add variable to Global" }));
+    expect(variablesOf(doc()).map((v) => [v.name, v.scope.type])).toEqual([["variable1", "app"]]);
     const name = screen.getByLabelText("Name of variable variable1") as HTMLInputElement;
     fireEvent.change(name, { target: { value: "email" } });
     expect(variablesOf(doc())[0].name).toBe("variable1"); // not committed while typing
@@ -36,6 +38,32 @@ describe("State panel", () => {
     expect(variablesOf(doc())[0].name).toBe("email");
     fireEvent.click(screen.getByLabelText("Delete variable email"));
     expect(variablesOf(doc())).toEqual([]);
+  });
+
+  it("shows one group per screen and per component, each adding to its own scope", () => {
+    act(() => store().loadProject(createShowcaseProject()));
+    render(<StatePanel />);
+    const screenName = doc().screens[0].name;
+    const componentName = doc().components[0].name;
+    fireEvent.click(screen.getByRole("button", { name: `Add variable to ${screenName}` }));
+    fireEvent.click(screen.getByRole("button", { name: `Add variable to ${componentName}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Add variable to Global" }));
+    const scopes = variablesOf(doc()).map((v) => v.scope.type).sort();
+    expect(scopes).toEqual(["app", "component", "screen"]);
+    expect(within(group(screenName)).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(group(componentName)).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(group(componentName)).getByText(/one copy per instance/)).toBeTruthy();
+    expect(within(group("Global")).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("collapses and expands a group", () => {
+    act(() => void store().run((d) => addVariable(d, { name: "kept", type: "string" })));
+    render(<StatePanel />);
+    expect(screen.getByLabelText("Name of variable kept")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Global" }));
+    expect(screen.queryByLabelText("Name of variable kept")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand Global" }));
+    expect(screen.getByLabelText("Name of variable kept")).toBeTruthy();
   });
 
   it("refuses an invalid name and says why, and refuses deleting a used variable", () => {

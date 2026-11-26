@@ -165,6 +165,9 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     if (scope.type === "screen" && !doc.screens.some((s) => s.id === scope.screenId)) {
       issues.push({ path: `state.variables[${i}].scope`, message: `variable "${v.name}" is scoped to unknown screen "${scope.screenId}"` });
     }
+    if (scope.type === "component" && !doc.components.some((c) => c.id === scope.componentId)) {
+      issues.push({ path: `state.variables[${i}].scope`, message: `variable "${v.name}" is scoped to unknown component "${scope.componentId}"` });
+    }
   });
 
   const colorIds = new Set(doc.theme.colors.map((t) => t.id));
@@ -216,7 +219,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
 
   const owners: Owner[] = [
     ...doc.screens.map((s, i): Owner => ({ path: ["screens", i, "root"], root: s.root, use: { screenId: s.id } })),
-    ...doc.components.map((c, i): Owner => ({ path: ["components", i, "root"], root: c.root, use: { component: true } })),
+    ...doc.components.map((c, i): Owner => ({ path: ["components", i, "root"], root: c.root, use: { componentId: c.id } })),
   ];
   doc.screens.forEach((s, i) => claim(s.id, `screens[${i}].id`));
   doc.components.forEach((c, i) => claim(c.id, `components[${i}].id`));

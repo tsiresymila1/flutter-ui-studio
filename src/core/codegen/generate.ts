@@ -43,8 +43,8 @@ import {
   type WidgetNode,
   type BoxDecoration,
 } from "@/core/document";
-import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
-import { RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, stateLiteral } from "./state";
+import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
+import { RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerRef, stateLiteral } from "./state";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
   CLIP,
@@ -153,6 +153,10 @@ type Ctx = {
   usesState: boolean;
   /** State files the file being generated imports. */
   stateFiles: Set<string>;
+  /** Component id → its state file. */
+  componentStates: Map<string, string>;
+  /** The component being generated uses its own state: it becomes a `ConsumerStatefulWidget` (one `_scope` per instance). */
+  usesComponentScope: boolean;
   /** Path of the file being generated (relative imports are computed from it). */
   currentPath: string;
   /** Screen id → feature directory; screen id → file path; component id → file path. */
@@ -191,7 +195,9 @@ function claimVariable(ctx: Ctx, found: StateVariable | undefined, label: string
     ? "refers to a variable that does not exist"
     : found.scope.type === "screen" && (ctx.componentId !== undefined || ctx.screenId !== found.scope.screenId)
       ? `uses "${found.name}", which belongs to another screen`
-      : ctx.constOnly
+      : found.scope.type === "component" && ctx.componentId !== found.scope.componentId
+        ? `uses "${found.name}", which belongs to a component`
+        : ctx.constOnly
         ? "cannot read state in a constant (a component parameter default)"
         : null;
   if (problem || !found) {
@@ -199,7 +205,8 @@ function claimVariable(ctx: Ctx, found: StateVariable | undefined, label: string
     return null;
   }
   ctx.usesState = true;
-  ctx.stateFiles.add(stateFileOf(found, ctx.features));
+  ctx.stateFiles.add(stateFileOf(found, ctx.features, ctx.componentStates));
+  if (found.scope.type === "component") ctx.usesComponentScope = true;
   return found;
 }
 /** The actions file a function is exported to. */
@@ -207,8 +214,8 @@ function actionsPathOf(home: FunctionHome | undefined, ctx: Ctx): string {
   const feature = home?.type === "feature" ? ctx.features.get(home.screenId) : undefined;
   return feature ? featureActionsPath(feature) : SHARED_ACTIONS_PATH;
 }
-const readState = (v: StateVariable, mode: "watch" | "read"): string => `ref.${mode}(${providerName(v)})`;
-const writeState = (v: StateVariable, valueExpr: string): string => `ref.read(${providerName(v)}.notifier).set(${valueExpr})`;
+const readState = (v: StateVariable, mode: "watch" | "read"): string => `ref.${mode}(${providerRef(v)})`;
+const writeState = (v: StateVariable, valueExpr: string): string => `ref.read(${providerRef(v)}.notifier).set(${valueExpr})`;
 
 function buildTokenNames(doc: ProjectDocument): TokenNames {
   const colors = new Map<string, string>();
@@ -1366,6 +1373,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.readMode = "watch";
   ctx.usesState = false;
   ctx.stateFiles = new Set();
+  ctx.usesComponentScope = false;
 }
 
 function iconExpr(icon: string, ctx?: Ctx, nodeId?: string, extra: { color?: ColorValue; size?: number } = {}): DartExpr {
@@ -1577,15 +1585,22 @@ function generateComponentFile(component: ComponentDefinition, className: string
     ...slotDefs.map((d) => (d.list ? `  final List<Widget> ${d.param};` : `  final Widget? ${d.param};`)),
   ];
 
+  // A component with its own state keeps one `_scope` per instance in a State object; parameters are read through `widget`.
+  const stateful = ctx.usesComponentScope;
+  const aliases = stateful
+    ? [...specs.map((s) => s.name), ...slotDefs.map((d) => d.param)].filter((n) => new RegExp(`\\b${n}\\b`).test(`${root}\n${ctx.flowMethods.join("\n")}`)).map((n) => `    final ${n} = widget.${n};`)
+    : [];
   const content = [
     ...importBlock(ctx),
     "",
-    `class ${className} extends ${ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
+    `class ${className} extends ${stateful ? "ConsumerStatefulWidget" : ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     ...ctor,
     ...(fields.length ? ["", ...fields] : []),
+    ...(stateful ? ["", "  @override", `  ConsumerState<${className}> createState() => _${className}State();`, "}", "", `class _${className}State extends ConsumerState<${className}> {`, "  /// Identifies this instance: every instance has its own copy of the component's state.", "  final Object _scope = Object();"] : []),
     "",
     "  @override",
-    `  Widget build(BuildContext context${ctx.usesState ? ", WidgetRef ref" : ""}) {`,
+    `  Widget build(BuildContext context${ctx.usesState && !stateful ? ", WidgetRef ref" : ""}) {`,
+    ...aliases,
     `    return ${root};`,
     "  }",
     ...flowMethodLines(ctx),
@@ -1832,7 +1847,7 @@ function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
   for (const [path, names] of [...byFile].sort(([a], [b]) => a.localeCompare(b))) {
     const own = [...ctx.features.values()].map((f) => featureActionsPath(f)).includes(path) ? path.replace("actions.dart", "state.dart") : null;
     const bodies = names.sort().map((n) => defs.get(n)?.body ?? "").join("\n");
-    const stateImports = [SHARED_STATE_PATH, ...(own ? [own] : [])].filter((state) => declaredStateNames(doc, ctx.features, state).some((id) => new RegExp(`\\b${id}\\b`).test(bodies)));
+    const stateImports = [SHARED_STATE_PATH, ...(own ? [own] : [])].filter((state) => declaredStateNames(doc, ctx.features, state, ctx.componentStates).some((id) => new RegExp(`\\b${id}\\b`).test(bodies)));
     const userImports = [...new Set(names.flatMap((n) => defs.get(n)?.imports ?? []))].sort();
     const header = [...userImports.map((u) => `import '${u}';`), `import '${RIVERPOD_IMPORT}';`].sort();
     const relative = stateImports.map((t) => `import '${relativeImport(path, t)}';`).sort();
@@ -1886,6 +1901,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const features = featureNames(names.screens);
   const screenPaths = new Map(doc.screens.map((s) => [s.id, screenPath(features.get(s.id) ?? "screen", names.screens.get(s.id) ?? "Screen")]));
   const componentPaths = new Map(doc.components.map((c) => [c.id, componentPath(names.components.get(c.id) ?? "Component")]));
+  const componentStates = new Map(doc.components.map((c) => [c.id, componentStatePath(names.components.get(c.id) ?? "Component")]));
   const ctx: Ctx = {
     doc,
     options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {} },
@@ -1911,6 +1927,8 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     actionFiles: new Set(),
     usesState: false,
     stateFiles: new Set(),
+    componentStates,
+    usesComponentScope: false,
     currentPath: "",
     features,
     screenPaths,
@@ -1934,7 +1952,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
 
   const hasTokens = doc.theme.colors.length > 0 || doc.theme.textStyles.length > 0;
   if (hasTokens) files.push(generateTokensFile(doc, ctx));
-  const stateFiles = generateStateFiles(doc, features);
+  const stateFiles = generateStateFiles(doc, features, componentStates);
   files.push(...stateFiles);
   const actionFiles = generateActionFiles(doc, ctx);
   files.push(...actionFiles);

@@ -30,6 +30,7 @@ function nameError(doc: ProjectDocument, name: string, exceptId?: string): strin
 
 function scopeError(doc: ProjectDocument, scope: StateScope): string | null {
   if (scope.type === "screen" && !doc.screens.some((s) => s.id === scope.screenId)) return "Screen not found";
+  if (scope.type === "component" && !doc.components.some((c) => c.id === scope.componentId)) return "Component not found";
   return null;
 }
 

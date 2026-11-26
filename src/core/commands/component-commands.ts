@@ -110,6 +110,8 @@ export function deleteComponent(doc: ProjectDocument, componentId: string): Comm
   }
   const next = produce(doc, (draft) => {
     draft.components = draft.components.filter((c) => c.id !== componentId);
+    // Its own state variables only exist inside it: they go with it.
+    if (draft.state) draft.state.variables = draft.state.variables.filter((v) => !(v.scope.type === "component" && v.scope.componentId === componentId));
   });
   return succeed(next, { label: `Delete component ${component.name}`, selectNodeId: null });
 }
@@ -127,6 +129,9 @@ export function detachInstance(doc: ProjectDocument, instanceId: string): Comman
     const target = locateNodeInProject(draft, instanceId);
     if (target?.parent) target.parent.children.splice(target.index, 1, copy);
   });
+  // A copy outside the component cannot keep using the component's own state variables.
+  const stateProblem = projectVariableError(next);
+  if (stateProblem) return fail("invalid-reference", `${stateProblem}. Remove the uses of the component's state before detaching it.`);
   return succeed(next, { label: `Detach ${component.name}`, selectNodeId: copy.id });
 }
 

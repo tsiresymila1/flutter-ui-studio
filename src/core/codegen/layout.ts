@@ -25,10 +25,15 @@ export const componentPath = (className: string): string => `lib/shared/widgets/
 export const featureStatePath = (feature: string): string => `lib/features/${feature}/application/${feature}_state.dart`;
 export const featureActionsPath = (feature: string): string => `lib/features/${feature}/application/${feature}_actions.dart`;
 
-/** The state file that declares `variable`'s provider. */
-export function stateFileOf(variable: StateVariable, features: ReadonlyMap<string, string>): string {
-  if (variable.scope.type === "app") return SHARED_STATE_PATH;
-  const feature = features.get(variable.scope.screenId);
+/** `lib/shared/state/<component>_state.dart`: the state of one component (a copy per instance). */
+export const componentStatePath = (className: string): string => `lib/shared/state/${toSnakeCase(className)}_state.dart`;
+
+/** The state file that declares `variable`'s provider (`componentStates`: component id → its state file). */
+export function stateFileOf(variable: StateVariable, features: ReadonlyMap<string, string>, componentStates: ReadonlyMap<string, string> = new Map()): string {
+  const scope = variable.scope;
+  if (scope.type === "app") return SHARED_STATE_PATH;
+  if (scope.type === "component") return componentStates.get(scope.componentId) ?? SHARED_STATE_PATH;
+  const feature = features.get(scope.screenId);
   return feature ? featureStatePath(feature) : SHARED_STATE_PATH;
 }
 

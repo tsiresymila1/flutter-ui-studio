@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addScreen, addVariable, insertNode, updateVariable } from "@/core/commands";
+import { addScreen, addVariable, createComponentFromNode, insertNode, updateVariable } from "@/core/commands";
 import { createProject, createWidgetNode, type ProjectDocument, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
@@ -127,5 +127,50 @@ describe("state codegen", () => {
     const screen = out.files.find((f) => f.path.includes("/presentation/"))?.content ?? "";
     expect(screen).toContain("Text('Hi {{state.nope}}')");
     expect(screen).not.toContain("flutter_riverpod");
+  });
+});
+
+describe("component-scope state", () => {
+  function counter() {
+    let doc = createProject("Comp");
+    const col = createWidgetNode("Column") as WidgetNode;
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: col }));
+    const text = node("Text", { text: "Taps: {{state.taps}}" });
+    doc = ok(insertNode(doc, { parentId: col.id, node: text }));
+    doc = ok(createComponentFromNode(doc, col.id, "Counter"));
+    const component = doc.components[0];
+    doc = ok(addVariable(doc, { name: "taps", type: "int", initial: 0, scope: { type: "component", componentId: component.id } }));
+    const button = node("Button", { label: "Tap", onPressed: { type: "flow", steps: [{ type: "update", variableId: idOf(doc, "taps"), op: "increment" }] } });
+    doc = ok(insertNode(doc, { parentId: component.root.id, node: button }));
+    return doc;
+  }
+
+  it("exports a family provider with a scope, in the component's own state file", () => {
+    const state = file(counter(), "lib/shared/state/counter_state.dart");
+    expect(state).toContain("class TapsNotifier extends Notifier<int> {\n  TapsNotifier(this.scope);\n\n  final Object scope;");
+    expect(state).toContain("final tapsProvider = NotifierProvider.autoDispose.family<TapsNotifier, int, Object>(TapsNotifier.new);");
+    expect(generateDart(counter()).files.some((f) => f.path === "lib/shared/state/app_state.dart")).toBe(false);
+  });
+
+  it("makes the component a ConsumerStatefulWidget with one _scope per instance", () => {
+    const src = file(counter(), "lib/shared/widgets/counter.dart");
+    expect(src).toContain("class Counter extends ConsumerStatefulWidget {");
+    expect(src).toContain("ConsumerState<Counter> createState() => _CounterState();");
+    expect(src).toContain("class _CounterState extends ConsumerState<Counter> {");
+    expect(src).toContain("final Object _scope = Object();");
+    expect(src).toContain("Widget build(BuildContext context) {");
+    expect(src).toContain("Text('Taps: ${ref.watch(tapsProvider(_scope))}')");
+    expect(src).toContain("ref.read(tapsProvider(_scope).notifier).set(ref.read(tapsProvider(_scope)) + 1);");
+    expect(src).toContain("import '../state/counter_state.dart';");
+  });
+
+  it("keeps a component without its own state stateless, and refuses the variable from screens in the export", () => {
+    const doc = counter();
+    const plain = ok(addVariable(createProject("P"), { name: "g", type: "string" }));
+    expect(file(plain, "lib/shared/widgets/x.dart")).toBe("");
+    // a screen using the component does not import its state file
+    const screenSrc = file(ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: { id: "inst_1", type: "ComponentInstance", props: { componentId: doc.components[0].id, overrides: {} }, children: [] } as WidgetNode })), "lib/features/home/presentation/home_screen.dart");
+    expect(screenSrc).not.toContain("counter_state.dart");
+    expect(screenSrc).toContain("Counter()");
   });
 });

@@ -50,7 +50,7 @@ A **Call function** action runs a Dart function. Select the button, open its act
 The body is part of your project: it survives export and import. It exports to `lib/features/<screen>/application/<screen>_actions.dart` (the screen that calls it) or `lib/shared/actions/shared_actions.dart` (several screens, or a component). Renaming a function in the Functions list renames every call.
 
 ## 4c-bis. State: variables and bindings
-Left dock → **Logic** → **Add** creates a variable (name, type Text/Integer/Decimal/Yes-No, initial value, scope App or one screen). Then:
+Left dock → **Logic** groups the variables by scope: **Global** (the whole app), **By screen** (one group per screen: only that screen uses them, they reset when it closes) and **By component** (one group per component: each instance of the component has its own copy). Every group has its own **Add** (name, type Text/Integer/Decimal/Yes-No, initial value); a variable's *Scope* menu moves it to another group; groups collapse. Then:
 - **Bind a form widget**: select a TextField, Checkbox, Switch, Slider or RadioGroup → Behavior → **Bind to** → pick a variable of the right type. The widget now reads and writes it.
 - **Show a value**: write `{{state.name}}` in a Text or a Button label.
 - **Use it in actions**: a button's action **Set variable** writes a value; **Call function** arguments can be **Variable** (the current value when the button is pressed): `onLogin(email, password)`.
