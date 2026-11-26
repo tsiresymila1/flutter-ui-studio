@@ -182,29 +182,9 @@ export type CrossAxisAlignment = z.infer<typeof crossAxisAlignmentSchema>;
 
 /* ------------------------------------------------------------------ actions */
 
-/** Dart keywords and core names a generated top-level function must not take. */
-const DART_RESERVED = new Set(
-  (
-    "abstract as assert async await break case catch class const continue covariant default deferred do dynamic else enum " +
-    "export extends extension external factory false final finally for Function get hide if implements import in interface " +
-    "is late library mixin new null of on operator part required rethrow return sealed set show static super switch sync " +
-    "this throw true try typedef var void when while with yield main print"
-  ).split(" "),
-);
-
-export const DART_FUNCTION_NAME = /^[a-z][A-Za-z0-9]*$/;
-
-/** Why `name` cannot be the name of a generated Dart function, or `null` when it can. */
-export function functionNameError(name: string): string | null {
-  if (!DART_FUNCTION_NAME.test(name)) return "Use lowerCamelCase: a lowercase letter followed by letters and digits";
-  if (DART_RESERVED.has(name)) return `"${name}" is reserved in Dart`;
-  return null;
-}
-
-const functionNameSchema = z.string().superRefine((name, ctx) => {
-  const error = functionNameError(name);
-  if (error) ctx.addIssue({ code: "custom", message: error });
-});
+import { flowActionSchema, type FlowAction } from "./flow-model";
+import { functionNameSchema } from "./names";
+export { DART_FUNCTION_NAME, functionNameError } from "./names";
 
 /** What happens when the user acts on a widget. Always data, never code: the export turns it into Dart. */
 /** A literal passed to a called function. */
@@ -223,77 +203,12 @@ export const callActionSchema = z.strictObject({
   /** Literal arguments, passed after the event value (if the widget gives one). */
   args: z.array(actionArgSchema).max(4).optional(),
 });
-/* ---------------------------------------------------------------- flows */
-
-export const FLOW_STEP_LIMIT = 50;
-export const FLOW_WAIT_MAX_MS = 60_000;
-const flowValueTypes = ["string", "int", "double", "bool"] as const;
-export type FlowValueType = (typeof flowValueTypes)[number];
-
-/** Where a value comes from: a literal, a state variable, the widget's event value, or the output of an earlier call step. */
-export type Operand = { type: "value"; value: string | number | boolean } | { type: "variable"; variableId: string } | { type: "event" } | { type: "output"; name: string };
-export const operandSchema: z.ZodType<Operand> = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("value"), value: z.union([z.string(), z.number().finite(), z.boolean()]) }),
-  z.strictObject({ type: z.literal("variable"), variableId: z.string().min(1) }),
-  z.strictObject({ type: z.literal("event") }),
-  z.strictObject({ type: z.literal("output"), name: functionNameSchema }),
-]);
-
-export const COMPARE_OPS = ["eq", "ne", "lt", "le", "gt", "ge"] as const;
-export type CompareOp = (typeof COMPARE_OPS)[number];
-export type Condition =
-  | { type: "compare"; left: Operand; op: CompareOp; right: Operand }
-  | { type: "and"; items: Condition[] }
-  | { type: "or"; items: Condition[] }
-  | { type: "not"; item: Condition };
-export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
-  z.discriminatedUnion("type", [
-    z.strictObject({ type: z.literal("compare"), left: operandSchema, op: z.enum(COMPARE_OPS), right: operandSchema }),
-    z.strictObject({ type: z.literal("and"), items: z.array(conditionSchema).min(2).max(10) }),
-    z.strictObject({ type: z.literal("or"), items: z.array(conditionSchema).min(2).max(10) }),
-    z.strictObject({ type: z.literal("not"), item: conditionSchema }),
-  ]),
-);
-
-export const UPDATE_OPS = ["set", "increment", "decrement", "toggle", "reset"] as const;
-export type UpdateOp = (typeof UPDATE_OPS)[number];
-export type Step =
-  | { type: "navigate"; screenId: string; mode: "push" | "replace"; params?: Record<string, string> }
-  | { type: "back" }
-  | { type: "update"; variableId: string; op: UpdateOp; value?: Operand }
-  | { type: "call"; name: string; args?: Operand[]; output?: { name: string; type: FlowValueType }; await?: boolean; onError?: Step[] }
-  | { type: "if"; condition: Condition; then: Step[]; else?: Step[] }
-  | { type: "snackbar"; message: string }
-  | { type: "wait"; ms: number }
-  | { type: "terminate" };
-export const stepSchema: z.ZodType<Step> = z.lazy(() =>
-  z.discriminatedUnion("type", [
-    z.strictObject({ type: z.literal("navigate"), screenId: z.string().min(1), mode: z.enum(["push", "replace"]), params: z.record(z.string(), z.string()).optional() }),
-    z.strictObject({ type: z.literal("back") }),
-    z.strictObject({ type: z.literal("update"), variableId: z.string().min(1), op: z.enum(UPDATE_OPS), value: operandSchema.optional() }),
-    z.strictObject({
-      type: z.literal("call"),
-      name: functionNameSchema,
-      args: z.array(operandSchema).max(4).optional(),
-      output: z.strictObject({ name: functionNameSchema, type: z.enum(flowValueTypes) }).optional(),
-      await: z.boolean().optional(),
-      onError: stepsSchema().optional(),
-    }),
-    z.strictObject({ type: z.literal("if"), condition: conditionSchema, then: stepsSchema(), else: stepsSchema().optional() }),
-    z.strictObject({ type: z.literal("snackbar"), message: z.string().min(1).max(500) }),
-    z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
-    z.strictObject({ type: z.literal("terminate") }),
-  ]),
-);
-function stepsSchema(): z.ZodType<Step[]> {
-  return z.array(stepSchema).max(FLOW_STEP_LIMIT);
-}
-export const flowActionSchema = z.strictObject({ type: z.literal("flow"), steps: z.array(stepSchema).min(1).max(FLOW_STEP_LIMIT) });
-export type FlowAction = z.infer<typeof flowActionSchema>;
 /** Widgets whose `onChanged`/`onSubmitted` only take a function call or a flow. */
 export const eventActionSchema = z.union([callActionSchema, flowActionSchema]);
+export type { FlowAction };
+export * from "./flow-model";
 
-export const actionSchema = z.discriminatedUnion("type", [
+const plainActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("navigate"),
     screenId: z.string().min(1),
@@ -305,8 +220,9 @@ export const actionSchema = z.discriminatedUnion("type", [
   /** Writes a literal to a state variable (the `setState` equivalent). The literal must match the variable's type. */
   z.strictObject({ type: z.literal("set"), variableId: z.string().min(1), value: z.union([z.string(), z.number().finite(), z.boolean()]) }),
   callActionSchema,
-  flowActionSchema,
 ]);
+/** A plain action, or a flow (a node graph; the first version's step list is still accepted and converted). */
+export const actionSchema = z.union([plainActionSchema, flowActionSchema]);
 export type Action = z.infer<typeof actionSchema>;
 export type CallAction = z.infer<typeof callActionSchema>;
 

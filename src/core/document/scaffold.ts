@@ -1,3 +1,5 @@
+import { flowIsEmpty, withoutNavigateNodes } from "./flow-graph";
+import type { FlowAction } from "./flow-model";
 import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import type { ObjectField, PropertyControl } from "./registry";
@@ -332,19 +334,22 @@ export function scaffoldReferences(scaffold: unknown): { colorTokenIds: string[]
 
 /**
  * Copy of `value` without any `navigate` action or flow step that targets `screenId` (used when that screen is deleted).
- * A flow left with no step at the top level is removed too (a flow needs at least one).
+ * A flow left with nothing connected to Start is removed too.
  */
 export function withoutNavigationTo<T>(value: T, screenId: string): T {
   const isTarget = (v: unknown) => typeof v === "object" && v !== null && (v as { type?: unknown }).type === "navigate" && (v as { screenId?: unknown }).screenId === screenId;
   const strip = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.filter((x) => !isTarget(x)).map(strip);
     if (typeof v !== "object" || v === null) return v;
+    const record = v as Record<string, unknown>;
+    // A flow graph: drop the navigate nodes (the chain around them is kept).
+    if (record.type === "flow" && Array.isArray(record.nodes) && Array.isArray(record.edges)) return withoutNavigateNodes(record as unknown as FlowAction, screenId);
     const out: Record<string, unknown> = {};
-    for (const [key, child] of Object.entries(v)) {
+    for (const [key, child] of Object.entries(record)) {
       if (isTarget(child)) continue;
       const next = strip(child);
-      const emptiedFlow = typeof next === "object" && next !== null && (next as { type?: unknown }).type === "flow" && Array.isArray((next as { steps?: unknown }).steps) && (next as { steps: unknown[] }).steps.length === 0;
-      if (!emptiedFlow) out[key] = next;
+      const emptied = typeof next === "object" && next !== null && (next as { type?: unknown }).type === "flow" && flowIsEmpty(next as FlowAction | never);
+      if (!emptied) out[key] = next;
     }
     return out;
   };

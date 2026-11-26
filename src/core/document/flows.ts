@@ -1,5 +1,7 @@
 import { getVariable, type StateVariableType, type UseOwner } from "./state";
-import { functionNameError, type Condition, type FlowAction, type Operand, type Step } from "./values";
+
+import { flowStructure, type AnyFlow } from "./flow-model";
+import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
 /** The value an event hands to a flow, by widget and property. Only these callbacks have one. */
@@ -16,10 +18,10 @@ export const eventValueType = (widget: string, prop: string): StateVariableType 
 const RESERVED_OUTPUT_NAMES = new Set(["ref", "context", "value"]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-export const isFlow = (v: unknown): v is FlowAction => isRecord(v) && v.type === "flow" && Array.isArray(v.steps);
+export const isFlow = (v: unknown): v is AnyFlow => isRecord(v) && v.type === "flow" && (Array.isArray(v.steps) || Array.isArray(v.nodes));
 
 /** Every flow found anywhere inside `value` (props, scaffold, instance overrides). */
-export function findFlows(value: unknown, out: FlowAction[] = []): FlowAction[] {
+export function findFlows(value: unknown, out: AnyFlow[] = []): AnyFlow[] {
   if (Array.isArray(value)) value.forEach((v) => findFlows(v, out));
   else if (isRecord(value)) {
     if (isFlow(value)) out.push(value);
@@ -47,6 +49,7 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
       walkSteps(step.else ?? [], visit);
     }
     if (step.type === "call") walkSteps(step.onError ?? [], visit);
+    if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
   }
 }
 
@@ -150,6 +153,16 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (a && b) terminated = true;
         break;
       }
+      case "repeat": {
+        const t = operandType(doc, step.count, scope, ctx, errors);
+        if (t && !numeric(t)) fail(`repeat needs a number, but the count is a ${t}`);
+        sub(step.body);
+        break;
+      }
+      case "while":
+        checkCondition(doc, step.condition, scope, ctx, errors);
+        sub(step.body);
+        break;
       case "terminate":
         terminated = true;
         break;
@@ -161,9 +174,10 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
 }
 
 /** Semantic problems of one flow (types, outputs in scope, event value, unreachable steps); empty when fine. */
-export function flowErrors(doc: ProjectDocument, flow: FlowAction, ctx: FlowContext): string[] {
-  const errors: string[] = [];
-  checkSteps(doc, flow.steps, { outputs: new Map() }, ctx, errors);
+export function flowErrors(doc: ProjectDocument, flow: AnyFlow, ctx: FlowContext): string[] {
+  const structure = flowStructure(flow);
+  const errors: string[] = [...structure.errors];
+  checkSteps(doc, structure.steps, { outputs: new Map() }, ctx, errors);
   return errors;
 }
 

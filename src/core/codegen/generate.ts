@@ -7,6 +7,9 @@ import {
   STATE_PLACEHOLDER_PATTERN,
   getVariable,
   flowIsAsync,
+  flowStructure,
+  FLOW_WHILE_MAX,
+  FLOW_REPEAT_MAX,
   functionHomes,
   functionsOf,
   variableDartType,
@@ -18,7 +21,7 @@ import {
   colorValueSchema,
   type Action,
   type Condition,
-  type FlowAction,
+  type AnyFlow,
   type Operand,
   type Step,
   dimensionSchema,
@@ -454,7 +457,7 @@ const DART_DEFAULT = { String: "''", int: "0", double: "0.0", bool: "false" } as
 type FlowType = "string" | "int" | "double" | "bool";
 const flowDartType = (t: FlowType): "String" | "int" | "double" | "bool" => variableDartType(t);
 
-type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set<string> };
+type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set<string>; loopDepth: number };
 
 /** `value`'s Dart expression with null-safety applied (`bool? value` → `(value ?? false)`), and its type. */
 function eventOperand(g: FlowGen): { expr: string; type: FlowType } | null {
@@ -577,6 +580,31 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         guard = step.else ? after : guard || after;
         break;
       }
+      case "repeat": {
+        const count = flowOperand(g, step.count, scope);
+        g.loopDepth += 1;
+        const index = g.loopDepth === 1 ? "i" : `i${g.loopDepth}`;
+        const total = count.type === "double" ? `${count.expr}.round()` : count.expr;
+        emit(`for (var ${index} = 0; ${index} < ${total}.clamp(0, ${FLOW_REPEAT_MAX}); ${index}++) {`);
+        const inner = flowSteps(g, step.body, level + 1, scope, flowIsAsync(step.body) || guard);
+        g.loopDepth -= 1;
+        out.push(...inner.lines);
+        emit("}");
+        guard = guard || inner.guard;
+        break;
+      }
+      case "while": {
+        g.loopDepth += 1;
+        const counter = g.loopDepth === 1 ? "n" : `n${g.loopDepth}`;
+        emit(`var ${counter} = 0;`);
+        emit(`while (${flowCondition(g, step.condition, scope)} && ${counter}++ < ${FLOW_WHILE_MAX}) {`);
+        const inner = flowSteps(g, step.body, level + 1, scope, flowIsAsync(step.body) || guard);
+        g.loopDepth -= 1;
+        out.push(...inner.lines);
+        emit("}");
+        guard = guard || inner.guard;
+        break;
+      }
       case "snackbar": {
         const message = printExpr(itemString(step.message, g.ctx, g.nodeId), 0, 0);
         emit(`ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(${message})));`);
@@ -598,7 +626,9 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
  * A flow as a private method of the screen/component (`_flow1(context, ref, value)`), called from the widget; inside list item
  * templates (row data is not reachable from a method) as an inline closure. State is read, not watched, while it is generated.
  */
-function genFlow(flow: FlowAction, signature: ActionSignature, ctx: Ctx, nodeId: string): ResolvedAction {
+function genFlow(flow: AnyFlow, signature: ActionSignature, ctx: Ctx, nodeId: string): ResolvedAction {
+  const { steps, orphans } = flowStructure(flow);
+  if (orphans.length > 0) diagnose(ctx, "info", "codegen/flow-orphans", `${orphans.length} node${orphans.length === 1 ? "" : "s"} in a flow are not connected to Start and are not exported.`, nodeId);
   const used = new Set<string>();
   const scan = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(scan);
@@ -608,18 +638,18 @@ function genFlow(flow: FlowAction, signature: ActionSignature, ctx: Ctx, nodeId:
       Object.values(r).forEach(scan);
     }
   };
-  scan(flow.steps);
-  const g: FlowGen = { ctx, nodeId, signature, used };
+  scan(steps);
+  const g: FlowGen = { ctx, nodeId, signature, used, loopDepth: 0 };
   const previous = ctx.readMode;
   ctx.readMode = "read";
-  const body = flowSteps(g, flow.steps, 1, new Map()).lines;
+  const body = flowSteps(g, steps, 1, new Map()).lines;
   ctx.readMode = previous;
   const text = body.join("\n");
   const usesRef = /\bref\b/.test(text);
   const usesContext = /\bcontext\b/.test(text);
   const usesValue = /\bvalue\b/.test(text) && signature !== "";
   if (usesRef) ctx.usesState = true;
-  const async = flowIsAsync(flow.steps);
+  const async = flowIsAsync(steps);
   const eventParam = signature !== "" ? [signature] : [];
   if (ctx.rowScope !== null) {
     // Inline closure: row data (`_rows1[index]`) is only in scope here.

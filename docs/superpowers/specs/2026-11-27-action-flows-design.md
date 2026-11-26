@@ -41,3 +41,7 @@ Action property → type **Flow** (or "Open in flow editor" on a simple action) 
 
 ## Testing
 Schema/rules (types, scoping, outputs, terminate, event), commands (setNodeProp with flows, rename function rewrites flow calls, delete screen strips navigate steps, delete variable in use), codegen (methods, all step kinds, awaits + mounted guard, try/catch, return types, inline closure in lists), real SDK check (`flutter test`: type → condition → set → navigate), UI tests (add steps, branch editing, event option availability), a11y.
+
+
+## Update 2026-11-27: node-graph editor (supersedes "Editor" above)
+The card-list dialog was replaced by an n8n-style graph editor after review (see `docs/superpowers/plans/2026-11-27-flow-graph-editor.md`): flows are stored as `{ nodes, edges, start }`, converted to the structured steps for validation/export; `repeat` and `while` loops added; full-screen overlay with Radix selects only (no native `<select>`); `@xyflow/react` for the canvas. The legacy `steps` form is still accepted.

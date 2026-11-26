@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addScreen, addVariable, insertNode } from "@/core/commands";
-import { createProject, createWidgetNode, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
+import { addNode, createProject, createWidgetNode, stepsToFlow, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
 const ok = (r: unknown): ProjectDocument => {
@@ -132,5 +132,43 @@ describe("flow codegen", () => {
     doc = ok({ ok: true, doc: { ...doc, screens: [{ ...doc.screens[0], scaffold: { fab: { icon: "add", location: "endFloat", onPressed: flow(set(doc, "status", { type: "value", value: "fab" })) } } }] } });
     expect(home(doc)).toContain("onPressed: () => _flow1(ref)");
     expect(home(doc)).toContain("ref.read(statusProvider.notifier).set('fab');");
+  });
+});
+
+describe("loops and graph flows", () => {
+  it("exports repeat as a bounded for loop and while with an iteration cap, nested counters stay distinct", () => {
+    let doc = vars();
+    doc = put(
+      doc,
+      btn(
+        { type: "repeat", count: { type: "value", value: 3 }, body: [{ type: "update", variableId: idOf(doc, "count"), op: "increment" }, { type: "repeat", count: { type: "variable", variableId: idOf(doc, "count") }, body: [{ type: "snackbar", message: "hi" }] }] },
+        { type: "while", condition: { type: "compare", left: { type: "variable", variableId: idOf(doc, "count") }, op: "lt", right: { type: "value", value: 10 } }, body: [{ type: "update", variableId: idOf(doc, "count"), op: "increment" }] },
+      ),
+    );
+    const src = home(doc);
+    expect(src).toContain("for (var i = 0; i < 3.clamp(0, 1000); i++) {");
+    expect(src).toContain("for (var i2 = 0; i2 < ref.read(countProvider).clamp(0, 1000); i2++) {");
+    expect(src).toContain("var n = 0;\n    while (ref.read(countProvider) < 10 && n++ < 1000) {");
+  });
+
+  it("awaits inside a loop body: the context check starts the body and the loop makes the flow async", () => {
+    let doc = vars();
+    doc = put(doc, btn({ type: "repeat", count: { type: "value", value: 2 }, body: [{ type: "call", name: "tick", await: true }, { type: "update", variableId: idOf(doc, "count"), op: "increment" }] }));
+    const src = home(doc);
+    expect(src).toContain("Future<void> _flow1(BuildContext context, WidgetRef ref) async {");
+    expect(src).toContain("for (var i = 0;");
+    expect(src).toMatch(/if \(!context\.mounted\) return;\n\s+await tick\(ref\);\n\s+if \(!context\.mounted\) return;/);
+  });
+
+  it("exports a flow stored as a graph the same way, and reports unconnected nodes without exporting them", () => {
+    let doc = vars();
+    const stored = stepsToFlow([{ type: "snackbar", message: "from graph" }]);
+    const orphan = addNode(stored, { type: "back" }, { x: 400, y: 400 });
+    doc = put(doc, node("Button", { onPressed: orphan.flow }));
+    const out = generateDart(doc);
+    const src = out.files.find((f) => f.path === "lib/features/home/presentation/home_screen.dart")?.content ?? "";
+    expect(src).toContain("from graph");
+    expect(src).not.toContain("context.pop()");
+    expect(out.diagnostics.some((d) => d.code === "codegen/flow-orphans" && d.severity === "info")).toBe(true);
   });
 });

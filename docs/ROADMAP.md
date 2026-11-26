@@ -46,7 +46,7 @@ Ordering rules:
 - [x] T024 — Actions (navigation, back, named function calls) and drag-to-move
 - [x] T025 — State variables, widget bindings and `set` / variable arguments (Riverpod export). Next: flows (step lists with conditions), custom functions with Dart bodies (see `docs/superpowers/specs/`)
 - [x] T026 — Per-feature export layout and functions with Dart bodies (design: `docs/superpowers/specs/2026-11-26-feature-architecture-and-functions-design.md`). Next: flows (step lists, `if/else`)
-- [x] T027 — Action flows: FlutterFlow-style step chain (update variable, call function with output/await/error branch, condition builder, navigate, snackbar, wait, terminate), event value operand, flow editor dialog (design: `docs/superpowers/specs/2026-11-27-action-flows-design.md`). Next: page-load trigger, built-in API calls, dialogs
+- [x] T027 — Action flows as a node graph (n8n/FlutterFlow-style editor on React Flow): update variable, call function with output/await/error port, condition builder, repeat/while loops, navigate, snackbar, wait, stop; event value operand; legacy step lists migrate to graphs (design: `docs/superpowers/specs/2026-11-27-action-flows-design.md`). Next: page-load trigger, built-in API calls, dialogs
 - [x] T018 — Flutter Web preview integration
 - [ ] T021 — Performance, large trees, and reliability
 

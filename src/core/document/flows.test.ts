@@ -58,7 +58,7 @@ describe("flow schema", () => {
     expect(actionSchema.safeParse(flow({ type: "call", name: "Bad Name" })).success).toBe(false);
     expect(actionSchema.safeParse(flow({ type: "update", variableId: "v", op: "double" as never })).success).toBe(false);
     expect(actionSchema.safeParse(flow({ type: "if", condition: { type: "and", items: [{ type: "not", item: { type: "compare", left: { type: "event" }, op: "eq", right: { type: "event" } } }] }, then: [] })).success).toBe(false);
-    expect(actionSchema.safeParse(flow(...Array.from({ length: 51 }, (): Step => ({ type: "back" })))).success).toBe(false);
+    expect(actionSchema.safeParse(flow(...Array.from({ length: 101 }, (): Step => ({ type: "back" })))).success).toBe(false);
   });
 });
 

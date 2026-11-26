@@ -1,26 +1,16 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { COMPARE_OPS, type Condition, type FlowValueType, type Operand, type StateVariable } from "@/core/document";
+import { SimpleSelect } from "@/components/ui/select";
 
-/** What an operand can refer to at this point of a flow. Native selects: Radix menus cannot open above a modal <dialog>. */
+/** What an operand can refer to at a given node. */
 export type OperandScope = { variables: StateVariable[]; outputs: { name: string; type: FlowValueType }[]; event: FlowValueType | null };
-
-export function NativeSelect({ label, value, options, onChange, className }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; className?: string }) {
-  return (
-    <select aria-label={label} className={`studio-input h-7 ${className ?? ""}`} value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-}
 
 const TYPE_LABEL: Record<FlowValueType, string> = { string: "text", int: "integer", double: "decimal", bool: "yes/no" };
 export const typeLabel = (t: FlowValueType) => TYPE_LABEL[t];
+export const VALUE_TYPE_OPTIONS = (Object.keys(TYPE_LABEL) as FlowValueType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }));
 
 const OP_LABEL: Record<(typeof COMPARE_OPS)[number], string> = { eq: "is equal to", ne: "is not equal to", lt: "is less than", le: "is at most", gt: "is greater than", ge: "is at least" };
 
@@ -30,7 +20,7 @@ export function OperandEditor({ label, value, scope, onChange }: { label: string
     { value: "value", label: "Value" },
     ...(scope.variables.length > 0 ? [{ value: "variable", label: "Variable" }] : []),
     ...(scope.event ? [{ value: "event", label: `Event value (${typeLabel(scope.event)})` }] : []),
-    ...(scope.outputs.length > 0 ? [{ value: "output", label: "Call output" }] : []),
+    ...(scope.outputs.length > 0 ? [{ value: "output", label: "Call result" }] : []),
   ];
   const change = (kind: string) => {
     if (kind === "value") onChange({ type: "value", value: "" });
@@ -40,53 +30,50 @@ export function OperandEditor({ label, value, scope, onChange }: { label: string
   };
   const literalKind = value.type === "value" ? (typeof value.value === "boolean" ? "bool" : typeof value.value === "number" ? "number" : "text") : null;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
-      <NativeSelect label={`${label} source`} value={value.type} options={kinds} onChange={change} className="w-[110px] shrink-0" />
+    <div className="grid gap-1">
+      <SimpleSelect label={`${label} source`} value={value.type} options={kinds} onValueChange={change} />
       {value.type === "value" && (
-        <>
-          <NativeSelect
-            label={`${label} value type`}
-            value={literalKind ?? "text"}
-            options={[
-              { value: "text", label: "Text" },
-              { value: "number", label: "Number" },
-              { value: "bool", label: "Yes/No" },
-            ]}
-            onChange={(k) => onChange({ type: "value", value: k === "number" ? 0 : k === "bool" ? true : "" })}
-            className="w-[78px] shrink-0"
-          />
+        <div className="flex gap-1">
+          <div className="w-[88px] shrink-0">
+            <SimpleSelect
+              label={`${label} value type`}
+              value={literalKind ?? "text"}
+              options={[{ value: "text", label: "Text" }, { value: "number", label: "Number" }, { value: "bool", label: "Yes/No" }]}
+              onValueChange={(k) => onChange({ type: "value", value: k === "number" ? 0 : k === "bool" ? true : "" })}
+            />
+          </div>
           {typeof value.value === "boolean" ? (
-            <NativeSelect label={`${label} value`} value={String(value.value)} options={[{ value: "true", label: "true" }, { value: "false", label: "false" }]} onChange={(v) => onChange({ type: "value", value: v === "true" })} className="w-[70px]" />
+            <div className="min-w-0 flex-1">
+              <SimpleSelect label={`${label} value`} value={String(value.value)} options={[{ value: "true", label: "true" }, { value: "false", label: "false" }]} onValueChange={(v) => onChange({ type: "value", value: v === "true" })} />
+            </div>
           ) : typeof value.value === "number" ? (
             <input type="number" step="any" className="studio-input h-7 min-w-0 flex-1" aria-label={`${label} value`} value={value.value} onChange={(e) => e.target.value !== "" && onChange({ type: "value", value: Number(e.target.value) })} />
           ) : (
             <input className="studio-input h-7 min-w-0 flex-1" aria-label={`${label} value`} value={value.value} onChange={(e) => onChange({ type: "value", value: e.target.value })} />
           )}
-        </>
+        </div>
       )}
-      {value.type === "variable" && (
-        <NativeSelect label={`${label} variable`} value={value.variableId} options={scope.variables.map((v) => ({ value: v.id, label: v.name }))} onChange={(variableId) => onChange({ type: "variable", variableId })} className="min-w-0 flex-1" />
-      )}
-      {value.type === "output" && (
-        <NativeSelect label={`${label} output`} value={value.name} options={scope.outputs.map((o) => ({ value: o.name, label: `${o.name} (${typeLabel(o.type)})` }))} onChange={(name) => onChange({ type: "output", name })} className="min-w-0 flex-1" />
-      )}
+      {value.type === "variable" && <SimpleSelect label={`${label} variable`} value={value.variableId} options={scope.variables.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ type: "variable", variableId })} />}
+      {value.type === "output" && <SimpleSelect label={`${label} result`} value={value.name} options={scope.outputs.map((o) => ({ value: o.name, label: `${o.name} (${typeLabel(o.type)})` }))} onValueChange={(name) => onChange({ type: "output", name })} />}
     </div>
   );
 }
 
 const defaultCompare = (): Condition => ({ type: "compare", left: { type: "value", value: "" }, op: "eq", right: { type: "value", value: "" } });
 
-/** One comparison row, with an optional "not". Anything deeper than that is shown read-only. */
+/** One comparison row, with an optional "not". Deeper nesting is kept as is. */
 function CompareRow({ label, item, scope, onChange, onRemove }: { label: string; item: Condition; scope: OperandScope; onChange: (c: Condition) => void; onRemove?: () => void }) {
   const negated = item.type === "not";
   const inner = item.type === "not" ? item.item : item;
   if (inner.type !== "compare") return <p className="text-[11px] text-[var(--studio-muted)]">Complex condition (nested groups): kept as is.</p>;
   const set = (c: Condition) => onChange(negated ? { type: "not", item: c } : c);
   return (
-    <div className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
+    <div className="grid gap-1.5 rounded border border-[var(--studio-border)] p-1.5">
       <OperandEditor label={`${label} left`} value={inner.left} scope={scope} onChange={(left) => set({ ...inner, left })} />
       <div className="flex items-center gap-1">
-        <NativeSelect label={`${label} comparison`} value={inner.op} options={COMPARE_OPS.map((o) => ({ value: o, label: OP_LABEL[o] }))} onChange={(op) => set({ ...inner, op: op as (typeof COMPARE_OPS)[number] })} className="min-w-0 flex-1" />
+        <div className="min-w-0 flex-1">
+          <SimpleSelect label={`${label} comparison`} value={inner.op} options={COMPARE_OPS.map((o) => ({ value: o, label: OP_LABEL[o] }))} onValueChange={(op) => set({ ...inner, op: op as (typeof COMPARE_OPS)[number] })} />
+        </div>
         <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--studio-muted)]">
           <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--studio-accent)]" aria-label={`${label} negate`} checked={negated} onChange={(e) => onChange(e.target.checked ? { type: "not", item: inner } : inner)} />
           not
@@ -113,12 +100,7 @@ export function ConditionEditor({ label, value, scope, onChange }: { label: stri
     };
     return (
       <div className="grid gap-1.5">
-        <NativeSelect
-          label={`${label} join`}
-          value={value.type}
-          options={[{ value: "and", label: "All of these are true" }, { value: "or", label: "Any of these is true" }]}
-          onChange={(t) => onChange({ type: t as "and" | "or", items })}
-        />
+        <SimpleSelect label={`${label} join`} value={value.type} options={[{ value: "and", label: "All of these are true" }, { value: "or", label: "Any of these is true" }]} onValueChange={(t) => onChange({ type: t as "and" | "or", items })} />
         {items.map((item, i) => (
           <CompareRow key={i} label={`${label} ${i + 1}`} item={item} scope={scope} onChange={(c) => replace(i, c)} onRemove={() => remove(i)} />
         ))}
@@ -140,3 +122,27 @@ export function ConditionEditor({ label, value, scope, onChange }: { label: stri
   );
 }
 
+/** Commits on blur or Enter: a half-typed identifier is not valid yet. */
+export function DraftInput({ label, value, onCommit, mono }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean }) {
+  return <DraftField label={label} value={value} onCommit={onCommit} mono={mono} />;
+}
+function DraftField({ label, value, onCommit, mono }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const finish = () => {
+    if (draft !== null && draft !== value) onCommit(draft);
+    setDraft(null);
+  };
+  return (
+    <input
+      className={`studio-input h-7 min-w-0 flex-1 ${mono ? "font-mono" : ""}`}
+      aria-label={label}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={finish}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setDraft(null);
+      }}
+    />
+  );
+}

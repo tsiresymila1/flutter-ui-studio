@@ -13,5 +13,7 @@ export * from "./color";
 export * from "./state";
 export * from "./functions";
 export * from "./flows";
+export * from "./flow-graph";
+export * from "./names";
 export * from "./components";
 export * from "./scaffold";

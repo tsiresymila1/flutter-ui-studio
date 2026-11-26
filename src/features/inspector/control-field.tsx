@@ -2,8 +2,8 @@
 
 import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { BINDING_TYPES, defaultInitial, eventValueType, functionsOf, isBindableWidget, routeParams, type FlowAction, type FlowValueType, type StateVariable } from "@/core/document";
-import { FlowEditorDialog } from "@/features/flows/FlowEditorDialog";
+import { BINDING_TYPES, singleNodeFlow, defaultInitial, eventValueType, functionsOf, isBindableWidget, routeParams, type FlowAction, type FlowValueType, type StateVariable } from "@/core/document";
+import { FlowEditor } from "@/features/flows/FlowEditor";
 import { FunctionEditorDialog } from "@/features/functions/FunctionEditorDialog";
 import type {
   Action,
@@ -333,6 +333,7 @@ function ActionControl({
   const nodeType = useSelectedNodeType();
   const event: FlowValueType | null = (nodeType && path ? eventValueType(nodeType, path) : undefined) ?? null;
   const [flowOpen, setFlowOpen] = useState(false);
+  const eventLabel = `${label}${nodeType ? ` (${nodeType})` : ""}`;
   const [error, setError] = useState<string | null>(null);
   const commit = (next: Action) => {
     const err = onCommit(next);
@@ -405,9 +406,9 @@ function ActionControl({
       {current.type === "flow" && (
         <>
           <button type="button" className="studio-btn studio-btn-border w-full justify-start" aria-label={`Edit ${label} flow`} onClick={() => setFlowOpen(true)}>
-            Edit flow ({current.steps.length} step{current.steps.length === 1 ? "" : "s"})
+            Edit flow ({current.nodes.length} node{current.nodes.length === 1 ? "" : "s"})
           </button>
-          <FlowEditorDialog flow={current} event={event} open={flowOpen} onClose={() => setFlowOpen(false)} onChange={(next) => commit(next)} />
+          <FlowEditor flow={current} event={event} eventLabel={eventLabel} title={`${nodeType ?? "Widget"} · ${label}`} open={flowOpen} onClose={() => setFlowOpen(false)} onChange={(next) => commit(next)} />
         </>
       )}
       {current.type !== "flow" && (
@@ -711,21 +712,22 @@ function FunctionBodyButton({ name }: { name: string }) {
   );
 }
 
-/** A simple action as a one-step flow (the starting point of the flow editor); a flow stays as it is. */
+/** A simple action as a one-node flow (the starting point of the flow editor); a flow stays as it is. */
 function asFlow(action: Action): FlowAction {
   switch (action.type) {
     case "flow":
       return action;
     case "navigate":
-      return { type: "flow", steps: [{ type: "navigate", screenId: action.screenId, mode: action.mode, ...(action.params ? { params: action.params } : {}) }] };
+      return singleNodeFlow({ type: "navigate", screenId: action.screenId, mode: action.mode, ...(action.params ? { params: action.params } : {}) });
     case "back":
-      return { type: "flow", steps: [{ type: "back" }] };
+      return singleNodeFlow({ type: "back" });
     case "set":
-      return { type: "flow", steps: [{ type: "update", variableId: action.variableId, op: "set", value: { type: "value", value: action.value } }] };
+      return singleNodeFlow({ type: "update", variableId: action.variableId, op: "set", value: { type: "value", value: action.value } });
     case "call":
-      return {
-        type: "flow",
-        steps: [{ type: "call", name: action.name, ...(action.args?.length ? { args: action.args.map((a) => (a.type === "variable" ? { type: "variable" as const, variableId: a.variableId } : { type: "value" as const, value: a.value })) } : {}) }],
-      };
+      return singleNodeFlow({
+        type: "call",
+        name: action.name,
+        ...(action.args?.length ? { args: action.args.map((a) => (a.type === "variable" ? { type: "variable" as const, variableId: a.variableId } : { type: "value" as const, value: a.value })) } : {}),
+      });
   }
 }
