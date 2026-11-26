@@ -4,27 +4,27 @@ import { COLOR_ROLES, type AppTheme, type ColorRole } from "@/core/document";
 /** One `#RRGGBB` color per Material 3 role (`ColorScheme` field of the same name). */
 export type MaterialScheme = Record<ColorRole, string> & { isDark: boolean };
 
-/** What the canvas used before app themes existed (Material 3 baseline); kept for projects without `theme.app`. */
+/** Flutter's own default light scheme (`_colorSchemeLightM3` in theme_data.dart): what an app without `theme.app` renders with. */
 export const BASELINE_SCHEME: MaterialScheme = {
   isDark: false,
   primary: "#6750A4",
   onPrimary: "#FFFFFF",
   primaryContainer: "#EADDFF",
-  onPrimaryContainer: "#21005D",
+  onPrimaryContainer: "#4F378B",
   secondary: "#625B71",
   onSecondary: "#FFFFFF",
   secondaryContainer: "#E8DEF8",
-  onSecondaryContainer: "#1D192B",
+  onSecondaryContainer: "#4A4458",
   tertiary: "#7D5260",
   onTertiary: "#FFFFFF",
   tertiaryContainer: "#FFD8E4",
-  onTertiaryContainer: "#31111D",
+  onTertiaryContainer: "#633B48",
   error: "#B3261E",
   onError: "#FFFFFF",
   errorContainer: "#F9DEDC",
-  onErrorContainer: "#410E0B",
-  surface: "#FFFFFF",
-  onSurface: "#1C1B1F",
+  onErrorContainer: "#8C1D18",
+  surface: "#FEF7FF",
+  onSurface: "#1D1B20",
   onSurfaceVariant: "#49454F",
   surfaceContainerLowest: "#FFFFFF",
   surfaceContainerLow: "#F7F2FA",
@@ -33,8 +33,8 @@ export const BASELINE_SCHEME: MaterialScheme = {
   surfaceContainerHighest: "#E6E0E9",
   outline: "#79747E",
   outlineVariant: "#CAC4D0",
-  inverseSurface: "#313033",
-  onInverseSurface: "#F4EFF4",
+  inverseSurface: "#322F35",
+  onInverseSurface: "#F5EFF7",
   inversePrimary: "#D0BCFF",
 };
 

@@ -25,6 +25,7 @@
     "idb": "^8.0.2",
     "immer": "^10.1.1",
     "lucide-react": "^0.468.0",
+    "material-icons": "^1.13.14",
     "nanoid": "^5.0.9",
     "next": "^16.0.0",
     "react": "^19.2.0",

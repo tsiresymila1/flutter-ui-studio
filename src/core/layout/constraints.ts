@@ -86,10 +86,11 @@ export function withFlexTightness(flexNode: WidgetNode, axis: "row" | "column", 
 }
 
 /**
- * Widgets with an intrinsic size that tight constraints do not visibly stretch (text, icons, toggles).
+ * Widgets with an intrinsic size that tight constraints do not visibly stretch (text, lists, sliders). `Icon`, `Checkbox` and
+ * `Switch` are not here: under a tight width Flutter gives them the whole width and centers the glyph.
  * Buttons are not here: in Flutter `Expanded`/`SizedBox(width: …)` around a button makes it fill the box.
  */
-const LEAF_TYPES: ReadonlySet<string> = new Set(["Text", "Icon", "Checkbox", "Switch", "Divider", "TextField", "ListTile", "Slider", "RadioGroup"]);
+const LEAF_TYPES: ReadonlySet<string> = new Set(["Text", "Divider", "TextField", "ListTile", "Slider", "RadioGroup"]);
 
 const cache = new WeakMap<WidgetNode, Map<number, Fill>>();
 

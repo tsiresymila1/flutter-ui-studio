@@ -40,7 +40,7 @@ export function applyStateToNode(node: WidgetNode, variables: readonly StateVari
     case "RadioGroup":
       return { ...node, props: { ...node.props, selected: Math.min(node.props.options.length - 1, Math.max(0, Number(initial))) } };
     case "TextField":
-      return typeof initial === "string" && initial !== "" ? { ...node, props: { ...node.props, hintText: initial } } : node;
+      return typeof initial === "string" && initial !== "" ? ({ ...node, props: { ...node.props, value: initial } } as WidgetNode) : node;
     default:
       return node;
   }

@@ -45,3 +45,9 @@ The screen body is the device height minus the simulated safe areas (44 top / 34
 
 ## MVP limitation
 Responsive breakpoints and advanced intrinsic sizing are future tasks. Start with device frame presets and standard Flutter constraints.
+
+## Canvas fidelity notes (compared with DartPad)
+- **Colors**: without `theme.app` the canvas paints with Flutter's own default scheme (`_colorSchemeLightM3`: surface `#FEF7FF`, `onSurface` `#1D1B20`, …).
+- **Icons**: the canvas draws the real *Material Icons* glyphs (the `material-icons` package, bundled), the font Flutter's `Icons.<name>` uses, not an outline substitute.
+- **Text fields at rest** (not focused): with text, a floating 12 px label plus the text; empty, the label is the 16 px placeholder and the hint stays hidden (Flutter shows the hint only on focus).
+- **Tight constraints**: `Icon`, `Checkbox` and `Switch` take the whole width under a tight width (a `stretch` column) and center their glyph, as Flutter does.

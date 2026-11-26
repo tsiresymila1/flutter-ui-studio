@@ -207,11 +207,12 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
     case "Icon": {
       const Icon = PREVIEW_ICONS[node.props.icon];
       const size = node.props.size ?? 24;
+      const fill = measureFill(node, c);
       return (
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, width: size, height: size, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", color: color(node.props.color, ctx, ctx.scheme.onSurface) }}
+          style={{ ...BASE, ...hidden, width: fill.w ? "100%" : size, height: fill.h ? "100%" : size, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", color: color(node.props.color, ctx, ctx.scheme.onSurface) }}
         >
           <Icon size={size} strokeWidth={2} aria-hidden />
         </div>
@@ -555,6 +556,8 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       const Prefix = p.prefixIcon ? PREVIEW_ICONS[p.prefixIcon] : null;
       const Suffix = p.suffixIcon ? PREVIEW_ICONS[p.suffixIcon] : null;
       const lines = Math.max(p.minLines ?? 1, p.maxLines ?? 1);
+      const textValue = (p as { value?: string }).value ?? "";
+      const filledText = textValue !== "";
       const border =
         p.border === "outline"
           ? { border: `1px solid ${p.errorText ? ctx.scheme.error : ctx.scheme.outline}`, borderRadius: 4 }
@@ -584,9 +587,14 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
             }}
           >
             {Prefix && <Prefix size={p.prefixIconSize ?? 24} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
-            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", textAlign: p.textAlign === "center" ? "center" : p.textAlign === "right" || p.textAlign === "end" ? "right" : "left" }}>
-              {p.labelText && <span style={{ fontSize: 12, color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.labelText}</span>}
-              <span style={{ fontSize: 16, color: ctx.scheme.outline, minHeight: 24, lineHeight: "24px" }}>{p.obscureText ? "••••••••" : (p.hintText ?? "")}</span>
+            {/* Flutter at rest (not focused): text present → floating label + text; empty → the label is the placeholder and the hint stays hidden. */}
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: p.textAlign === "center" ? "center" : p.textAlign === "right" || p.textAlign === "end" ? "right" : "left" }}>
+              {p.labelText && <span style={{ fontSize: filledText ? 12 : 16, lineHeight: filledText ? "16px" : "24px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.labelText}</span>}
+              {(filledText || !p.labelText) && (
+                <span style={{ fontSize: 16, color: filledText ? ctx.scheme.onSurface : ctx.scheme.onSurfaceVariant, minHeight: 24, lineHeight: "24px" }}>
+                  {filledText ? (p.obscureText ? "•".repeat(Math.min(textValue.length, 24)) : textValue) : (p.hintText ?? "")}
+                </span>
+              )}
             </div>
             {Suffix && <Suffix size={p.suffixIconSize ?? 24} color={color(p.suffixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
           </div>
@@ -599,12 +607,13 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
 
     case "Checkbox": {
       const p = node.props;
+      const fill = measureFill(node, c);
       const active = color(p.activeColor, ctx, ctx.scheme.primary);
       return (
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: 48, height: 48, opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: fill.w ? "100%" : 48, height: fill.h ? "100%" : 48, opacity: p.enabled ? 1 : 0.38 }}
         >
           <div
             style={{
@@ -626,12 +635,13 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
 
     case "Switch": {
       const p = node.props;
+      const fill = measureFill(node, c);
       const active = color(p.activeColor, ctx, ctx.scheme.primary);
       return (
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", width: 52, height: 40, opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: fill.w ? "100%" : 52, height: fill.h ? "100%" : 40, opacity: p.enabled ? 1 : 0.38 }}
         >
           <div style={{ position: "relative", width: 52, height: 32, borderRadius: 16, background: p.value ? active : ctx.scheme.surfaceContainerHighest, border: p.value ? "none" : `2px solid ${ctx.scheme.outline}`, boxSizing: "border-box" }}>
             <div
