@@ -3,6 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { COMPARE_OPS, type Condition, type FlowValueType, type Operand, type StateVariable } from "@/core/document";
+import { SuggestInput } from "@/features/inspector/suggest";
 import { SimpleSelect } from "@/components/ui/select";
 
 /** What an operand can refer to at a given node. */
@@ -49,7 +50,7 @@ export function OperandEditor({ label, value, scope, onChange }: { label: string
           ) : typeof value.value === "number" ? (
             <input type="number" step="any" className="studio-input h-7 min-w-0 flex-1" aria-label={`${label} value`} value={value.value} onChange={(e) => e.target.value !== "" && onChange({ type: "value", value: Number(e.target.value) })} />
           ) : (
-            <input className="studio-input h-7 min-w-0 flex-1" aria-label={`${label} value`} value={value.value} onChange={(e) => onChange({ type: "value", value: e.target.value })} />
+            <SuggestInput className="studio-input h-7 min-w-0 flex-1" aria-label={`${label} value`} placeholder="Text (# for values)" value={value.value} onValueChange={(text) => onChange({ type: "value", value: text })} />
           )}
         </div>
       )}

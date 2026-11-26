@@ -1,5 +1,6 @@
 "use client";
 
+import { SuggestInput } from "./suggest";
 import { Infinity as InfinityIcon, Link2, Unlink2, X } from "lucide-react";
 import { useId, useState } from "react";
 import { COLOR_ROLES, hexOpacity, hexWithOpacity, type ColorValue, type Dimension, type EdgeInsets, type PropertyControl, type ThemeDefinition } from "@/core/document";
@@ -49,10 +50,11 @@ export function TextControl({ id, label, value, onCommit, multiline }: ControlPr
   };
   return (
     <>
+      {/* Typing # lists the values available here (variables, route parameters, list fields). */}
       {multiline ? (
-        <textarea {...common} rows={2} onChange={(e) => change(e.target.value)} />
+        <SuggestInput {...common} multiline rows={2} onValueChange={change} />
       ) : (
-        <input {...common} type="text" onChange={(e) => change(e.target.value)} />
+        <SuggestInput {...common} onValueChange={change} />
       )}
       <FieldError id={`${id}-err`} message={error} />
     </>

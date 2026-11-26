@@ -4,6 +4,7 @@ import {
   BOX_FITS,
   actionSchema,
   PLACEHOLDER_PATTERN,
+  OUT_PLACEHOLDER_PATTERN,
   STATE_PLACEHOLDER_PATTERN,
   getVariable,
   guardsOf,
@@ -147,6 +148,9 @@ type Ctx = {
   /** While generating a component body: the node that receives the instance's `child`/`children`. */
   slots: Map<string, { param: string; list: boolean }>;
   usedComponents: Set<string>;
+  /** While a flow is generated: its generator and the call results visible so far (for `{{out.name}}` / `{{event}}` in texts). */
+  flowGen: FlowGen | null;
+  flowScope: ReadonlyMap<string, string> | null;
   /** The file being generated navigates with go_router (imports it). */
   usesRouter: boolean;
   /** Extra import directives of the file being generated (`import 'package:http/http.dart' as http;`), from flow blocks. */
@@ -666,7 +670,7 @@ function flowOperand(g: FlowGen, op: Operand, outputs: ReadonlyMap<string, FlowT
   switch (op.type) {
     case "value":
       return typeof op.value === "string"
-        ? { expr: printExpr(dartString(op.value), 0, 0), type: "string" }
+        ? { expr: printExpr(itemString(op.value, g.ctx, g.nodeId), 0, 0), type: "string" } // `{{state.x}}`, `{{out.y}}` and `{{event}}` work in typed text too
         : typeof op.value === "boolean"
           ? { expr: String(op.value), type: "bool" }
           : { expr: printExpr(dartNumber(op.value), 0, 0), type: Number.isInteger(op.value) ? "int" : "double" };
@@ -708,6 +712,10 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
   const scope = new Map(outputs);
   let guard = startGuard;
   const emit = (line: string) => out.push(`${pad(level)}${line}`);
+  const previousGen = g.ctx.flowGen;
+  const previousScope = g.ctx.flowScope;
+  g.ctx.flowGen = g;
+  g.ctx.flowScope = scope;
   for (const step of steps) {
     // After an await the widget may be gone: check before touching `context`/`ref` again.
     if (guard && step.type !== "wait" && step.type !== "terminate") {
@@ -1034,6 +1042,8 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         break;
     }
   }
+  g.ctx.flowGen = previousGen;
+  g.ctx.flowScope = previousScope;
   return { lines: out, guard };
 }
 
@@ -1046,6 +1056,8 @@ function genFlow(flow: AnyFlow, signature: ActionSignature, ctx: Ctx, nodeId: st
   if (orphans.length > 0) diagnose(ctx, "info", "codegen/flow-orphans", `${orphans.length} node${orphans.length === 1 ? "" : "s"} in a flow are not connected to Start and are not exported.`, nodeId);
   const used = new Set<string>();
   const scan = (v: unknown) => {
+    // A result used only inside a text (`{{out.reply}}`) must be kept too.
+    if (typeof v === "string") for (const m of v.matchAll(new RegExp(OUT_PLACEHOLDER_PATTERN.source, "g"))) used.add(m[1]);
     if (Array.isArray(v)) v.forEach(scan);
     else if (typeof v === "object" && v !== null) {
       const r = v as Record<string, unknown>;
@@ -1094,13 +1106,24 @@ function actionExpr(action: Action | undefined, signature: ActionSignature, fall
 function itemString(text: string, ctx: Ctx, nodeId: string, encode = false): DartExpr {
   const scope = ctx.rowScope;
   const hasState = new RegExp(STATE_PLACEHOLDER_PATTERN.source).test(text);
-  const hasField = (scope !== null || ctx.screenParams.size > 0) && new RegExp(PLACEHOLDER_PATTERN.source).test(text);
-  if (!hasState && !hasField) return dartString(text);
+  const hasOut = ctx.flowGen !== null && new RegExp(OUT_PLACEHOLDER_PATTERN.source).test(text);
+  const hasField = (scope !== null || ctx.screenParams.size > 0 || ctx.flowGen !== null) && new RegExp(PLACEHOLDER_PATTERN.source).test(text);
+  if (!hasState && !hasField && !hasOut) return dartString(text);
   const literal = (part: string) => (printExpr(dartString(part), 0, 0) as string).slice(1, -1);
   let out = "";
   let last = 0;
-  for (const m of text.matchAll(new RegExp(`${STATE_PLACEHOLDER_PATTERN.source}|${PLACEHOLDER_PATTERN.source}`, "g"))) {
+  for (const m of text.matchAll(new RegExp(`${STATE_PLACEHOLDER_PATTERN.source}|${PLACEHOLDER_PATTERN.source}|${hasOut ? OUT_PLACEHOLDER_PATTERN.source : "(?!)()"}`, "g"))) {
     out += literal(text.slice(last, m.index));
+    if (m[3] !== undefined) {
+      // `{{out.response}}`: the result of an earlier call or HTTP step of this flow.
+      if (ctx.flowScope?.has(m[3])) out += encode ? `\${Uri.encodeComponent(${m[3]}.toString())}` : `\${${m[3]}}`;
+      else {
+        diagnose(ctx, "warning", "codegen/unknown-result", `{{out.${m[3]}}} is not the result of an earlier step of this flow; exported as written.`, nodeId);
+        out += literal(m[0]);
+      }
+      last = (m.index ?? 0) + m[0].length;
+      continue;
+    }
     if (m[1] !== undefined && m[2] === undefined) {
       // `{{state.name}}`: the variable's current value (rebuilds the widget when it changes).
       const variable = claimVariable(ctx, variablesOf(ctx.doc).find((v) => v.name === m[1]), `{{state.${m[1]}}}`, nodeId);
@@ -1110,7 +1133,11 @@ function itemString(text: string, ctx: Ctx, nodeId: string, encode = false): Dar
     }
     // `{{field}}`: group 2. `encode`: the value goes into a URL path segment, so it is percent-encoded at run time.
     const field = m[2];
-    if (scope?.fields.has(field)) out += encode ? `\${Uri.encodeComponent(${scope.rows}[${scope.index}]['${field}']!)}` : `\${${scope.rows}[${scope.index}]['${field}']}`;
+    if (field === "event" && ctx.flowGen && !scope?.fields.has(field) && !ctx.screenParams.has(field)) {
+      // `{{event}}`: the value of the widget's event (text typed, switch state…).
+      const ev = eventOperand(ctx.flowGen);
+      out += ev ? (encode ? `\${Uri.encodeComponent(${ev.expr}.toString())}` : `\${${ev.expr}}`) : literal(m[0]);
+    } else if (scope?.fields.has(field)) out += encode ? `\${Uri.encodeComponent(${scope.rows}[${scope.index}]['${field}']!)}` : `\${${scope.rows}[${scope.index}]['${field}']}`;
     else if (ctx.screenParams.has(field)) {
       // A bare `$id` reads better than `${id}` unless an identifier character follows.
       const next = text[(m.index ?? 0) + m[0].length] ?? "";
@@ -2517,6 +2544,8 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     flowImports: new Set(),
     flowPackages: new Set(),
     usesJson: false,
+    flowGen: null,
+    flowScope: null,
     usesForm: false,
     usesSyncedText: false,
     routes: routePaths(doc, names.screens),

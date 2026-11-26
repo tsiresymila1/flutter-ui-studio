@@ -74,6 +74,9 @@ export const getVariable = (doc: ProjectDocument, id: string): StateVariable | u
 /* ------------------------------------------------------------ placeholders */
 
 /** `{{state.name}}` in `Text.text` and `Button.label`; the `state.` prefix keeps it apart from list-item `{{field}}`s. */
+/** `{{out.response}}` in a flow's texts: the result of an earlier call/HTTP step (`{{event}}` is the widget's event value). */
+export const OUT_PLACEHOLDER_PATTERN = /\{\{\s*out\.([a-z][A-Za-z0-9]*)\s*\}\}/g;
+
 export const STATE_PLACEHOLDER_PATTERN = /\{\{\s*state\.([a-z][A-Za-z0-9]*)\s*\}\}/g;
 
 export function statePlaceholderNames(text: string): string[] {

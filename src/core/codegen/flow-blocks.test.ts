@@ -169,3 +169,24 @@ describe("secure storage", () => {
     expect(pubspec).toContain("  flutter_secure_storage: any");
   });
 });
+
+describe("placeholders in flow texts", () => {
+  it("{{state.x}}, {{out.name}} and {{event}} work in snackbars, dialogs and typed text operands", () => {
+    const doc = base();
+    const steps: Step[] = [
+      { type: "http", method: "GET", url: text("https://api.test/users/{{state.token}}"), output: { name: "reply" }, status: { name: "code" } },
+      { type: "snackbar", message: "Got {{out.reply}} ({{out.code}}) for {{state.token}}" },
+      { type: "snackbar", message: "Missing {{out.nothing}}" },
+    ];
+    const withFlow2 = withFlow(doc, steps);
+    const { home, out } = gen2(withFlow2);
+    expect(home).toContain("Uri.parse('https://api.test/users/${ref.read(tokenProvider)}')");
+    expect(home).toContain("Got ${reply} (${code}) for ${ref.read(tokenProvider)}");
+    expect(out.diagnostics.some((d) => d.code === "codegen/unknown-result")).toBe(true);
+  });
+});
+
+function gen2(doc: ProjectDocument) {
+  const out = generateDart(doc, { project: true });
+  return { out, home: out.files.find((x) => x.path === "lib/features/home/presentation/home_screen.dart")?.content ?? "" };
+}

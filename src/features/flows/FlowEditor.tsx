@@ -40,6 +40,7 @@ import {
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { useVisibleVariables } from "@/features/inspector/variables";
 import { DraftInput } from "./fields";
+import { SuggestContext } from "@/features/inspector/suggest";
 import { NodeForm, KIND_LABEL, type FlowCtx } from "./NodeForm";
 import { ALL_KINDS, FlowEditorContext, KIND_GROUPS, KIND_ICON, nodeTypes, portLabel, type StartNodeType, type StepNodeType } from "./nodes";
 import type { OperandScope } from "./fields";
@@ -352,7 +353,9 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
                     <Trash2 size={13} aria-hidden />
                   </button>
                 </div>
-                <NodeForm key={selectedNode.id} body={selectedNode.body} ctx={ctx} outputs={outputsBefore(flow, selectedNode.id)} onChange={(body) => apply(updateBody(flow, selectedNode.id, body))} />
+                <SuggestContext.Provider value={{ extra: [...outputsBefore(flow, selectedNode.id).map((o) => ({ id: `out:${o.name}`, group: "Result", label: o.name, token: `{{out.${o.name}}}`, hint: o.type })), ...(event ? [{ id: "event", group: "Event", label: "event", token: "{{event}}", hint: "value of the event" }] : [])] }}>
+                  <NodeForm key={selectedNode.id} body={selectedNode.body} ctx={ctx} outputs={outputsBefore(flow, selectedNode.id)} onChange={(body) => apply(updateBody(flow, selectedNode.id, body))} />
+                </SuggestContext.Provider>
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-[var(--studio-muted)]">

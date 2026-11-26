@@ -12,6 +12,7 @@ import {
   type StateVariableType,
 } from "@/core/document";
 import { HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS } from "@/core/document";
+import { SuggestInput } from "@/features/inspector/suggest";
 import { SimpleSelect } from "@/components/ui/select";
 import { ConditionEditor, DraftInput, OperandEditor, VALUE_TYPE_OPTIONS, type OperandScope } from "./fields";
 
@@ -287,8 +288,8 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
     case "snackbar":
       return (
         <Field label="Message">
-          <input className="studio-input h-7" aria-label="Message" value={body.message} onChange={(e) => onChange({ ...body, message: e.target.value })} placeholder="Message" />
-          <p className="text-[11px] text-[var(--studio-muted)]">Use {"{{state.name}}"} to show a variable.</p>
+          <SuggestInput className="studio-input h-7" aria-label="Message" value={body.message} onValueChange={(message) => onChange({ ...body, message })} placeholder="Message (# for values)" />
+          <p className="text-[11px] text-[var(--studio-muted)]">Type # to insert a variable or a result: {"{{state.name}}"}, {"{{out.response}}"}.</p>
         </Field>
       );
     case "wait":
@@ -301,10 +302,10 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
       return (
         <div className="grid gap-3">
           <Field label="Title">
-            <input className="studio-input h-7" aria-label="Dialog title" maxLength={120} value={body.title} onChange={(e) => onChange({ ...body, title: e.target.value })} />
+            <SuggestInput className="studio-input h-7" aria-label="Dialog title" maxLength={120} value={body.title} onValueChange={(title) => onChange({ ...body, title })} />
           </Field>
           <Field label="Message">
-            <textarea className="studio-input min-h-[56px] py-1" aria-label="Dialog message" maxLength={500} value={body.message ?? ""} onChange={(e) => onChange(withOptional(body, "message", e.target.value))} />
+            <SuggestInput multiline className="studio-input min-h-[56px] py-1" aria-label="Dialog message" maxLength={500} value={body.message ?? ""} onValueChange={(v) => onChange(withOptional(body, "message", v))} />
           </Field>
           <Field label="Confirm button">
             <input className="studio-input h-7" aria-label="Confirm button label" maxLength={30} placeholder="OK" value={body.confirmLabel ?? ""} onChange={(e) => onChange(withOptional(body, "confirmLabel", e.target.value))} />
@@ -319,10 +320,10 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
       return (
         <div className="grid gap-3">
           <Field label="Title">
-            <input className="studio-input h-7" aria-label="Sheet title" maxLength={120} placeholder="No title" value={body.title ?? ""} onChange={(e) => onChange(withOptional(body, "title", e.target.value))} />
+            <SuggestInput className="studio-input h-7" aria-label="Sheet title" maxLength={120} placeholder="No title" value={body.title ?? ""} onValueChange={(v) => onChange(withOptional(body, "title", v))} />
           </Field>
           <Field label="Message">
-            <textarea className="studio-input min-h-[56px] py-1" aria-label="Sheet message" maxLength={500} value={body.message} onChange={(e) => onChange({ ...body, message: e.target.value })} />
+            <SuggestInput multiline className="studio-input min-h-[56px] py-1" aria-label="Sheet message" maxLength={500} value={body.message} onValueChange={(message) => onChange({ ...body, message })} />
           </Field>
           <p className="text-[11px] text-[var(--studio-muted)]">Slides up from the bottom. The flow continues once the sheet is closed.</p>
         </div>
