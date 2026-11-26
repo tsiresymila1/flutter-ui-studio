@@ -6,6 +6,7 @@ import { addVariable, deleteVariable, updateVariable } from "@/core/commands";
 import { STATE_VARIABLE_TYPES, countVariableUses, defaultInitial, variablesOf, type StateScope, type StateVariable, type StateVariableType } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
 import { PanelHeader } from "@/shared/ui";
+import { FunctionsSection } from "./FunctionsSection";
 import { selectDoc, useEditorStore } from "./store";
 
 const TYPE_LABELS: Record<StateVariableType, string> = { string: "Text", int: "Integer", double: "Decimal", bool: "Yes/No" };
@@ -70,12 +71,14 @@ export function StatePanel() {
 
   return (
     <div className="flex h-full flex-col">
-      <PanelHeader title="State">
-        <button type="button" className="studio-btn studio-btn-border" onClick={() => run((d) => addVariable(d, { name: nextName(), type: "string" }))}>
-          <Plus size={13} aria-hidden /> Add
-        </button>
-      </PanelHeader>
+      <PanelHeader title="Logic" />
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="studio-section-title">Variables</h3>
+          <button type="button" className="studio-btn studio-btn-border" aria-label="Add variable" onClick={() => run((d) => addVariable(d, { name: nextName(), type: "string" }))}>
+            <Plus size={13} aria-hidden /> Add
+          </button>
+        </div>
         {variables.length === 0 && (
           <p className="text-xs leading-relaxed text-[var(--studio-muted)]">
             Variables hold values your app reads and changes. Bind a TextField, Switch, Checkbox, Slider or RadioGroup to one, show it in a Text with <code>{"{{state.name}}"}</code>, pass it to a function, or change it with a <b>Set variable</b> action. They export as Riverpod providers.
@@ -118,6 +121,7 @@ export function StatePanel() {
             );
           })}
         </ul>
+        <FunctionsSection />
       </div>
     </div>
   );

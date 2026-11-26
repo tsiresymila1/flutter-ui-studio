@@ -1,10 +1,10 @@
 import 'package:go_router/go_router.dart';
 
-import '../screens/details_screen.dart';
-import '../screens/product_screen.dart';
-import '../screens/profile_screen.dart';
-import '../screens/settings_screen.dart';
-import '../screens/showcase_screen.dart';
+import '../../features/details/presentation/details_screen.dart';
+import '../../features/product/presentation/product_screen.dart';
+import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/showcase/presentation/showcase_screen.dart';
 
 /// One route per screen; the first screen is the home route. Screens whose path extends another screen's are nested.
 final GoRouter appRouter = GoRouter(

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../actions/app_actions.dart';
-import '../theme/app_tokens.dart';
+import '../../core/theme/app_tokens.dart';
+import '../actions/shared_actions.dart';
 
-class ProductCard extends StatelessWidget {
+class ProductCard extends ConsumerWidget {
   const ProductCard({
     super.key,
     this.title = 'Product',
@@ -54,7 +55,7 @@ class ProductCard extends StatelessWidget {
   final VoidCallback? onBuy2;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Container(
       width: width,
       padding: inset,
@@ -81,7 +82,7 @@ class ProductCard extends StatelessWidget {
             style: TextStyle(fontSize: priceSize, color: AppColors.primary),
           ),
           FilledButton.icon(
-            onPressed: buyEnabled ? onBuy2 ?? (onBuy) : null,
+            onPressed: buyEnabled ? onBuy2 ?? (() => onBuy(ref)) : null,
             icon: Icon(Icons.shopping_cart),
             label: Text('Buy'),
           ),

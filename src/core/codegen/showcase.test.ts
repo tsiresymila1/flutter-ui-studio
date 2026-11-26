@@ -22,22 +22,23 @@ describe("showcase project", () => {
 
   it("matches the golden screen and component files", async () => {
     const doc = createShowcaseProject();
-    await expect(file(doc, "lib/screens/showcase_screen.dart")).toMatchFileSnapshot("./__golden__/showcase_screen.dart");
-    await expect(file(doc, "lib/widgets/product_card.dart")).toMatchFileSnapshot("./__golden__/product_card.dart");
-    await expect(file(doc, "lib/widgets/info_panel.dart")).toMatchFileSnapshot("./__golden__/info_panel.dart");
-    await expect(file(doc, "lib/widgets/frame.dart")).toMatchFileSnapshot("./__golden__/frame.dart");
-    await expect(file(doc, "lib/screens/product_screen.dart")).toMatchFileSnapshot("./__golden__/product_screen.dart");
-    await expect(file(doc, "lib/screens/details_screen.dart")).toMatchFileSnapshot("./__golden__/details_screen.dart");
-    await expect(file(doc, "lib/router/app_router.dart")).toMatchFileSnapshot("./__golden__/app_router.dart");
-    await expect(file(doc, "lib/theme/app_theme.dart")).toMatchFileSnapshot("./__golden__/app_theme.dart");
+    await expect(file(doc, "lib/features/showcase/presentation/showcase_screen.dart")).toMatchFileSnapshot("./__golden__/showcase_screen.dart");
+    await expect(file(doc, "lib/shared/widgets/product_card.dart")).toMatchFileSnapshot("./__golden__/product_card.dart");
+    await expect(file(doc, "lib/shared/widgets/info_panel.dart")).toMatchFileSnapshot("./__golden__/info_panel.dart");
+    await expect(file(doc, "lib/shared/widgets/frame.dart")).toMatchFileSnapshot("./__golden__/frame.dart");
+    await expect(file(doc, "lib/features/product/presentation/product_screen.dart")).toMatchFileSnapshot("./__golden__/product_screen.dart");
+    await expect(file(doc, "lib/features/details/presentation/details_screen.dart")).toMatchFileSnapshot("./__golden__/details_screen.dart");
+    await expect(file(doc, "lib/core/router/app_router.dart")).toMatchFileSnapshot("./__golden__/app_router.dart");
+    await expect(file(doc, "lib/core/theme/app_theme.dart")).toMatchFileSnapshot("./__golden__/app_theme.dart");
     await expect(file(doc, "lib/app.dart")).toMatchFileSnapshot("./__golden__/app.dart");
-    await expect(file(doc, "lib/actions/app_actions.dart")).toMatchFileSnapshot("./__golden__/app_actions.dart");
+    await expect(file(doc, "lib/features/showcase/application/showcase_actions.dart")).toMatchFileSnapshot("./__golden__/showcase_actions.dart");
+    await expect(file(doc, "lib/shared/actions/shared_actions.dart")).toMatchFileSnapshot("./__golden__/shared_actions.dart");
     await expect(file(doc, "flutter_ui_studio_manifest.json")).toMatchFileSnapshot("./__golden__/showcase_manifest.json");
   });
 
   it("emits a component class with typed, defaulted constructor parameters", () => {
-    const src = file(createShowcaseProject(), "lib/widgets/product_card.dart");
-    expect(src).toContain("class ProductCard extends StatelessWidget");
+    const src = file(createShowcaseProject(), "lib/shared/widgets/product_card.dart");
+    expect(src).toContain("class ProductCard extends ConsumerWidget");
     expect(src).toContain("this.title = 'Product'");
     expect(src).toContain("final String title;");
     expect(src).toContain("final double priceSize;");
@@ -53,8 +54,8 @@ describe("showcase project", () => {
   });
 
   it("passes only the overridden parameters at the call site", () => {
-    const src = file(createShowcaseProject(), "lib/screens/showcase_screen.dart");
-    expect(src).toContain("import '../widgets/product_card.dart';");
+    const src = file(createShowcaseProject(), "lib/features/showcase/presentation/showcase_screen.dart");
+    expect(src).toContain("import '../../../shared/widgets/product_card.dart';");
     expect(src).toContain("title: 'Headphones'");
     expect(src).toContain("background: AppColors.surface");
     expect(src).toContain("width: double.infinity");
@@ -66,7 +67,7 @@ describe("showcase project", () => {
     const inst = doc.screens[0].root.children.find((c) => c.id === "s-inst");
     if (!inst || inst.type !== "ComponentInstance") throw new Error("missing instance");
     inst.props.overrides.title = "it's ${evil}";
-    expect(file(doc, "lib/screens/showcase_screen.dart")).toContain("title: 'it\\'s \\${evil}'");
+    expect(file(doc, "lib/features/showcase/presentation/showcase_screen.dart")).toContain("title: 'it\\'s \\${evil}'");
   });
 
   it("reports a missing component instead of emitting broken Dart", () => {
@@ -80,7 +81,7 @@ describe("showcase project", () => {
     const doc = createShowcaseProject();
     doc.components.push({ ...structuredClone(doc.components[0]), id: "cmp_2", exposedProps: [], root: { ...structuredClone(doc.components[0].root), id: "pc2-root", children: [] } });
     const paths = generateDart(doc).files.map((f) => f.path);
-    expect(paths).toContain("lib/widgets/product_card.dart");
-    expect(paths).toContain("lib/widgets/product_card2.dart");
+    expect(paths).toContain("lib/shared/widgets/product_card.dart");
+    expect(paths).toContain("lib/shared/widgets/product_card2.dart");
   });
 });

@@ -63,8 +63,8 @@ describe("generateDart", () => {
     const result = generateDart(createSampleProject());
     expect(result.diagnostics).toEqual([]);
     const byPath = Object.fromEntries(result.files.map((f) => [f.path, f.content]));
-    await expect(byPath["lib/screens/home_screen.dart"]).toMatchFileSnapshot("./__golden__/home_screen.dart");
-    await expect(byPath["lib/theme/app_tokens.dart"]).toMatchFileSnapshot("./__golden__/app_tokens.dart");
+    await expect(byPath["lib/features/home/presentation/home_screen.dart"]).toMatchFileSnapshot("./__golden__/home_screen.dart");
+    await expect(byPath["lib/core/theme/app_tokens.dart"]).toMatchFileSnapshot("./__golden__/app_tokens.dart");
     await expect(byPath["flutter_ui_studio_manifest.json"]).toMatchFileSnapshot("./__golden__/manifest.json");
   });
 
@@ -118,7 +118,7 @@ describe("generateDart", () => {
     const doc = JSON.parse(JSON.stringify(createSampleProject())) as ProjectDocument;
     doc.screens.push({ ...JSON.parse(JSON.stringify(doc.screens[0])), id: "scr_2", root: { ...doc.screens[0].root, id: "r2", children: [] } });
     const paths = generateDart(doc).files.map((f) => f.path);
-    expect(paths).toContain("lib/screens/home_screen.dart");
-    expect(paths).toContain("lib/screens/home_screen2.dart");
+    expect(paths).toContain("lib/features/home/presentation/home_screen.dart");
+    expect(paths).toContain("lib/features/home_screen2/presentation/home_screen2.dart");
   });
 });

@@ -6,9 +6,12 @@ import {
   PLACEHOLDER_PATTERN,
   STATE_PLACEHOLDER_PATTERN,
   getVariable,
+  functionHomes,
+  functionsOf,
   variableDartType,
   variablesOf,
   routeParams,
+  type FunctionHome,
   type StateVariable,
   type DataSet,
   colorValueSchema,
@@ -32,7 +35,8 @@ import {
   type WidgetNode,
   type BoxDecoration,
 } from "@/core/document";
-import { RIVERPOD_IMPORT, STATE_IMPORT, generateStateFile, providerName, stateLiteral } from "./state";
+import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
+import { RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, stateLiteral } from "./state";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
   CLIP,
@@ -76,13 +80,7 @@ export type AssetExport = { assetId: string; path: string; mimeType: string };
 export type GenerateResult = { files: ExportFile[]; assets: AssetExport[]; diagnostics: Diagnostic[] };
 
 const MATERIAL_IMPORT = "package:flutter/material.dart";
-const TOKENS_PATH = "lib/theme/app_tokens.dart";
 const GO_ROUTER_IMPORT = "package:go_router/go_router.dart";
-const ROUTER_PATH = "lib/router/app_router.dart";
-const THEME_PATH = "lib/theme/app_theme.dart";
-const APP_PATH = "lib/app.dart";
-const ACTIONS_PATH = "lib/actions/app_actions.dart";
-const ACTIONS_IMPORT = "../actions/app_actions.dart";
 const GENERATOR = "Flutter UI Studio";
 
 /** Dart parameter list of a generated action function. */
@@ -141,11 +139,21 @@ type Ctx = {
   assetPaths: Map<string, string>;
   /** Some widget uses `Image.asset`, so the manifest/README mention the assets folder. */
   assetsUsed: Set<string>;
-  /** The file being generated calls generated action stubs. */
-  usesActions: boolean;
+  /** The file being generated calls functions: the actions files it imports. */
+  actionFiles: Set<string>;
   /** The file reads or writes state: it imports Riverpod and its widget is a `ConsumerWidget` (`ref` is in scope). */
   usesState: boolean;
-  /** Every named function an action calls, with the Dart parameter type it must accept. Becomes `lib/actions/app_actions.dart`. */
+  /** State files the file being generated imports. */
+  stateFiles: Set<string>;
+  /** Path of the file being generated (relative imports are computed from it). */
+  currentPath: string;
+  /** Screen id → feature directory; screen id → file path; component id → file path. */
+  features: Map<string, string>;
+  screenPaths: Map<string, string>;
+  componentPaths: Map<string, string>;
+  /** Where each called function is exported (feature of its only caller, or shared). */
+  homes: Map<string, FunctionHome>;
+  /** Every named function an action calls, with the Dart parameters (after `WidgetRef ref`) it must accept. Becomes the actions files. */
   actionStubs: Map<string, ActionSignature>;
   classNames: Map<string, string>;
   params: Map<string, ParamSpec[]>;
@@ -176,7 +184,13 @@ function claimVariable(ctx: Ctx, found: StateVariable | undefined, label: string
     return null;
   }
   ctx.usesState = true;
+  ctx.stateFiles.add(stateFileOf(found, ctx.features));
   return found;
+}
+/** The actions file a function is exported to. */
+function actionsPathOf(home: FunctionHome | undefined, ctx: Ctx): string {
+  const feature = home?.type === "feature" ? ctx.features.get(home.screenId) : undefined;
+  return feature ? featureActionsPath(feature) : SHARED_ACTIONS_PATH;
 }
 const readState = (v: StateVariable, mode: "watch" | "read"): string => `ref.${mode}(${providerName(v)})`;
 const writeState = (v: StateVariable, valueExpr: string): string => `ref.read(${providerName(v)}.notifier).set(${valueExpr})`;
@@ -402,10 +416,11 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
       } else {
         ctx.actionStubs.set(action.name, full);
       }
-      ctx.usesActions = true;
-      const callArgs = [...(signature === "" ? [] : ["value"]), ...literals].join(", ");
-      // Without literal arguments a tear-off is enough; with them, a closure forwards the event value first.
-      return { call: `${action.name}(${callArgs})`, tearOff: args.length === 0 ? action.name : undefined };
+      // The function takes `ref` first, so the call site needs it: the widget becomes a `ConsumerWidget`.
+      ctx.usesState = true;
+      ctx.actionFiles.add(actionsPathOf(ctx.homes.get(action.name), ctx));
+      const callArgs = ["ref", ...(signature === "" ? [] : ["value"]), ...literals].join(", ");
+      return { call: `${action.name}(${callArgs})` };
     }
   }
 }
@@ -1070,17 +1085,18 @@ function uniqueClassNames(doc: ProjectDocument): { screens: Map<string, string>;
   return { screens, components };
 }
 
-/** `import` block: Material first, then a blank line and sorted relative imports. */
-function importBlock(ctx: Ctx, fromDir: "screens" | "widgets"): string[] {
-  const relative: string[] = [];
-  if (ctx.usesTokens) relative.push("../theme/app_tokens.dart");
+/** `import` block: Material first, then a blank line and sorted relative imports (computed from the file being generated). */
+function importBlock(ctx: Ctx): string[] {
+  const targets = new Set<string>();
+  if (ctx.usesTokens) targets.add(TOKENS_PATH);
   for (const id of ctx.usedComponents) {
-    const file = `${toSnakeCase(ctx.classNames.get(id) ?? "")}.dart`;
-    relative.push(fromDir === "widgets" ? file : `../widgets/${file}`);
+    const path = ctx.componentPaths.get(id);
+    if (path) targets.add(path);
   }
-  if (ctx.usesActions) relative.push(ACTIONS_IMPORT);
-  if (ctx.usesState) relative.push(STATE_IMPORT);
-  relative.sort();
+  ctx.actionFiles.forEach((p) => targets.add(p));
+  ctx.stateFiles.forEach((p) => targets.add(p));
+  targets.delete(ctx.currentPath);
+  const relative = [...targets].map((t) => relativeImport(ctx.currentPath, t)).sort();
   const lines = [...(ctx.usesConvert ? ["import 'dart:convert';"] : []), `import '${MATERIAL_IMPORT}';`];
   if (ctx.usesState) lines.push(`import '${RIVERPOD_IMPORT}';`);
   if (ctx.usesRouter) lines.push(`import '${GO_ROUTER_IMPORT}';`);
@@ -1088,7 +1104,8 @@ function importBlock(ctx: Ctx, fromDir: "screens" | "widgets"): string[] {
   return lines;
 }
 
-function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string }): void {
+function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string }, path: string): void {
+  ctx.currentPath = path;
   ctx.screenId = owner.screenId ?? "";
   ctx.componentId = owner.componentId;
   ctx.usesTokens = false;
@@ -1099,8 +1116,9 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string })
   ctx.rowDepth = 0;
   ctx.screenParams = new Set();
   ctx.usesConvert = false;
-  ctx.usesActions = false;
+  ctx.actionFiles = new Set();
   ctx.usesState = false;
+  ctx.stateFiles = new Set();
 }
 
 function iconExpr(icon: string, ctx?: Ctx, nodeId?: string, extra: { color?: ColorValue; size?: number } = {}): DartExpr {
@@ -1218,7 +1236,8 @@ function genDrawer(screen: ScreenDocument, drawer: NonNullable<NonNullable<Scree
 }
 
 function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx): ExportFile {
-  beginFile(ctx, { screenId: screen.id });
+  const path = ctx.screenPaths.get(screen.id) ?? screenPath("screen", className);
+  beginFile(ctx, { screenId: screen.id }, path);
   ctx.bindings = null;
   const params = routeParams(ctx.routes.get(screen.id) ?? "");
   ctx.screenParams = new Set(params);
@@ -1241,7 +1260,7 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
   const content = [
-    ...importBlock(ctx, "screens"),
+    ...importBlock(ctx),
     "",
     `class ${className} extends ${ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     // Route parameters (`/product/:id`) arrive as required `String` fields, filled by the router.
@@ -1255,11 +1274,12 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     "",
     ...ctx.dataDecls.flatMap((d) => [d, ""]),
   ].join("\n");
-  return { path: `lib/screens/${toSnakeCase(className)}.dart`, content };
+  return { path, content };
 }
 
 function generateComponentFile(component: ComponentDefinition, className: string, specs: ParamSpec[], ctx: Ctx): ExportFile {
-  beginFile(ctx, { componentId: component.id });
+  const path = ctx.componentPaths.get(component.id) ?? componentPath(className);
+  beginFile(ctx, { componentId: component.id }, path);
   ctx.bindings = new Map(specs.map((s) => [bindKey(s.nodeId, s.path), s.name]));
   const slot = slotTarget(component);
   // Every slot node and the constructor parameter that feeds it: `children`/`child` for the default slot, the slot's name otherwise.
@@ -1310,7 +1330,7 @@ function generateComponentFile(component: ComponentDefinition, className: string
   ];
 
   const content = [
-    ...importBlock(ctx, "widgets"),
+    ...importBlock(ctx),
     "",
     `class ${className} extends ${ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     ...ctor,
@@ -1324,7 +1344,7 @@ function generateComponentFile(component: ComponentDefinition, className: string
     "",
     ...ctx.dataDecls.flatMap((d) => [d, ""]),
   ].join("\n");
-  return { path: `lib/widgets/${toSnakeCase(className)}.dart`, content };
+  return { path, content };
 }
 
 const IMAGE_EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
@@ -1365,10 +1385,8 @@ function routePaths(doc: ProjectDocument, screenNames: Map<string, string>): Map
   return paths;
 }
 
-const screenFile = (className: string | undefined) => `${toSnakeCase(className ?? "")}.dart`;
-
 function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
-  const imports = doc.screens.map((s) => `import '../screens/${screenFile(screenNames.get(s.id))}';`).sort();
+  const imports = doc.screens.map((s) => `import '${relativeImport(ROUTER_PATH, ctx.screenPaths.get(s.id) ?? "")}';`).sort();
   const pathOf = (s: ScreenDocument) => ctx.routes.get(s.id) ?? "/";
   // A screen whose path extends another screen's path (`/settings` → `/settings/profile`) nests under it, so
   // `context.go('/settings/profile')` builds the stack `/settings` → profile, as go_router intends.
@@ -1456,7 +1474,7 @@ function minFlutter(ctx: Ctx): string {
 /** Dart SDK shipped with a Flutter version (the pubspec constraint). */
 const DART_FOR_FLUTTER: [number, string][] = [[3.32, "3.8.0"], [3.27, "3.6.0"], [3.1, "3.0.0"]];
 
-function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: boolean, flutterMin: string, withState: boolean): ExportFile {
+function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: boolean, flutterMin: string, withState: boolean, extraPackages: readonly string[]): ExportFile {
   const sdk = DART_FOR_FLUTTER.find(([f]) => Number(flutterMin) >= f)?.[1] ?? "3.0.0";
   const lines = [
     `name: ${dartPackageName(doc.name)}`,
@@ -1473,6 +1491,7 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
     "    sdk: flutter",
     ...(withState ? ["  flutter_riverpod: ^3.0.0"] : []),
     ...(withRouter ? ["  go_router: ^14.6.0"] : []),
+    ...extraPackages.map((p) => `  ${p}: any`),
     "",
     "dev_dependencies:",
     "  flutter_test:",
@@ -1488,12 +1507,12 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
   return { path: "pubspec.yaml", content: lines.join("\n") };
 }
 
-function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames: Map<string, string>, withState: boolean): ExportFile {
+function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, screenNames: Map<string, string>, withState: boolean): ExportFile {
   const theme = doc.theme.app;
   const home = doc.screens[0];
   const imports = [
-    ...(withRouter ? ["router/app_router.dart"] : [`screens/${screenFile(screenNames.get(home.id))}`]),
-    ...(theme ? ["theme/app_theme.dart"] : []),
+    relativeImport(APP_PATH, withRouter ? ROUTER_PATH : (ctx.screenPaths.get(home.id) ?? "")),
+    ...(theme ? [relativeImport(APP_PATH, THEME_PATH)] : []),
   ].sort();
   const args = [
     `      title: ${printExpr(dartString(doc.name), 6, 6 + "title: ".length)},`,
@@ -1522,16 +1541,61 @@ function generateAppFile(doc: ProjectDocument, withRouter: boolean, screenNames:
   return { path: APP_PATH, content };
 }
 
-function generateActionsFile(stubs: Map<string, ActionSignature>): ExportFile {
-  const lines = [
-    "// Functions called by widget actions. Implement them here or move the logic into your own code.",
-    "// This file is regenerated on every export: copy your implementations out before exporting again.",
-    "",
-  ];
-  for (const [name, signature] of [...stubs].sort(([a], [b]) => a.localeCompare(b))) {
-    lines.push(`void ${name}(${signature}) {`, `  // TODO: implement ${name}`, "}", "");
+/** Re-indents a function body to two spaces: common indentation removed, blank edges trimmed. */
+function indentBody(body: string): string[] {
+  const lines = body.replace(/\r\n?/g, "\n").split("\n");
+  while (lines.length && lines[0].trim() === "") lines.shift();
+  while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
+  const margin = Math.min(...lines.filter((l) => l.trim() !== "").map((l) => /^\s*/.exec(l)?.[0].length ?? 0), Infinity);
+  return lines.map((l) => (l.trim() === "" ? "" : `  ${l.slice(Number.isFinite(margin) ? margin : 0).trimEnd()}`));
+}
+
+/** Packages a function imports (`package:http/…` → `http`), without the ones the project already declares. */
+function importedPackages(doc: ProjectDocument): string[] {
+  const own = dartPackageName(doc.name);
+  const found = new Set<string>();
+  for (const f of functionsOf(doc)) {
+    for (const uri of f.imports ?? []) {
+      const m = /^package:([a-z][a-z0-9_]*)\//.exec(uri);
+      if (m && !["flutter", "flutter_test", "flutter_riverpod", "go_router", own].includes(m[1])) found.add(m[1]);
+    }
   }
-  return { path: ACTIONS_PATH, content: lines.join("\n") };
+  return [...found].sort();
+}
+
+/**
+ * One actions file per feature (plus `shared_actions.dart`): every called function, with its Dart body when the project
+ * defines one (a TODO stub otherwise). A defined function nobody calls is exported to the shared file so its body is never lost.
+ */
+function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
+  const defs = new Map(functionsOf(doc).map((f) => [f.name, f]));
+  const byFile = new Map<string, string[]>();
+  const place = (name: string, path: string) => byFile.set(path, [...(byFile.get(path) ?? []), name]);
+  for (const name of ctx.actionStubs.keys()) place(name, actionsPathOf(ctx.homes.get(name), ctx));
+  for (const f of functionsOf(doc)) {
+    if (ctx.actionStubs.has(f.name)) continue;
+    ctx.actionStubs.set(f.name, "");
+    place(f.name, SHARED_ACTIONS_PATH);
+    ctx.diagnostics.push({ severity: "info", code: "codegen/function-unused", message: `Function "${f.name}" is not called by any action; exported to ${SHARED_ACTIONS_PATH}.` });
+  }
+  const files: ExportFile[] = [];
+  for (const [path, names] of [...byFile].sort(([a], [b]) => a.localeCompare(b))) {
+    const own = [...ctx.features.values()].map((f) => featureActionsPath(f)).includes(path) ? path.replace("actions.dart", "state.dart") : null;
+    const bodies = names.sort().map((n) => defs.get(n)?.body ?? "").join("\n");
+    const stateImports = [SHARED_STATE_PATH, ...(own ? [own] : [])].filter((state) => declaredStateNames(doc, ctx.features, state).some((id) => new RegExp(`\\b${id}\\b`).test(bodies)));
+    const userImports = [...new Set(names.flatMap((n) => defs.get(n)?.imports ?? []))].sort();
+    const header = [...userImports.map((u) => `import '${u}';`), `import '${RIVERPOD_IMPORT}';`].sort();
+    const relative = stateImports.map((t) => `import '${relativeImport(path, t)}';`).sort();
+    const lines = ["// Functions called by widget actions. Written in Flutter UI Studio (Logic tab); exported with the project.", "", ...header, ...(relative.length ? ["", ...relative] : []), ""];
+    for (const name of names.sort()) {
+      const signature = ["WidgetRef ref", ctx.actionStubs.get(name) ?? ""].filter(Boolean).join(", ");
+      const def = defs.get(name);
+      const body = def ? indentBody(def.body) : [`  // TODO: implement ${name}`];
+      lines.push(`void ${name}(${signature}) {`, ...body, "}", "");
+    }
+    files.push({ path, content: lines.join("\n") });
+  }
+  return files;
 }
 
 function generateTokensFile(doc: ProjectDocument, ctx: Ctx): ExportFile {
@@ -1566,6 +1630,9 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   }));
   const names = uniqueClassNames(doc);
   const stubNames = callNames(doc);
+  const features = featureNames(names.screens);
+  const screenPaths = new Map(doc.screens.map((s) => [s.id, screenPath(features.get(s.id) ?? "screen", names.screens.get(s.id) ?? "Screen")]));
+  const componentPaths = new Map(doc.components.map((c) => [c.id, componentPath(names.components.get(c.id) ?? "Component")]));
   const ctx: Ctx = {
     doc,
     options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {} },
@@ -1588,8 +1655,14 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     routerUsed: false,
     assetPaths: assetPaths(doc),
     assetsUsed: new Set(),
-    usesActions: false,
+    actionFiles: new Set(),
     usesState: false,
+    stateFiles: new Set(),
+    currentPath: "",
+    features,
+    screenPaths,
+    componentPaths,
+    homes: functionHomes(doc),
     actionStubs: new Map(),
     classNames: names.components,
     params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),
@@ -1604,20 +1677,22 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
 
   const hasTokens = doc.theme.colors.length > 0 || doc.theme.textStyles.length > 0;
   if (hasTokens) files.push(generateTokensFile(doc, ctx));
-  const stateFile = generateStateFile(doc);
-  if (stateFile) files.push(stateFile);
-  const hasState = stateFile !== null;
-  // Riverpod 3 needs Dart 3.8 (Flutter 3.32).
+  const stateFiles = generateStateFiles(doc, features);
+  files.push(...stateFiles);
+  const actionFiles = generateActionFiles(doc, ctx);
+  files.push(...actionFiles);
+  // Riverpod 3 needs Dart 3.8 (Flutter 3.32). Functions take a `WidgetRef`, so they need it too.
+  const hasState = stateFiles.length > 0 || actionFiles.length > 0;
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
-  if (ctx.actionStubs.size > 0) files.push(generateActionsFile(ctx.actionStubs));
+  const extraPackages = importedPackages(doc);
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
   if (doc.theme.app) files.push(generateThemeFile(doc.theme.app));
-  if (withRouter || doc.theme.app || hasState || ctx.options.project) files.push(generateAppFile(doc, withRouter, names.screens, hasState));
+  if (withRouter || doc.theme.app || hasState || ctx.options.project) files.push(generateAppFile(doc, ctx, withRouter, names.screens, hasState));
   if (ctx.options.project) {
     files.push(
       { path: "lib/main.dart", content: "import 'package:flutter/material.dart';\n\nimport 'app.dart';\n\nvoid main() => runApp(const App());\n" },
-      generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState),
+      generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState, extraPackages),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",
@@ -1627,21 +1702,20 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   }
 
   const assets: AssetExport[] = doc.assets.filter((a) => ctx.assetsUsed.has(a.id)).map((a) => ({ assetId: a.id, path: ctx.assetPaths.get(a.id) ?? "", mimeType: a.mimeType }));
-  const fileOf = (className: string | undefined, dir: string) => `lib/${dir}/${toSnakeCase(className ?? "")}.dart`;
   const manifest = {
     generator: GENERATOR,
     project: doc.name,
     minFlutterVersion: minFlutter(ctx),
-    dependencies: { flutter: "sdk", packages: [...(hasState ? ["flutter_riverpod"] : []), ...(withRouter ? ["go_router"] : [])] },
+    dependencies: { flutter: "sdk", packages: [...(hasState ? ["flutter_riverpod"] : []), ...(withRouter ? ["go_router"] : []), ...extraPackages] },
     files: files.map((f) => f.path),
-    screens: doc.screens.map((s) => ({ name: s.name, class: names.screens.get(s.id), file: fileOf(names.screens.get(s.id), "screens") })),
+    screens: doc.screens.map((s) => ({ name: s.name, class: names.screens.get(s.id), file: screenPaths.get(s.id) })),
     assets: assets.map((a) => ({ id: a.assetId, path: a.path, mimeType: a.mimeType })),
     routes: withRouter ? doc.screens.map((s) => ({ path: ctx.routes.get(s.id), class: names.screens.get(s.id) })) : [],
-    actions: [...ctx.actionStubs].sort(([a], [b]) => a.localeCompare(b)).map(([name, signature]) => ({ name, signature: `void ${name}(${signature})` })),
+    actions: [...ctx.actionStubs].sort(([a], [b]) => a.localeCompare(b)).map(([name, signature]) => ({ name, signature: `void ${name}(${["WidgetRef ref", signature].filter(Boolean).join(", ")})`, file: actionsPathOf(ctx.homes.get(name), ctx) })),
     components: doc.components.map((c) => ({
       name: c.name,
       class: names.components.get(c.id),
-      file: fileOf(names.components.get(c.id), "widgets"),
+      file: componentPaths.get(c.id),
       parameters: (ctx.params.get(c.id) ?? []).map((p) => ({ key: p.key, name: p.name, type: paramType(p) })),
       variants: (c.variants ?? []).map((v) => ({ key: v.key, name: v.name })),
     })),
@@ -1668,6 +1742,9 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     hasState ? (project ? "- [`flutter_riverpod`](https://pub.dev/packages/flutter_riverpod) (declared in `pubspec.yaml`)." : "- [`flutter_riverpod`](https://pub.dev/packages/flutter_riverpod): run `flutter pub add flutter_riverpod`.") : "",
     withRouter ? (project ? "- [`go_router`](https://pub.dev/packages/go_router) (declared in `pubspec.yaml`)." : "- [`go_router`](https://pub.dev/packages/go_router): run `flutter pub add go_router`.") : "- No additional packages.",
     "",
+    "## Structure",
+    "`lib/core/` (theme, router), `lib/shared/` (reusable widgets, app state, shared actions) and one folder per screen under `lib/features/<screen>/` with `presentation/` (the screen) and `application/` (its state and actions).",
+    "",
     "## Screens",
     screens,
     "",
@@ -1676,8 +1753,8 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     "Every screen is wrapped in `Scaffold` + `SafeArea`. Widgets without an action have empty handlers (`() {}`).",
     withRouter || doc.theme.app ? "Start the app with `runApp(const App());` (`lib/app.dart`)." + (withRouter ? " Navigation uses go_router routes from `lib/router/app_router.dart`: the first screen is `/`." : "") + (doc.theme.app ? " The Material theme (`ColorScheme.fromSeed`) is in `lib/theme/app_theme.dart`." : "") : "",
     hasAssets ? (project ? "Images are in `assets/images/` and registered in `pubspec.yaml`." : "Images use `assets/images/` (copy that folder and register it in `pubspec.yaml`: `flutter:` → `assets:` → `- assets/images/`).") : "",
-    hasState ? "State variables are Riverpod providers in `lib/state/app_state.dart`; wrap your app in `ProviderScope` (`App` in `lib/app.dart` already does)." : "",
-    "Actions that call a named function use stubs in `lib/actions/app_actions.dart` (when present).",
+    hasState ? "State variables are Riverpod providers in `lib/shared/state/app_state.dart` (and `features/<screen>/application/<screen>_state.dart` for screen-scope ones); wrap your app in `ProviderScope` (`App` in `lib/app.dart` already does)." : "",
+    "Functions called by actions are in `features/<screen>/application/<screen>_actions.dart` (or `lib/shared/actions/shared_actions.dart` when several screens or components call them). Their bodies are written in the studio; functions without one are `// TODO` stubs.",
     "",
   ].join("\n");
 }

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addVariable, setNodeProp } from "@/core/commands";
-import { createSampleProject, locateNodeInProject, variablesOf } from "@/core/document";
+import { addFunction, addVariable, setNodeProp } from "@/core/commands";
+import { createSampleProject, functionsOf, locateNodeInProject, variablesOf } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
 import { StatePanel } from "./StatePanel";
@@ -12,6 +12,14 @@ const store = () => useEditorStore.getState();
 const doc = () => store().history.present;
 const idOf = (name: string) => variablesOf(doc()).find((v) => v.name === name)?.id ?? "";
 
+// jsdom has no <dialog> modal API.
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+};
+HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+};
+
 beforeEach(() => act(() => store().loadProject(createSampleProject())));
 afterEach(cleanup);
 
@@ -19,7 +27,7 @@ describe("State panel", () => {
   it("adds, renames (on blur) and deletes a variable", () => {
     render(<StatePanel />);
     expect(screen.getByText(/Variables hold values/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Add/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
     expect(variablesOf(doc()).map((v) => v.name)).toEqual(["variable1"]);
     const name = screen.getByLabelText("Name of variable variable1") as HTMLInputElement;
     fireEvent.change(name, { target: { value: "email" } });
@@ -91,5 +99,43 @@ describe("Inspector with state", () => {
     render(<InspectorPanel />);
     expect(screen.getByLabelText("On press argument 1")).toBeTruthy();
     expect(screen.getByLabelText("On press argument 1 type")).toBeTruthy();
+  });
+});
+
+describe("Functions section and body editor", () => {
+  beforeEach(() => {
+    act(() => store().loadProject(createShowcaseProject()));
+  });
+
+  it("lists called functions without a body, with a way to write one", () => {
+    render(<StatePanel />);
+    expect(screen.getByLabelText("Function onLike without body")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Write body of onLike"));
+    expect(functionsOf(doc()).map((f) => f.name)).toEqual(["onLike"]);
+    expect(screen.getByRole("dialog", { hidden: true })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Function onLike/, hidden: true })).toBeTruthy();
+  });
+
+  it("renames (on blur) a function and the calls to it, and deletes the definition", () => {
+    act(() => void store().run((d) => addFunction(d, { name: "onLike" })));
+    render(<StatePanel />);
+    const name = screen.getByLabelText("Name of function onLike") as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "likeItem" } });
+    fireEvent.blur(name);
+    expect(functionsOf(doc())[0].name).toBe("likeItem");
+    expect(JSON.stringify(doc().screens)).toContain('"name":"likeItem"');
+    expect(JSON.stringify(doc().screens)).not.toContain('"name":"onLike"');
+    fireEvent.click(screen.getByLabelText("Delete function likeItem"));
+    expect(functionsOf(doc())).toEqual([]);
+  });
+
+  it("the call action offers the body editor, which shows the signature and refuses a broken draft", () => {
+    act(() => store().select("s-ib"));
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Write body of onLike"));
+    const dialog = screen.getByRole("dialog", { hidden: true });
+    expect(dialog.textContent).toContain("void onLike(WidgetRef ref)");
+    fireEvent.click(within(dialog).getByText("Write function body"));
+    expect(functionsOf(doc()).some((f) => f.name === "onLike")).toBe(true);
   });
 });

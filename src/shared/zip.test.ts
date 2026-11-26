@@ -13,7 +13,7 @@ describe("zip", () => {
   it("writes a zip that the system unzip accepts, with names and bytes intact", () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255, 1, 2]);
     const zip = createZip([
-      { path: "lib/screens/home_screen.dart", data: "class Home {}\n// é ✓\n" },
+      { path: "lib/features/home/presentation/home_screen.dart", data: "class Home {}\n// é ✓\n" },
       { path: "assets/images/logo.png", data: png },
     ]);
     // End-of-central-directory record: 2 entries.
@@ -34,7 +34,7 @@ describe("zip", () => {
     if (unzipAvailable) {
       execFileSync("unzip", ["-qo", file, "-d", dir]);
       expect(readFileSync(join(dir, "assets/images/logo.png"))).toEqual(Buffer.from(png));
-      expect(readFileSync(join(dir, "lib/screens/home_screen.dart"), "utf8")).toContain("é ✓");
+      expect(readFileSync(join(dir, "lib/features/home/presentation/home_screen.dart"), "utf8")).toContain("é ✓");
     }
   });
 });

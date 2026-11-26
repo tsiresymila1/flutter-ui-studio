@@ -59,7 +59,7 @@ describe("asset commands", () => {
 
 describe("Image codegen", () => {
   const dart = (doc = createShowcaseProject()) => generateDart(doc);
-  const screen = (doc = createShowcaseProject()) => dart(doc).files.find((f) => f.path === "lib/screens/showcase_screen.dart")?.content.replace(/\s+/g, " ") ?? "";
+  const screen = (doc = createShowcaseProject()) => dart(doc).files.find((f) => f.path === "lib/features/showcase/presentation/showcase_screen.dart")?.content.replace(/\s+/g, " ") ?? "";
 
   it("exports Image.asset with a snake_case path, Image.network, fit, size, radius and label", () => {
     const src = screen();
@@ -81,7 +81,7 @@ describe("Image codegen", () => {
     const inserted = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: image }));
     const result = generateDart(inserted);
     expect(result.diagnostics.some((d) => d.code === "codegen/image-no-source")).toBe(true);
-    expect(result.files.find((f) => f.path === "lib/screens/home_screen.dart")?.content).toContain("Placeholder(");
+    expect(result.files.find((f) => f.path === "lib/features/home/presentation/home_screen.dart")?.content).toContain("Placeholder(");
     expect(result.assets).toEqual([]);
   });
 });

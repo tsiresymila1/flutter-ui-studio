@@ -11,5 +11,6 @@ export { createSampleProject } from "./fixture";
 export * from "./placement";
 export * from "./color";
 export * from "./state";
+export * from "./functions";
 export * from "./components";
 export * from "./scaffold";

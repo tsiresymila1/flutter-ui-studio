@@ -6,7 +6,7 @@ import { validateLayout } from "@/core/layout";
 import { deleteScreen, setScaffoldPart } from "./screen-commands";
 
 const doc = createShowcaseProject();
-const dart = (d = doc, path = "lib/screens/showcase_screen.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
+const dart = (d = doc, path = "lib/features/showcase/presentation/showcase_screen.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
 
 describe("scaffold document", () => {
   it("the showcase scaffold is valid and survives a save/load round trip", () => {
@@ -93,7 +93,7 @@ describe("scaffold codegen", () => {
     expect(src).toContain("FloatingActionButton.extended(");
     expect(src).toContain("bottomNavigationBar: NavigationBar(");
     expect(src).toContain("NavigationDestination(icon: Icon(Icons.search), label: 'Details')");
-    expect(src).toContain("<VoidCallback?>[() => context.pushReplacement('/'), () => context.pushReplacement('/details'), onProfileTab][index]?.call()");
+    expect(src).toContain("<VoidCallback?>[() => context.pushReplacement('/'), () => context.pushReplacement('/details'), () => onProfileTab(ref)][index]?.call()");
   });
 
   it("exports icon color, size and the selected icon of navigation destinations", () => {
@@ -117,18 +117,18 @@ describe("scaffold codegen", () => {
   });
 
   it("closes the drawer before running an item's action", () => {
-    expect(dart()).toContain("onTap: () { Navigator.of(context).pop(); onOpenSettings(); }");
+    expect(dart()).toContain("onTap: () { Navigator.of(context).pop(); onOpenSettings(ref); }");
   });
 
   it("generates stubs for functions called from the scaffold and no diagnostics", () => {
     expect(generateDart(doc).diagnostics).toEqual([]);
-    const stubs = dart(doc, "lib/actions/app_actions.dart");
-    for (const name of ["onSearch", "onOpenSettings", "onProfileTab", "onCreate"]) expect(stubs).toContain(`void ${name}() {`);
+    const stubs = dart(doc, "lib/features/showcase/application/showcase_actions.dart");
+    for (const name of ["onSearch", "onOpenSettings", "onProfileTab", "onCreate"]) expect(stubs).toContain(`void ${name}(WidgetRef ref) {`);
   });
 
   it("a screen without scaffold keeps the plain Scaffold(body: ...)", () => {
     const sample = createSampleProject();
-    expect(dart(sample, "lib/screens/home_screen.dart")).toMatch(/Scaffold\(\s*body:/);
+    expect(dart(sample, "lib/features/home/presentation/home_screen.dart")).toMatch(/Scaffold\(\s*body:/);
   });
 });
 
@@ -167,11 +167,11 @@ describe("theme color roles", () => {
 describe("tabs, end drawer and bottom app bar", () => {
   const profile = createShowcaseProject();
   const showcaseSrc = () => dart(profile).replace(/\s+/g, " ");
-  const profileSrc = () => dart(profile, "lib/screens/profile_screen.dart").replace(/\s+/g, " ");
+  const profileSrc = () => dart(profile, "lib/features/profile/presentation/profile_screen.dart").replace(/\s+/g, " ");
 
   it("exports a TabBar under a DefaultTabController, with an indexed onTap", () => {
     expect(showcaseSrc()).toContain("return DefaultTabController( length: 3, child: Scaffold(");
-    expect(showcaseSrc()).toContain("bottom: TabBar( isScrollable: true, onTap: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.push('/settings/profile'), onHelpTab][index]?.call(),");
+    expect(showcaseSrc()).toContain("bottom: TabBar( isScrollable: true, onTap: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.push('/settings/profile'), () => onHelpTab(ref)][index]?.call(),");
     expect(showcaseSrc()).toContain("Tab(text: 'Home', icon: Icon(Icons.home))");
   });
 

@@ -1,5 +1,6 @@
 import type { PropsMap, WidgetType } from "./props";
 import type { ScaffoldConfig } from "./scaffold";
+import type { FunctionDefinition } from "./functions";
 import type { StateDefinition } from "./state";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
@@ -97,4 +98,6 @@ export type ProjectDocument = {
   components: ComponentDefinition[];
   /** Typed variables that widgets bind to and actions read/write (exported as Riverpod providers). */
   state?: StateDefinition;
+  /** Functions that `call` actions can run, with Dart bodies (exported per feature). */
+  functions?: FunctionDefinition[];
 };

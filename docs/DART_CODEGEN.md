@@ -36,17 +36,31 @@ Initial export can be a Dart file per screen plus `README.md` describing require
 - Container -> `Container(width: ..., decoration: ..., child: ...)`
 
 ## Components
-Each `ComponentDefinition` becomes `lib/widgets/<snake_name>.dart`: a `StatelessWidget` whose constructor parameters are the exposed props. Parameter Dart types come from the property control (`text` → `String`, `number` → `double`/`int`, `boolean` → `bool`, `color` → `Color`, `dimension` → `double`, `edgeInsets` → `EdgeInsets`); the definition's current value is the (const) default. Inside the body, every use of an exposed prop emits the parameter name instead of the literal. An instance emits only its overrides (`ProductCard(title: 'x')`). Screens and components import the widget files they use; class names are unique across screens and components. The manifest lists components and their parameters.
+Each `ComponentDefinition` becomes `lib/shared/widgets/<snake_name>.dart`: a `StatelessWidget` whose constructor parameters are the exposed props. Parameter Dart types come from the property control (`text` → `String`, `number` → `double`/`int`, `boolean` → `bool`, `color` → `Color`, `dimension` → `double`, `edgeInsets` → `EdgeInsets`); the definition's current value is the (const) default. Inside the body, every use of an exposed prop emits the parameter name instead of the literal. An instance emits only its overrides (`ProductCard(title: 'x')`). Screens and components import the widget files they use; class names are unique across screens and components. The manifest lists components and their parameters.
 
 ## Actions
 Widget interactions are data (`Action`, see `docs/EDITOR_MODEL.md`), never code. `Button`/`IconButton` `onPressed` and `Checkbox`/`Switch`/`TextField` `onChanged` (+ `TextField.onSubmitted`) emit:
 - `navigate` → `() => context.push('/details')` (`context.pushReplacement` for mode `replace`) with `package:go_router/go_router.dart` imported.
 - `back` → `() => context.pop()`.
-- `call` → a tear-off of a function stub (`onPressed: onLogin`) generated into `lib/actions/app_actions.dart` (`void onLogin() {}` for buttons, `(bool? value)` for Checkbox/Switch, `(String value)` for TextField). One stub per name; the same name with two parameter lists is a `codegen/action-signature` error. The file is regenerated on every export, so copy implementations out.
+- `call` → a closure that calls the function with `ref` first (`onPressed: () => onLogin(ref)`, `onChanged: (value) => onChanged(ref, value)`); the widget becomes a `ConsumerWidget`. See *Functions* below.
 A widget without an action keeps the empty handler (`() {}`); a disabled widget keeps `null`. The manifest lists stubs under `actions`.
 
+## Layout (per feature)
+```
+lib/main.dart, lib/app.dart
+lib/core/theme/{app_tokens,app_theme}.dart   lib/core/router/app_router.dart
+lib/shared/widgets/<component>.dart          lib/shared/state/app_state.dart      lib/shared/actions/shared_actions.dart
+lib/features/<screen>/presentation/<screen>_screen.dart
+lib/features/<screen>/application/<screen>_state.dart     (screen-scope variables)
+lib/features/<screen>/application/<screen>_actions.dart   (functions only this screen calls)
+```
+`<screen>` is the screen class without `Screen`, in snake_case (`HomeScreen` → `home`). A file exists only when it has content. Imports are relative (`src/core/codegen/layout.ts`), so copying `lib/` into a project still works. Router, app and manifest list these paths.
+
+## Functions
+`ProjectDocument.functions` hold Dart bodies written in the studio (Logic tab or the action's *Write function body*). A `call` action is matched to a definition **by name**. Each called function is exported as `void name(WidgetRef ref, [value,] arg1…) { <body> }` into the actions file of its *home*: the feature of the only screen that calls it, or `shared_actions.dart` when several screens or a component do (`functionHomes`, derived from usage). Without a definition it is a `// TODO: implement name` stub. The body is re-indented, not interpreted; the studio only checks that brackets and strings balance. A defined function nobody calls goes to `shared_actions.dart` (info diagnostic `codegen/function-unused`) so no body is lost. `imports` are added to the file; a state file is imported only when the body mentions one of its providers; `package:` imports add `<pkg>: any` to the pubspec and the manifest. Flutter floor: any function (they take `WidgetRef`) means Riverpod, so Flutter 3.32.
+
 ## State (Riverpod)
-Variables become `lib/state/app_state.dart` (only when variables exist): `class EmailNotifier extends Notifier<String> { build() => <initial>; void set(String value) => state = value; }` and `final emailProvider = NotifierProvider<EmailNotifier, String>(EmailNotifier.new);` (`NotifierProvider.autoDispose` for screen scope: it resets when the screen leaves the tree). A screen/component file that reads or writes state is a `ConsumerWidget` (`build(BuildContext context, WidgetRef ref)`) and imports `flutter_riverpod` and `../state/app_state.dart`; others stay `StatelessWidget`.
+Variables become `lib/shared/state/app_state.dart (screen-scope ones in `lib/features/<screen>/application/<screen>_state.dart`)` (only when variables exist): `class EmailNotifier extends Notifier<String> { build() => <initial>; void set(String value) => state = value; }` and `final emailProvider = NotifierProvider<EmailNotifier, String>(EmailNotifier.new);` (`NotifierProvider.autoDispose` for screen scope: it resets when the screen leaves the tree). A screen/component file that reads or writes state is a `ConsumerWidget` (`build(BuildContext context, WidgetRef ref)`) and imports `flutter_riverpod` and `../state/app_state.dart`; others stay `StatelessWidget`.
 - Display `{{state.x}}` → `'…${ref.watch(xProvider)}…'`. `set` → `ref.read(xProvider.notifier).set(<literal>)`. Variable call argument → `ref.read(xProvider)` (stub parameter typed by the variable: `void onLogin(String arg1, bool arg2)`).
 - Bound `Checkbox`/`Switch`/`Slider`: `value: ref.watch(p)` and `onChanged: (value) { ref.read(p.notifier).set(value); <own action>; }` (a Slider value is `.clamp(min, max).toDouble()`; an initial outside the range is a `codegen/state-range` warning). Bound `RadioGroup`: `groupValue: <String>[…].elementAtOrNull(ref.watch(p))`, `set(<String>[…].indexOf(value))`. Bound `TextField` is exported as `TextFormField(initialValue: ref.read(p), onChanged: …)` (keeps the text across rebuilds without a controller; `onSubmitted` becomes `onFieldSubmitted`); resetting a field from an action is not supported yet.
 - `App` (`lib/app.dart`) wraps `MaterialApp` in `ProviderScope`, so `runApp(const App())` is unchanged. The pubspec adds `flutter_riverpod: ^3.0.0` and the SDK floor becomes Dart 3.8 (Flutter 3.32); the manifest lists the package. The DartPad preview loosens it to `flutter_riverpod: any` (DartPad ships its own 3.x).
@@ -88,8 +102,8 @@ A `{ role }` color exports `Theme.of(context).colorScheme.<role>`. Where Dart ne
 `screen.scaffold` becomes `Scaffold(backgroundColor:, appBar: AppBar(...), drawer: Drawer(ListView(DrawerHeader, ListTile…)), body: SafeArea(...), floatingActionButton: FloatingActionButton[.extended](...), floatingActionButtonLocation:, bottomNavigationBar: NavigationBar(...))`. Navigation bar taps are `(index) => <VoidCallback?>[...][index]?.call()`; drawer items run `Navigator.of(context).pop();` before their action. Actions follow the rules above, so chrome that calls functions adds stubs to `app_actions.dart`. A screen without scaffold keeps `Scaffold(body: SafeArea(...))`.
 
 ## Routing and app theme
-- **Routes (go_router).** When the project has more than one screen or any navigation action, `lib/router/app_router.dart` exports `final GoRouter appRouter` with one `GoRoute` per screen: the first screen is `/`, the others `/<file name without _screen>` (suffixed with a number on collision). The manifest lists `routes` and adds `go_router` to `dependencies.packages`.
-- **App theme.** `theme.app` (`seedColor`, `themeMode`, `useMaterial3`, optional `fontFamily`) generates `lib/theme/app_theme.dart` (`AppTheme.light()`/`dark()` using `ColorScheme.fromSeed`, plus `themeMode`).
+- **Routes (go_router).** When the project has more than one screen or any navigation action, `lib/core/router/app_router.dart` exports `final GoRouter appRouter` with one `GoRoute` per screen: the first screen is `/`, the others `/<file name without _screen>` (suffixed with a number on collision). The manifest lists `routes` and adds `go_router` to `dependencies.packages`.
+- **App theme.** `theme.app` (`seedColor`, `themeMode`, `useMaterial3`, optional `fontFamily`) generates `lib/core/theme/app_theme.dart` (`AppTheme.light()`/`dark()` using `ColorScheme.fromSeed`, plus `themeMode`).
 - **App widget.** `lib/app.dart` (`class App`) is generated when a router or an app theme exists: `MaterialApp.router(routerConfig: appRouter, ...)`, or `MaterialApp(home: ...)` for one screen. Start it with `runApp(const App());`.
 - Color/text tokens (`AppColors`, `AppTextStyles`) are independent of the app theme.
 

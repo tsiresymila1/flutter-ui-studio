@@ -11,7 +11,7 @@ const ok = (r: { ok: boolean } & Record<string, unknown>): ProjectDocument => {
   if (!r.ok) throw new Error(String((r.error as { message: string }).message));
   return r.doc as ProjectDocument;
 };
-const src = (d = doc, path = "lib/widgets/product_card.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
+const src = (d = doc, path = "lib/shared/widgets/product_card.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
 
 describe("action parameters", () => {
   it("the showcase with an action parameter is valid and round-trips", () => {
@@ -23,17 +23,17 @@ describe("action parameters", () => {
     const card = src();
     expect(card).toContain("final VoidCallback? onBuy2;"); // `onBuy` is also the name of the stub function
     expect(card).toContain("this.onBuy2,"); // no default: it would need `context`
-    expect(card).toContain("onPressed: buyEnabled ? onBuy2 ?? (onBuy) : null");
+    expect(card).toContain("onPressed: buyEnabled ? onBuy2 ?? (() => onBuy(ref)) : null");
     expect(generateDart(doc).diagnostics).toEqual([]);
   });
 
-  it("instances pass a closure with navigation, or a tear-off for a function, and nothing otherwise", () => {
-    const screen = src(doc, "lib/screens/showcase_screen.dart").replace(/\s+/g, " ");
+  it("instances pass a closure with navigation, or one that calls the function, and nothing otherwise", () => {
+    const screen = src(doc, "lib/features/showcase/presentation/showcase_screen.dart").replace(/\s+/g, " ");
     expect(screen).toContain("onBuy2: () => context.push('/details')");
     expect(screen).toContain("ProductCard()"); // default instance: the component's own action runs
     const withCall = ok(setInstanceOverride(doc, "s-inst-default", "onBuy", { type: "call", name: "onOther" }));
-    expect(src(withCall, "lib/screens/showcase_screen.dart")).toContain("onBuy2: onOther");
-    expect(src(withCall, "lib/actions/app_actions.dart")).toContain("void onOther() {");
+    expect(src(withCall, "lib/features/showcase/presentation/showcase_screen.dart")).toContain("onBuy2: () => onOther(ref)");
+    expect(src(withCall, "lib/features/showcase/application/showcase_actions.dart")).toContain("void onOther(WidgetRef ref) {");
   });
 
   it("an exposed Slider/TextField callback gets the matching ValueChanged type", () => {
@@ -42,7 +42,7 @@ describe("action parameters", () => {
     component.root.children[0].children.push({ id: "pc-slider", type: "Slider", props: { value: 0.5, min: 0, max: 1, enabled: true, onChanged: { type: "call", name: "onSlide" } }, children: [] });
     const exposed = ok(exposeComponentProp(withSlider, component.id, { nodeId: "pc-slider", prop: "onChanged", key: "slide" }));
     expect(src(exposed)).toContain("final ValueChanged<double>? slide;");
-    expect(src(exposed)).toContain("onChanged: slide ?? (onSlide)");
+    expect(src(exposed)).toContain("onChanged: slide ?? ((value) => onSlide(ref, value))");
   });
 
   it("validates action overrides like any prop (shape, screen exists) and clears them with the screen", () => {

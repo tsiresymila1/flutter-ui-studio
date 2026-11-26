@@ -49,7 +49,7 @@ describe("preview with state", () => {
 
   it("ships the state file and riverpod in the project archive, with a loosened pubspec", () => {
     const { files } = buildPreviewSource(stateProject());
-    expect(files.map((f) => f.path)).toContain("lib/state/app_state.dart");
+    expect(files.map((f) => f.path)).toContain("lib/shared/state/app_state.dart");
     expect(files.find((f) => f.path === "pubspec.yaml")?.content).toContain("flutter_riverpod: any");
   });
 
@@ -71,7 +71,7 @@ describe("preview source", () => {
     expect(source.match(/^import 'package:go_router\/go_router.dart';/gm)).toHaveLength(1);
     expect(source).toContain("import 'dart:convert';");
     expect(source.match(/void main\(\)/g)).toHaveLength(1);
-    expect(source).toContain("class ShowcaseScreen extends StatelessWidget");
+    expect(source).toContain("class ShowcaseScreen extends ConsumerWidget");
     expect(source).toContain("class App extends StatelessWidget");
     // imports come first
     expect(source.indexOf("class ")).toBeGreaterThan(source.lastIndexOf("import '"));
@@ -79,8 +79,8 @@ describe("preview source", () => {
 
   it("renames per-file private row constants so screens cannot collide", () => {
     const files = [
-      { path: "lib/screens/a_screen.dart", content: "import 'package:flutter/material.dart';\nconst _rows1 = [1];\nvar a = _rows1;\n" },
-      { path: "lib/screens/b_screen.dart", content: "import 'package:flutter/material.dart';\nconst _rows1 = [2];\nvar b = _rows1;\n" },
+      { path: "lib/features/a/presentation/a_screen.dart", content: "import 'package:flutter/material.dart';\nconst _rows1 = [1];\nvar a = _rows1;\n" },
+      { path: "lib/features/b/presentation/b_screen.dart", content: "import 'package:flutter/material.dart';\nconst _rows1 = [2];\nvar b = _rows1;\n" },
     ];
     const merged = mergeIntoSingleFile(files);
     expect(merged).toContain("const _rows0_1 = [1];");

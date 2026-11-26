@@ -24,6 +24,7 @@ import {
   slotTarget,
 } from "./components";
 import { getPlacementError } from "./placement";
+import { functionBodyError, functionsOf } from "./functions";
 import { actionVariableUses, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -144,6 +145,16 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
   doc.theme.colors.forEach((t, i) => claim(t.id, `theme.colors[${i}].id`));
   doc.theme.textStyles.forEach((t, i) => claim(t.id, `theme.textStyles[${i}].id`));
   doc.assets.forEach((a, i) => claim(a.id, `assets[${i}].id`));
+  const providerNames = new Set(variablesOf(doc).map((v) => `${v.name}Provider`));
+  const functionNames = new Set<string>();
+  functionsOf(doc).forEach((f, i) => {
+    claim(f.id, `functions[${i}].id`);
+    if (functionNames.has(f.name)) issues.push({ path: `functions[${i}].name`, message: `function name "${f.name}" is used twice` });
+    functionNames.add(f.name);
+    if (providerNames.has(f.name)) issues.push({ path: `functions[${i}].name`, message: `function name "${f.name}" collides with a state provider` });
+    const bodyError = functionBodyError(f.body);
+    if (bodyError) issues.push({ path: `functions[${i}].body`, message: `function "${f.name}": ${bodyError}` });
+  });
   const variableNames = new Map<string, number>();
   variablesOf(doc).forEach((v, i) => {
     claim(v.id, `state.variables[${i}].id`);

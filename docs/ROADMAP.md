@@ -45,6 +45,7 @@ Ordering rules:
 - [x] T023 — Widget property enrichment (Flutter API coverage) and new widgets
 - [x] T024 — Actions (navigation, back, named function calls) and drag-to-move
 - [x] T025 — State variables, widget bindings and `set` / variable arguments (Riverpod export). Next: flows (step lists with conditions), custom functions with Dart bodies (see `docs/superpowers/specs/`)
+- [x] T026 — Per-feature export layout and functions with Dart bodies (design: `docs/superpowers/specs/2026-11-26-feature-architecture-and-functions-design.md`). Next: flows (step lists, `if/else`)
 - [x] T018 — Flutter Web preview integration
 - [ ] T021 — Performance, large trees, and reliability
 

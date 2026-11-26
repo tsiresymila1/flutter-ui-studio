@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../actions/app_actions.dart';
-import '../theme/app_tokens.dart';
-import '../widgets/frame.dart';
-import '../widgets/info_panel.dart';
-import '../widgets/product_card.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../shared/widgets/frame.dart';
+import '../../../shared/widgets/info_panel.dart';
+import '../../../shared/widgets/product_card.dart';
+import '../application/showcase_actions.dart';
 
-class ShowcaseScreen extends StatelessWidget {
+class ShowcaseScreen extends ConsumerWidget {
   const ShowcaseScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -29,7 +30,7 @@ class ShowcaseScreen extends StatelessWidget {
           elevation: 2,
           bottom: TabBar(
             isScrollable: true,
-            onTap: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.push('/settings/profile'), onHelpTab][index]?.call(),
+            onTap: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.push('/settings/profile'), () => onHelpTab(ref)][index]?.call(),
             tabs: [
               Tab(text: 'Home', icon: Icon(Icons.home)),
               Tab(text: 'Profile'),
@@ -38,7 +39,7 @@ class ShowcaseScreen extends StatelessWidget {
           ),
           actions: [
             IconButton(
-              onPressed: onSearch,
+              onPressed: () => onSearch(ref),
               icon: Icon(Icons.search, size: 28, color: AppColors.primary),
               tooltip: 'Search',
             ),
@@ -66,7 +67,7 @@ class ShowcaseScreen extends StatelessWidget {
               ListTile(
                 leading: Icon(Icons.settings),
                 title: Text('Settings'),
-                onTap: () { Navigator.of(context).pop(); onOpenSettings(); },
+                onTap: () { Navigator.of(context).pop(); onOpenSettings(ref); },
               ),
               ListTile(
                 leading: Icon(Icons.person),
@@ -84,7 +85,7 @@ class ShowcaseScreen extends StatelessWidget {
               ListTile(
                 leading: Icon(Icons.filter_list),
                 title: Text('Newest first'),
-                onTap: () { Navigator.of(context).pop(); onSort(); },
+                onTap: () { Navigator.of(context).pop(); onSort(ref); },
               ),
             ],
           ),
@@ -169,13 +170,13 @@ class ShowcaseScreen extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton.filledTonal(
-                    onPressed: onLike,
+                    onPressed: () => onLike(ref),
                     icon: Icon(Icons.favorite),
                     tooltip: 'Like',
                   ),
                   Switch(
                     value: true,
-                    onChanged: onAlertsChanged,
+                    onChanged: (value) => onAlertsChanged(ref, value),
                     activeTrackColor: AppColors.primary,
                   ),
                   Checkbox(
@@ -219,8 +220,8 @@ class ShowcaseScreen extends StatelessWidget {
                   fillColor: Color(0xFFF3EDF7),
                 ),
                 keyboardType: TextInputType.emailAddress,
-                onChanged: onEmailChanged,
-                onSubmitted: onEmailSubmitted,
+                onChanged: (value) => onEmailChanged(ref, value),
+                onSubmitted: (value) => onEmailSubmitted(ref, value),
               ),
               Card(
                 elevation: 2,
@@ -289,7 +290,7 @@ class ShowcaseScreen extends StatelessWidget {
               ),
               RadioGroup<String>(
                 groupValue: 'Medium',
-                onChanged: onSizeChanged,
+                onChanged: (value) => onSizeChanged(ref, value),
                 child: Column(
                   children: [
                     RadioListTile<String>(
@@ -319,13 +320,13 @@ class ShowcaseScreen extends StatelessWidget {
               ),
               Slider(
                 value: 30,
-                onChanged: (value) => onVolume(value, 'music', 0.5),
+                onChanged: (value) => onVolume(ref, value, 'music', 0.5),
                 max: 100,
                 divisions: 10,
                 activeColor: AppColors.primary,
               ),
               GestureDetector(
-                onTap: () => onTerms('terms', 2, true),
+                onTap: () => onTerms(ref, 'terms', 2, true),
                 child: Text(
                   'Terms of use',
                   style: TextStyle(decoration: TextDecoration.underline),
@@ -402,7 +403,7 @@ class ShowcaseScreen extends StatelessWidget {
                 ],
                 children: [
                   Text('First item'),
-                  TextButton(onPressed: onRead, child: Text('Read')),
+                  TextButton(onPressed: () => onRead(ref), child: Text('Read')),
                 ],
               ),
               Frame(child: Text('Framed')),
@@ -416,7 +417,7 @@ class ShowcaseScreen extends StatelessWidget {
           ),
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: onCreate,
+          onPressed: () => onCreate(ref),
           backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
           foregroundColor: Theme.of(context).colorScheme.onTertiaryContainer,
           icon: Icon(Icons.add, size: 20),
@@ -424,7 +425,7 @@ class ShowcaseScreen extends StatelessWidget {
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: 0,
-          onDestinationSelected: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.pushReplacement('/details'), onProfileTab][index]?.call(),
+          onDestinationSelected: (index) => <VoidCallback?>[() => context.pushReplacement('/'), () => context.pushReplacement('/details'), () => onProfileTab(ref)][index]?.call(),
           destinations: [
             NavigationDestination(
               icon: Icon(Icons.home),

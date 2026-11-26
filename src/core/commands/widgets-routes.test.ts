@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { generateDart } from "@/core/codegen";
-import { createWidgetNode, parseProject, validateInvariants } from "@/core/document";
+import { createProject, createWidgetNode, parseProject, validateInvariants } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { validateLayout } from "@/core/layout";
 import { insertNode, setNodeProp } from "./node-commands";
 import { deleteScreen, setScreenRoute } from "./screen-commands";
 
 const doc = createShowcaseProject();
-const file = (d = doc, path = "lib/screens/showcase_screen.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
+const file = (d = doc, path = "lib/features/showcase/presentation/showcase_screen.dart") => generateDart(d).files.find((f) => f.path === path)?.content ?? "";
 
 describe("Slider", () => {
   it("mirrors Flutter's assertions (min <= max, value in range)", () => {
@@ -18,8 +18,8 @@ describe("Slider", () => {
   });
 
   it("exports Slider with a typed onChanged stub", () => {
-    expect(file().replace(/\s+/g, " ")).toContain("Slider( value: 30, onChanged: (value) => onVolume(value, 'music', 0.5), max: 100, divisions: 10");
-    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onVolume(double value, String arg1, double arg2) {");
+    expect(file().replace(/\s+/g, " ")).toContain("Slider( value: 30, onChanged: (value) => onVolume(ref, value, 'music', 0.5), max: 100, divisions: 10");
+    expect(file(doc, "lib/features/showcase/application/showcase_actions.dart")).toContain("void onVolume(WidgetRef ref, double value, String arg1, double arg2) {");
     expect(generateDart(doc).diagnostics).toEqual([]);
   });
 });
@@ -41,7 +41,7 @@ describe("ListTile and Slider layout", () => {
 
 describe("onTap on Container, Text, Image, Icon, Card", () => {
   it("wraps the widget in a GestureDetector, checks the target screen, and clears it with the screen", () => {
-    expect(file().replace(/\s+/g, " ")).toContain("GestureDetector( onTap: () => onTerms('terms', 2, true), child: Text( 'Terms of use'");
+    expect(file().replace(/\s+/g, " ")).toContain("GestureDetector( onTap: () => onTerms(ref, 'terms', 2, true), child: Text( 'Terms of use'");
     expect(setNodeProp(doc, "s-tap-text", "onTap", { type: "navigate", screenId: "nope", mode: "push" }).ok).toBe(false);
     const nav = setNodeProp(doc, "s-tap-text", "onTap", { type: "navigate", screenId: "scr_details", mode: "push" });
     if (!nav.ok) throw new Error(nav.error.message);
@@ -58,7 +58,7 @@ describe("onTap on Container, Text, Image, Icon, Card", () => {
 
 describe("custom screen routes", () => {
   it("exports explicit paths, keeps derived ones collision-free, and uses the first screen for initialLocation", () => {
-    const router = file(doc, "lib/router/app_router.dart");
+    const router = file(doc, "lib/core/router/app_router.dart");
     expect(router).toContain("GoRoute(path: 'profile', builder: (context, state) => const ProfileScreen())"); // nested under /settings
     expect(router).toContain("initialLocation: '/'");
     expect(router).toContain("GoRoute(path: '/details'");
@@ -74,7 +74,7 @@ describe("custom screen routes", () => {
     expect(setScreenRoute(doc, "scr_details", "/").ok).toBe(false); // home belongs to the first screen
     const home = setScreenRoute(doc, doc.screens[0].id, "/home");
     if (!home.ok) throw new Error(home.error.message);
-    expect(file(home.doc, "lib/router/app_router.dart")).toContain("initialLocation: '/home'");
+    expect(file(home.doc, "lib/core/router/app_router.dart")).toContain("initialLocation: '/home'");
     expect(setScreenRoute(home.doc, "scr_details", "/").ok).toBe(true); // allowed once the first screen moved
     expect(setScreenRoute(doc, id, undefined).ok).toBe(true);
   });
@@ -91,8 +91,8 @@ describe("custom screen routes", () => {
 
 describe("action arguments", () => {
   it("passes literal arguments, typed in the stub, after the event value", () => {
-    expect(file().replace(/\s+/g, " ")).toContain("onTap: () => onTerms('terms', 2, true)");
-    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onTerms(String arg1, int arg2, bool arg3) {");
+    expect(file().replace(/\s+/g, " ")).toContain("onTap: () => onTerms(ref, 'terms', 2, true)");
+    expect(file(doc, "lib/features/showcase/application/showcase_actions.dart")).toContain("void onTerms(WidgetRef ref, String arg1, int arg2, bool arg3) {");
   });
 
   it("validates arguments: at most 4, finite numbers, known types", () => {
@@ -107,7 +107,7 @@ describe("action arguments", () => {
   it("escapes string arguments and flags one function used with different parameter lists", () => {
     const tricky = setNodeProp(doc, "s-tap-text", "onTap", { type: "call", name: "onTerms", args: [{ type: "string", value: "it's ${x}" }] });
     if (!tricky.ok) throw new Error(tricky.error.message);
-    expect(file(tricky.doc)).toContain("onTerms('it\\'s \\${x}')");
+    expect(file(tricky.doc)).toContain("onTerms(ref, 'it\\'s \\${x}')");
     const clash = setNodeProp(doc, "s-ib", "onPressed", { type: "call", name: "onTerms" });
     if (!clash.ok) throw new Error(clash.error.message);
     expect(generateDart(clash.doc).diagnostics.some((d) => d.code === "codegen/action-signature")).toBe(true);
@@ -135,17 +135,16 @@ describe("gradients and per-side borders", () => {
 describe("RadioGroup", () => {
   it("exports RadioGroup + RadioListTile, a typed stub, and raises the Flutter floor to 3.32", () => {
     const src = file().replace(/\s+/g, " ");
-    expect(src).toContain("RadioGroup<String>( groupValue: 'Medium', onChanged: onSizeChanged, child: Column(");
+    expect(src).toContain("RadioGroup<String>( groupValue: 'Medium', onChanged: (value) => onSizeChanged(ref, value), child: Column(");
     expect(src).toContain("RadioListTile<String>( value: 'Small', title: Text('Small'), activeColor: AppColors.primary, )");
-    expect(file(doc, "lib/actions/app_actions.dart")).toContain("void onSizeChanged(String? value) {");
+    expect(file(doc, "lib/features/showcase/application/showcase_actions.dart")).toContain("void onSizeChanged(WidgetRef ref, String? value) {");
     expect(JSON.parse(file(doc, "flutter_ui_studio_manifest.json")).minFlutterVersion).toBe("3.32");
     const project = generateDart(doc, { project: true }).files.find((f) => f.path === "pubspec.yaml")?.content ?? "";
     expect(project).toContain('sdk: ">=3.8.0 <4.0.0"');
   });
 
   it("does not raise the floor for projects without it", () => {
-    const plain = structuredClone(doc);
-    plain.screens[0].root.children = plain.screens[0].root.children.filter((c) => c.id !== "s-radio");
+    const plain = createProject("Plain");
     expect(JSON.parse(file(plain, "flutter_ui_studio_manifest.json")).minFlutterVersion).toBe("3.27");
   });
 
@@ -167,11 +166,11 @@ describe("RadioGroup", () => {
 });
 
 describe("route parameters and nested routes", () => {
-  const router = () => file(doc, "lib/router/app_router.dart");
+  const router = () => file(doc, "lib/core/router/app_router.dart");
 
   it("passes :params to the screen as required String fields, and the router reads them", () => {
     expect(router()).toContain("GoRoute(path: '/product/:id', builder: (context, state) => ProductScreen(id: state.pathParameters['id']!))");
-    const product = file(doc, "lib/screens/product_screen.dart");
+    const product = file(doc, "lib/features/product/presentation/product_screen.dart");
     expect(product).toContain("required this.id,");
     expect(product).toContain("final String id;");
     expect(product).toContain("Text('Product $id')");

@@ -7,14 +7,14 @@
     "packages": []
   },
   "files": [
-    "lib/screens/home_screen.dart",
-    "lib/theme/app_tokens.dart"
+    "lib/features/home/presentation/home_screen.dart",
+    "lib/core/theme/app_tokens.dart"
   ],
   "screens": [
     {
       "name": "Home",
       "class": "HomeScreen",
-      "file": "lib/screens/home_screen.dart"
+      "file": "lib/features/home/presentation/home_screen.dart"
     }
   ],
   "assets": [],

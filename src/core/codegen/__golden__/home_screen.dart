@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_tokens.dart';
+import '../../../core/theme/app_tokens.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});

@@ -28,7 +28,7 @@ const TABS: { id: LeftTab; label: string; icon: LucideIcon }[] = [
   { id: "widgets", label: "Widgets", icon: Shapes },
   { id: "screens", label: "Screens", icon: Smartphone },
   { id: "theme", label: "Theme", icon: Palette },
-  { id: "state", label: "State", icon: Variable },
+  { id: "logic", label: "Logic", icon: Variable },
   { id: "assets", label: "Assets", icon: ImageIcon },
   { id: "components", label: "Components", icon: Component },
 ];
@@ -82,7 +82,7 @@ function LeftDock() {
         )}
         {tab === "screens" && <ScreensPanel />}
         {tab === "theme" && <ThemePanel />}
-        {tab === "state" && <StatePanel />}
+        {tab === "logic" && <StatePanel />}
         {tab === "assets" && <AssetsPanel />}
         {tab === "components" && <ComponentsPanel />}
       </div>

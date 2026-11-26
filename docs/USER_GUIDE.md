@@ -29,7 +29,7 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 - To make it configurable, select a widget inside the component and press the ◆ button next to a property (text, number, size, color, spacing or on/off). That property becomes a **parameter**; name it in the Components tab.
 - Select an instance to set its parameters. Changed values are marked •; × resets one, **Reset overrides** resets all, **Detach** turns the instance into plain widgets.
 - A component cannot contain itself (directly or through other components). A component that is still used cannot be deleted.
-- Export: each component becomes a Dart widget class in `lib/widgets/`; parameters become typed constructor arguments with the component's values as defaults.
+- Export: each component becomes a Dart widget class in `lib/shared/widgets/`; parameters become typed constructor arguments with the component's values as defaults.
 
 ## 4c. Actions (navigation, functions)
 - Select a Button, IconButton, Checkbox, Switch or TextField. In the Inspector, **Behavior → + Set on press / on change**.
@@ -38,8 +38,12 @@ The **Theme** tab holds color and text-style tokens. Apply them from the inspect
 - Deleting a screen clears the navigation actions that pointed to it (undo brings both back). Checkbox, Switch and TextField only accept **Call function**.
 - Actions are not component parameters (yet): they live on the widget inside the component definition.
 
+## 4c-ter. Functions: write the code behind an action
+A **Call function** action runs a Dart function. Select the button, open its action and press **Write function body** (or use Left dock → **Logic** → **Functions**). The editor shows the exact signature, e.g. `void onLogin(WidgetRef ref, String arg1)`: `ref` reads and writes state (`ref.read(statusProvider.notifier).set('ok')`), `value` is the widget's event value when it has one, `arg1…` are the action's arguments. Valid edits save as you type; the studio only checks that brackets and strings balance, so use **Preview** to see real Dart errors. **Imports** (`package:http/http.dart`) are added to the file and the pubspec.
+The body is part of your project: it survives export and import. It exports to `lib/features/<screen>/application/<screen>_actions.dart` (the screen that calls it) or `lib/shared/actions/shared_actions.dart` (several screens, or a component). Renaming a function in the Functions list renames every call.
+
 ## 4c-bis. State: variables and bindings
-Left dock → **State** → **Add** creates a variable (name, type Text/Integer/Decimal/Yes-No, initial value, scope App or one screen). Then:
+Left dock → **Logic** → **Add** creates a variable (name, type Text/Integer/Decimal/Yes-No, initial value, scope App or one screen). Then:
 - **Bind a form widget**: select a TextField, Checkbox, Switch, Slider or RadioGroup → Behavior → **Bind to** → pick a variable of the right type. The widget now reads and writes it.
 - **Show a value**: write `{{state.name}}` in a Text or a Button label.
 - **Use it in actions**: a button's action **Set variable** writes a value; **Call function** arguments can be **Variable** (the current value when the button is pressed): `onLogin(email, password)`.

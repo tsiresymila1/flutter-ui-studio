@@ -78,20 +78,21 @@ describe("action codegen", () => {
 
   it("generates navigation, back, and tear-offs without diagnostics", () => {
     expect(dart().diagnostics).toEqual([]);
-    const screen = text("lib/screens/showcase_screen.dart");
+    const screen = text("lib/features/showcase/presentation/showcase_screen.dart");
     expect(screen).toContain("import 'package:go_router/go_router.dart';");
     expect(screen).toContain("onPressed: () => context.push('/details')");
-    expect(screen).toContain("onChanged: onAlertsChanged");
-    expect(text("lib/screens/details_screen.dart")).toContain("() => context.pop()");
-    expect(text("lib/screens/details_screen.dart")).toContain("context.pushReplacement('/')");
+    expect(screen).toContain("onChanged: (value) => onAlertsChanged(ref, value)");
+    expect(text("lib/features/details/presentation/details_screen.dart")).toContain("() => context.pop()");
+    expect(text("lib/features/details/presentation/details_screen.dart")).toContain("context.pushReplacement('/')");
   });
 
   it("emits one stub per function, deduplicated, with the right parameters", () => {
-    const stubs = text("lib/actions/app_actions.dart");
-    expect(stubs).toContain("void onBuy() {");
-    expect(stubs).toContain("void onEmailChanged(String value) {");
-    expect(stubs).toContain("void onAlertsChanged(bool? value) {");
+    // Called only from the showcase screen → its feature; `onBuy` is called inside a component → shared.
+    const stubs = text("lib/features/showcase/application/showcase_actions.dart");
+    expect(stubs).toContain("void onEmailChanged(WidgetRef ref, String value) {");
+    expect(stubs).toContain("void onAlertsChanged(WidgetRef ref, bool? value) {");
     expect(stubs.match(/void onLike\(/g)).toHaveLength(1);
+    expect(text("lib/shared/actions/shared_actions.dart")).toContain("void onBuy(WidgetRef ref) {");
   });
 
   it("does not emit the actions file or import when nothing calls a function", () => {
@@ -109,7 +110,7 @@ describe("action codegen", () => {
     plain.components = [];
     plain.screens.forEach((screen) => delete screen.scaffold);
     plain.screens[0].root.children = plain.screens[0].root.children.filter((c) => c.type !== "ComponentInstance");
-    expect(dart(plain).files.some((f) => f.path === "lib/actions/app_actions.dart")).toBe(false);
+    expect(dart(plain).files.some((f) => f.path.endsWith("_actions.dart"))).toBe(false);
   });
 
   it("reports one function name used with two different signatures", () => {
@@ -123,10 +124,10 @@ describe("action codegen", () => {
   it("adds go_router, routes and an App widget for multi-screen projects, with the first screen at '/'", () => {
     const result = dart();
     const paths = result.files.map((f) => f.path);
-    expect(paths).toEqual(expect.arrayContaining(["lib/router/app_router.dart", "lib/app.dart", "lib/theme/app_theme.dart"]));
-    expect(text("lib/router/app_router.dart")).toContain("GoRoute(path: '/details'");
+    expect(paths).toEqual(expect.arrayContaining(["lib/core/router/app_router.dart", "lib/app.dart", "lib/core/theme/app_theme.dart"]));
+    expect(text("lib/core/router/app_router.dart")).toContain("GoRoute(path: '/details'");
     const manifest = JSON.parse(text("flutter_ui_studio_manifest.json"));
-    expect(manifest.dependencies.packages).toEqual(["go_router"]);
+    expect(manifest.dependencies.packages).toEqual(["flutter_riverpod", "go_router"]);
     expect(manifest.routes).toEqual([
       { path: "/", class: "ShowcaseScreen" },
       { path: "/settings", class: "SettingsScreen" },
@@ -139,15 +140,15 @@ describe("action codegen", () => {
   it("emits no router, app file or package for a single screen without navigation or app theme", () => {
     const sample = createSampleProject();
     const result = dart(sample);
-    expect(result.files.some((f) => f.path === "lib/router/app_router.dart" || f.path === "lib/app.dart")).toBe(false);
+    expect(result.files.some((f) => f.path === "lib/core/router/app_router.dart" || f.path === "lib/app.dart")).toBe(false);
     expect(JSON.parse(text("flutter_ui_studio_manifest.json", sample)).dependencies.packages).toEqual([]);
   });
 
   it("uses MaterialApp.home for a single screen with an app theme", () => {
     const sample = createSampleProject();
     sample.theme.app = { seedColor: "#00796B", themeMode: "dark", useMaterial3: false };
-    expect(text("lib/theme/app_theme.dart", sample)).toContain("useMaterial3: false");
-    expect(text("lib/theme/app_theme.dart", sample)).toContain("ThemeMode.dark");
+    expect(text("lib/core/theme/app_theme.dart", sample)).toContain("useMaterial3: false");
+    expect(text("lib/core/theme/app_theme.dart", sample)).toContain("ThemeMode.dark");
     const app = text("lib/app.dart", sample);
     expect(app).toContain("home: const HomeScreen()");
     expect(app).not.toContain("go_router");

@@ -174,6 +174,9 @@ export type AssetDefinition = {
 - **Display**: `{{state.name}}` in `Text.text` and `Button.label`. Unknown names stay as written (`codegen/missing-variable`).
 - **Rules** (`variableUseError`, checked by `validateInvariants` and the commands): the variable exists, binding/`set` types match, a screen-scope variable is usable only inside its own screen, components can only use app-scope variables. `addVariable`/`updateVariable`/`deleteVariable` (`state-commands.ts`): rename rewrites `{{state.old}}`; a type change or delete of a used variable fails with `in-use`; `deleteScreen` removes that screen's variables; `duplicateScreen` clones them (`nameCopy`) and re-points the copy; `moveNode`/`createComponentFromNode` re-check scope.
 
+## Functions
+`ProjectDocument.functions?: { id, name, body, imports? }[]` (`src/core/document/functions.ts`, additive). `name`: lowerCamelCase Dart identifier, unique, not `<variable>Provider`; `body` ≤ 20 000 chars with balanced `() [] {}` outside strings/comments (`functionBodyError`, a heuristic: string interpolations count as code, block comments nest); `imports`: ≤ 10 `dart:`/`package:` URIs. Matched to `call` actions by name; calls without a definition still export a TODO stub. `functionHomes(doc)` says where each called name is exported. Commands (`function-commands.ts`): `addFunction`, `updateFunction` (refuses a body that fails the check), `renameFunction` (rewrites every `call` in screens, scaffolds, components, variants and instance overrides), `deleteFunction` (calls become stubs).
+
 ## Route parameters, RadioGroup
 `ScreenDocument.route` accepts `:lowerCamel` segments (`routeParams`, unique per route; not on the first screen); `navigate.params?: Record<string,string>`. `RadioGroup { options (2–10, unique), selected, activeColor?, enabled, onChanged? }` (`strings` control kind).
 

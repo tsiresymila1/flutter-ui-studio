@@ -13,8 +13,9 @@ const IMPORT_LINE = /^import\s+'([^']+)';\s*$/;
 export function mergeIntoSingleFile(files: readonly ExportFile[]): string {
   const imports = new Set<string>();
   const bodies: string[] = [];
+  // Dependencies first, for readability: theme, state, actions, widgets, screens, router.
   const order = (path: string) =>
-    path.endsWith("app_tokens.dart") ? 0 : path.endsWith("app_theme.dart") ? 1 : path.endsWith("app_state.dart") || path.endsWith("app_actions.dart") ? 2 : path.includes("/widgets/") ? 3 : path.includes("/screens/") ? 4 : path.endsWith("app_router.dart") ? 5 : 6;
+    path.endsWith("app_tokens.dart") ? 0 : path.endsWith("app_theme.dart") ? 1 : path.endsWith("_state.dart") ? 2 : path.endsWith("_actions.dart") ? 3 : path.includes("/widgets/") ? 4 : path.includes("/presentation/") ? 5 : path.endsWith("app_router.dart") ? 6 : 7;
   const sources = files.filter((f) => f.path.startsWith("lib/") && f.path !== "lib/main.dart" && f.path.endsWith(".dart")).sort((a, b) => order(a.path) - order(b.path) || a.path.localeCompare(b.path));
 
   sources.forEach((file, index) => {

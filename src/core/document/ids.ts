@@ -8,6 +8,7 @@ export const ID_PREFIXES = {
   asset: "ast",
   token: "tok",
   variable: "var",
+  function: "fn",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

@@ -5,7 +5,7 @@ import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { setNodeProp } from "./node-commands";
 
 const doc = createShowcaseProject();
-const screen = () => generateDart(doc).files.find((f) => f.path === "lib/screens/showcase_screen.dart")?.content ?? "";
+const screen = () => generateDart(doc).files.find((f) => f.path === "lib/features/showcase/presentation/showcase_screen.dart")?.content ?? "";
 
 describe("sample data schema", () => {
   it("validates field names, uniqueness, row width and size", () => {

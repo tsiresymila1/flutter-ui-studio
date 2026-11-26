@@ -5,49 +5,52 @@
   "dependencies": {
     "flutter": "sdk",
     "packages": [
+      "flutter_riverpod",
       "go_router"
     ]
   },
   "files": [
-    "lib/screens/showcase_screen.dart",
-    "lib/screens/settings_screen.dart",
-    "lib/screens/product_screen.dart",
-    "lib/screens/profile_screen.dart",
-    "lib/screens/details_screen.dart",
-    "lib/widgets/product_card.dart",
-    "lib/widgets/info_panel.dart",
-    "lib/widgets/frame.dart",
-    "lib/theme/app_tokens.dart",
-    "lib/actions/app_actions.dart",
-    "lib/router/app_router.dart",
-    "lib/theme/app_theme.dart",
+    "lib/features/showcase/presentation/showcase_screen.dart",
+    "lib/features/settings/presentation/settings_screen.dart",
+    "lib/features/product/presentation/product_screen.dart",
+    "lib/features/profile/presentation/profile_screen.dart",
+    "lib/features/details/presentation/details_screen.dart",
+    "lib/shared/widgets/product_card.dart",
+    "lib/shared/widgets/info_panel.dart",
+    "lib/shared/widgets/frame.dart",
+    "lib/core/theme/app_tokens.dart",
+    "lib/features/profile/application/profile_actions.dart",
+    "lib/features/showcase/application/showcase_actions.dart",
+    "lib/shared/actions/shared_actions.dart",
+    "lib/core/router/app_router.dart",
+    "lib/core/theme/app_theme.dart",
     "lib/app.dart"
   ],
   "screens": [
     {
       "name": "Showcase",
       "class": "ShowcaseScreen",
-      "file": "lib/screens/showcase_screen.dart"
+      "file": "lib/features/showcase/presentation/showcase_screen.dart"
     },
     {
       "name": "Settings",
       "class": "SettingsScreen",
-      "file": "lib/screens/settings_screen.dart"
+      "file": "lib/features/settings/presentation/settings_screen.dart"
     },
     {
       "name": "Product",
       "class": "ProductScreen",
-      "file": "lib/screens/product_screen.dart"
+      "file": "lib/features/product/presentation/product_screen.dart"
     },
     {
       "name": "Profile",
       "class": "ProfileScreen",
-      "file": "lib/screens/profile_screen.dart"
+      "file": "lib/features/profile/presentation/profile_screen.dart"
     },
     {
       "name": "Details",
       "class": "DetailsScreen",
-      "file": "lib/screens/details_screen.dart"
+      "file": "lib/features/details/presentation/details_screen.dart"
     }
   ],
   "assets": [
@@ -82,78 +85,95 @@
   "actions": [
     {
       "name": "onAddProfile",
-      "signature": "void onAddProfile()"
+      "signature": "void onAddProfile(WidgetRef ref)",
+      "file": "lib/features/profile/application/profile_actions.dart"
     },
     {
       "name": "onAlertsChanged",
-      "signature": "void onAlertsChanged(bool? value)"
+      "signature": "void onAlertsChanged(WidgetRef ref, bool? value)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onBuy",
-      "signature": "void onBuy()"
+      "signature": "void onBuy(WidgetRef ref)",
+      "file": "lib/shared/actions/shared_actions.dart"
     },
     {
       "name": "onCreate",
-      "signature": "void onCreate()"
+      "signature": "void onCreate(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onEmailChanged",
-      "signature": "void onEmailChanged(String value)"
+      "signature": "void onEmailChanged(WidgetRef ref, String value)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onEmailSubmitted",
-      "signature": "void onEmailSubmitted(String value)"
+      "signature": "void onEmailSubmitted(WidgetRef ref, String value)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onHelpTab",
-      "signature": "void onHelpTab()"
+      "signature": "void onHelpTab(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onLike",
-      "signature": "void onLike()"
+      "signature": "void onLike(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onMenu",
-      "signature": "void onMenu()"
+      "signature": "void onMenu(WidgetRef ref)",
+      "file": "lib/features/profile/application/profile_actions.dart"
     },
     {
       "name": "onOpenSettings",
-      "signature": "void onOpenSettings()"
+      "signature": "void onOpenSettings(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onProfileTab",
-      "signature": "void onProfileTab()"
+      "signature": "void onProfileTab(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onRead",
-      "signature": "void onRead()"
+      "signature": "void onRead(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onSearch",
-      "signature": "void onSearch()"
+      "signature": "void onSearch(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onSizeChanged",
-      "signature": "void onSizeChanged(String? value)"
+      "signature": "void onSizeChanged(WidgetRef ref, String? value)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onSort",
-      "signature": "void onSort()"
+      "signature": "void onSort(WidgetRef ref)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onTerms",
-      "signature": "void onTerms(String arg1, int arg2, bool arg3)"
+      "signature": "void onTerms(WidgetRef ref, String arg1, int arg2, bool arg3)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     },
     {
       "name": "onVolume",
-      "signature": "void onVolume(double value, String arg1, double arg2)"
+      "signature": "void onVolume(WidgetRef ref, double value, String arg1, double arg2)",
+      "file": "lib/features/showcase/application/showcase_actions.dart"
     }
   ],
   "components": [
     {
       "name": "Product Card",
       "class": "ProductCard",
-      "file": "lib/widgets/product_card.dart",
+      "file": "lib/shared/widgets/product_card.dart",
       "parameters": [
         {
           "key": "title",
@@ -215,7 +235,7 @@
     {
       "name": "Info Panel",
       "class": "InfoPanel",
-      "file": "lib/widgets/info_panel.dart",
+      "file": "lib/shared/widgets/info_panel.dart",
       "parameters": [
         {
           "key": "heading",
@@ -228,7 +248,7 @@
     {
       "name": "Frame",
       "class": "Frame",
-      "file": "lib/widgets/frame.dart",
+      "file": "lib/shared/widgets/frame.dart",
       "parameters": [],
       "variants": []
     }

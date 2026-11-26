@@ -59,7 +59,7 @@ export function PreviewDialog({ doc, open, onClose }: { doc: ProjectDocument; op
                 Flutter preview
               </h2>
               <p className="text-[11px] text-[var(--studio-muted)]">
-                Runs your app with real Flutter in DartPad (needs internet). Press <b>Run</b> there after changes.
+                Runs your app with real Flutter in DartPad (needs internet): the file list is on the left, press <b>Run</b> there after changes.
                 {skippedAssets.length > 0 && ` Images not embedded (over 256 KB or missing): ${skippedAssets.join(", ")}.`}
               </p>
             </div>
@@ -99,7 +99,7 @@ function PreviewFrame({ files }: { files: readonly ExportFile[] }) {
         const body = (await res.json()) as { id?: string; error?: string };
         if (!res.ok || !body.id) throw new Error(body.error ?? `HTTP ${res.status}`);
         const archive = `${window.location.origin}/api/preview?id=${body.id}`;
-        if (!cancelled) setFrame({ src: `${DARTPAD_ORIGIN}/?embed=true&theme=dark&url=${encodeURIComponent(archive)}` });
+        if (!cancelled) setFrame({ src: `${DARTPAD_ORIGIN}/?embed=true&theme=dark&panels=+filetree,+tabs&url=${encodeURIComponent(archive)}` });
       } catch (e) {
         if (!cancelled) setFrame({ error: e instanceof Error ? e.message : "Could not prepare the preview" });
       }

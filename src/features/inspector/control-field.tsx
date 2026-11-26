@@ -2,7 +2,8 @@
 
 import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { BINDING_TYPES, defaultInitial, isBindableWidget, routeParams, type StateVariable } from "@/core/document";
+import { BINDING_TYPES, defaultInitial, functionsOf, isBindableWidget, routeParams, type StateVariable } from "@/core/document";
+import { FunctionEditorDialog } from "@/features/functions/FunctionEditorDialog";
 import type {
   Action,
   ActionArg,
@@ -398,9 +399,7 @@ function ActionControl({
         <>
           <TextControl id={`${id}-name`} label={`${label} function name`} value={current.name} onCommit={(v) => commit({ type: "call", name: String(v), ...(current.args?.length ? { args: current.args } : {}) })} />
           <ActionArgs id={id} label={label} args={current.args ?? []} onChange={(args) => commit({ type: "call", name: current.name, ...(args.length ? { args } : {}) })} />
-          <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
-            Export creates an empty <code>{current.name || "function"}</code> in <code>lib/actions/app_actions.dart</code>; write its body there.
-          </p>
+          <FunctionBodyButton name={current.name} />
         </>
       )}
       <FieldError id={`${id}-err`} message={error} />
@@ -667,6 +666,22 @@ function SetVariableFields({ id, label, action, variables, onChange }: { id: str
           }}
         />
       ) : null}
+    </>
+  );
+}
+
+/** Opens the Dart body editor of the called function (creating the definition on first use). */
+function FunctionBodyButton({ name }: { name: string }) {
+  const defined = useEditorStore((s) => functionsOf(selectDoc(s)).some((f) => f.name === name));
+  const [open, setOpen] = useState(false);
+  if (!name) return null;
+  return (
+    <>
+      <button type="button" className="studio-btn studio-btn-border w-full justify-start" aria-label={defined ? `Edit body of ${name}` : `Write body of ${name}`} onClick={() => setOpen(true)}>
+        {defined ? "Edit function body" : "Write function body"}
+      </button>
+      {!defined && <p className="text-[11px] leading-snug text-[var(--studio-muted)]">No body yet: exports an empty <code>{name}</code> stub with a TODO.</p>}
+      <FunctionEditorDialog name={name} open={open} onClose={() => setOpen(false)} />
     </>
   );
 }

@@ -22,7 +22,7 @@ import {
   type WidgetNode,
 } from "@/core/document";
 
-export type LeftTab = "widgets" | "screens" | "theme" | "state" | "assets" | "components";
+export type LeftTab = "widgets" | "screens" | "theme" | "logic" | "assets" | "components";
 export type BottomTab = "code" | "diagnostics";
 export type SaveStatus = "idle" | "dirty" | "saving" | "saved" | "error";
 

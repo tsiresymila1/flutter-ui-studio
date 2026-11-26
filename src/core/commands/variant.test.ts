@@ -104,12 +104,12 @@ describe("variant codegen", () => {
   const src = (path: string) => files.files.find((f) => f.path === path)?.content ?? "";
 
   it("emits one named constructor per variant and instances call them", () => {
-    const card = src("lib/widgets/product_card.dart");
+    const card = src("lib/shared/widgets/product_card.dart");
     expect(card).toContain("const ProductCard.danger({");
     expect(card).toContain("const ProductCard.compact({");
     expect(card).toContain("this.title = 'Danger zone'");
     expect(card).toContain("this.width = 160");
-    expect(src("lib/screens/showcase_screen.dart").replace(/\s+/g, " ")).toContain("ProductCard.danger( price: '\\$0.00', onBuy2: () => context.push('/details'), )");
+    expect(src("lib/features/showcase/presentation/showcase_screen.dart").replace(/\s+/g, " ")).toContain("ProductCard.danger( price: '\\$0.00', onBuy2: () => context.push('/details'), )");
     expect(files.diagnostics).toEqual([]);
     const manifest = JSON.parse(src("flutter_ui_studio_manifest.json"));
     expect(manifest.components[0].variants).toEqual([{ key: "danger", name: "Danger" }, { key: "compact", name: "Compact" }]);

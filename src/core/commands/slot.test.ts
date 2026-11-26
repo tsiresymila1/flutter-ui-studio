@@ -118,10 +118,10 @@ describe("slot codegen", () => {
   const src = (path: string) => files.files.find((f) => f.path === path)?.content ?? "";
 
   it("emits child/children parameters and passes the instance's widgets", () => {
-    expect(src("lib/widgets/info_panel.dart")).toContain("this.children = const []");
-    expect(src("lib/widgets/info_panel.dart")).toContain("children: [Text('Always shown'), ...children]");
-    expect(src("lib/widgets/frame.dart")).toContain("child: child ?? Text('Default content')");
-    const screen = src("lib/screens/showcase_screen.dart").replace(/\s+/g, " ");
+    expect(src("lib/shared/widgets/info_panel.dart")).toContain("this.children = const []");
+    expect(src("lib/shared/widgets/info_panel.dart")).toContain("children: [Text('Always shown'), ...children]");
+    expect(src("lib/shared/widgets/frame.dart")).toContain("child: child ?? Text('Default content')");
+    const screen = src("lib/features/showcase/presentation/showcase_screen.dart").replace(/\s+/g, " ");
     expect(screen).toContain("InfoPanel( heading: 'News', footer:");
     expect(screen).toContain("Frame(child: Text('Framed'))");
     expect(screen).toContain("Frame(),");
@@ -228,12 +228,12 @@ describe("named slots", () => {
 
   it("exports one parameter per slot and passes the blocks by name", () => {
     const files = generateDart(named);
-    const panelSrc = files.files.find((f) => f.path === "lib/widgets/info_panel.dart")?.content ?? "";
+    const panelSrc = files.files.find((f) => f.path === "lib/shared/widgets/info_panel.dart")?.content ?? "";
     expect(panelSrc).toContain("this.footer,");
     expect(panelSrc).toContain("this.actions = const [],");
     expect(panelSrc).toContain("child: footer ?? Text('No footer'");
     expect(panelSrc).toContain("children: actions,");
-    const screen = (files.files.find((f) => f.path === "lib/screens/showcase_screen.dart")?.content ?? "").replace(/\s+/g, " ");
+    const screen = (files.files.find((f) => f.path === "lib/features/showcase/presentation/showcase_screen.dart")?.content ?? "").replace(/\s+/g, " ");
     expect(screen).toContain("footer: Text('Updated today'), actions: [");
     expect(files.diagnostics).toEqual([]);
   });
