@@ -80,6 +80,8 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return { type: "terminate" };
     case "dialog":
       return { type: "dialog", title: "Are you sure?", message: "This cannot be undone.", confirmLabel: "OK", cancelLabel: "Cancel" };
+    case "validateForm":
+      return { type: "validateForm" };
     case "sheet":
       return { type: "sheet", title: "Title", message: "Message" };
     case "http":

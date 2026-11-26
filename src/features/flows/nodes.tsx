@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { AppWindow, Braces, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, Variable, Vibrate, type LucideIcon } from "lucide-react";
+import { AppWindow, Braces, ClipboardCheck, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, Variable, Vibrate, type LucideIcon } from "lucide-react";
 import { createContext, useContext } from "react";
 import { portsOf, type FlowPort, type NodeBody, type NodeKind } from "@/core/document";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -28,11 +28,12 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   haptic: Vibrate,
   parseJson: Braces,
   jsonGet: FileJson,
+  validateForm: ClipboardCheck,
 };
 
 /** The palette, by what the blocks do. Every kind appears once. */
 export const KIND_GROUPS: { title: string; kinds: NodeKind[] }[] = [
-  { title: "Logic", kinds: ["if", "repeat", "while", "wait", "terminate"] },
+  { title: "Logic", kinds: ["if", "repeat", "while", "wait", "terminate", "validateForm"] },
   { title: "Data", kinds: ["update", "call", "storage", "parseJson", "jsonGet"] },
   { title: "Screen", kinds: ["navigate", "back", "snackbar", "dialog", "sheet"] },
   { title: "Network", kinds: ["http"] },
@@ -42,7 +43,11 @@ export const ALL_KINDS: NodeKind[] = KIND_GROUPS.flatMap((g) => g.kinds);
 
 /** Port captions: a dialog's branches are its answers, not true/false. */
 export const portLabel = (body: NodeBody | undefined, port: FlowPort): string =>
-  body?.type === "dialog" ? (port === "then" ? "✓ confirmed" : port === "else" ? "✗ cancelled" : PORT_LABEL[port]) : PORT_LABEL[port];
+  body?.type === "dialog"
+    ? port === "then" ? "✓ confirmed" : port === "else" ? "✗ cancelled" : PORT_LABEL[port]
+    : body?.type === "validateForm"
+      ? port === "then" ? "✓ valid" : port === "else" ? "✗ invalid" : PORT_LABEL[port]
+      : PORT_LABEL[port];
 
 export const PORT_LABEL: Record<FlowPort, string> = { next: "next", then: "✓ true", else: "✗ false", body: "body", error: "✗ error" };
 const PORT_TONE: Record<FlowPort, string> = { next: "var(--studio-accent)", then: "#3fb950", else: "#f85149", body: "#d29922", error: "#f85149" };

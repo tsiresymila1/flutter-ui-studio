@@ -60,7 +60,8 @@ describe("state codegen", () => {
     expect(screen).toContain("import '../../../shared/state/app_state.dart';");
     expect(screen).toContain("extends ConsumerWidget");
     expect(screen).toContain("Widget build(BuildContext context, WidgetRef ref)");
-    expect(screen).toContain("TextFormField( initialValue: ref.read(emailProvider)");
+    expect(screen).toContain("SyncedText( value: ref.watch(emailProvider), builder: (controller) => TextFormField( controller: controller");
+    expect(out.files.some((f) => f.path === "lib/shared/widgets/synced_text.dart")).toBe(true);
     expect(screen).toContain("onChanged: (value) { ref.read(emailProvider.notifier).set(value); }");
     expect(screen).toContain("onFieldSubmitted: (value) => onSubmit(ref, value)");
     expect(screen).toContain("value: ref.watch(rememberProvider)");
@@ -102,9 +103,9 @@ describe("state codegen", () => {
     expect(file(doc, "lib/features/form/application/form_state.dart")).toContain("NotifierProvider.autoDispose<DraftNotifier, String>(DraftNotifier.new)");
     expect(generateDart(doc).files.some((f) => f.path === "lib/shared/state/app_state.dart")).toBe(false);
     expect(file(doc, "lib/features/form/presentation/form_screen.dart")).toContain("import '../application/form_state.dart';");
-    expect(file(doc, "lib/features/form/presentation/form_screen.dart")).toContain("ref.read(draftProvider)");
+    expect(file(doc, "lib/features/form/presentation/form_screen.dart")).toContain("ref.watch(draftProvider)");
     const renamed = ok(updateVariable(doc, idOf(doc, "draft"), { name: "title" }));
-    expect(file(renamed, "lib/features/form/presentation/form_screen.dart")).toContain("ref.read(titleProvider)");
+    expect(file(renamed, "lib/features/form/presentation/form_screen.dart")).toContain("ref.watch(titleProvider)");
     expect(file(renamed, "lib/features/form/application/form_state.dart")).toContain("final titleProvider");
   });
 

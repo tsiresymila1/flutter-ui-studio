@@ -177,6 +177,16 @@ export const textFieldPropsSchema = z
     textAlign: z.enum(["left", "center", "right", "start", "end"]).optional(),
     /** Two-way binding to a state variable (its `initial` replaces the static value; see `BINDING_TYPES`). */
     valueVariable: z.string().min(1).optional(),
+    /** Rules checked while the user types (after the first edit) and by the Validate form block. */
+    validation: z
+      .strictObject({
+        required: z.boolean().optional(),
+        minLength: z.number().int().min(1).max(1000).optional(),
+        email: z.boolean().optional(),
+        /** Shown instead of the built-in message of the rule that fails. */
+        message: z.string().min(1).max(120).optional(),
+      })
+      .optional(),
     /** Called with the new text on every edit / when the user submits. */
     onChanged: eventActionSchema.optional(),
     onSubmitted: eventActionSchema.optional(),

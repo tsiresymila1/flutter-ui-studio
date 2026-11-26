@@ -145,6 +145,10 @@ type Ctx = {
   usesRouter: boolean;
   /** Extra import directives of the file being generated (`import 'package:http/http.dart' as http;`), from flow blocks. */
   flowImports: Set<string>;
+  /** The screen being generated has a Validate form step: its body sits in a `Form(key: _formKey)` and the screen is stateful. */
+  usesForm: boolean;
+  /** Some bound text field uses `SyncedText`: the project gets `lib/shared/widgets/synced_text.dart`. */
+  usesSyncedText: boolean;
   /** Some file reads JSON paths: the project gets `lib/shared/utils/json_path.dart`. */
   usesJson: boolean;
   /** Packages flow blocks need (`http`, `shared_preferences`…): declared in the pubspec. */
@@ -495,6 +499,73 @@ const FLOW_PACKAGES = {
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
+const SYNCED_TEXT_PATH = "lib/shared/widgets/synced_text.dart";
+function requireSyncedText(ctx: Ctx): void {
+  ctx.usesSyncedText = true;
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, SYNCED_TEXT_PATH)}';`);
+}
+
+/** The `validator:` closure for a field's rules (required, minimum length, email), first failing rule wins. */
+function validatorExpr(r: { required?: boolean; minLength?: number; email?: boolean; message?: string }): string {
+  const msg = (fallback: string) => printExpr(dartString(r.message ?? fallback), 0, 0);
+  const lines = ["(value) {", "  final text = (value ?? '').trim();"];
+  if (r.required) lines.push(`  if (text.isEmpty) return ${msg("This field is required")};`);
+  if (r.minLength) lines.push(`  if (text.isNotEmpty && text.length < ${r.minLength}) return ${msg(`At least ${r.minLength} characters`)};`);
+  if (r.email) lines.push(`  if (text.isNotEmpty && !RegExp(r'^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$').hasMatch(text)) return ${msg("Enter a valid email address")};`);
+  lines.push("  return null;", "}");
+  return lines.join("\n");
+}
+
+function syncedTextFile(): ExportFile {
+  return {
+    path: SYNCED_TEXT_PATH,
+    content: [
+      "import 'package:flutter/widgets.dart';",
+      "",
+      "/// Keeps a text field's controller in step with a state variable: typing updates the variable, and when the variable is",
+      "/// changed from elsewhere (a flow that sets or clears it) the field shows the new text.",
+      "class SyncedText extends StatefulWidget {",
+      "  const SyncedText({super.key, required this.value, required this.builder});",
+      "",
+      "  final String value;",
+      "  final Widget Function(TextEditingController controller) builder;",
+      "",
+      "  @override",
+      "  State<SyncedText> createState() => _SyncedTextState();",
+      "}",
+      "",
+      "class _SyncedTextState extends State<SyncedText> {",
+      "  late final TextEditingController _controller = TextEditingController(text: widget.value);",
+      "",
+      "  @override",
+      "  void didUpdateWidget(SyncedText oldWidget) {",
+      "    super.didUpdateWidget(oldWidget);",
+      "    if (_controller.text != widget.value) {",
+      "      // Changing the controller during a build would rebuild its listeners (a surrounding Form) mid-build.",
+      "      WidgetsBinding.instance.addPostFrameCallback((_) {",
+      "        if (!mounted || _controller.text == widget.value) return;",
+      "        _controller.value = TextEditingValue(",
+      "          text: widget.value,",
+      "          selection: TextSelection.collapsed(offset: widget.value.length),",
+      "        );",
+      "      });",
+      "    }",
+      "  }",
+      "",
+      "  @override",
+      "  void dispose() {",
+      "    _controller.dispose();",
+      "    super.dispose();",
+      "  }",
+      "",
+      "  @override",
+      "  Widget build(BuildContext context) => widget.builder(_controller);",
+      "}",
+      "",
+    ].join("\n"),
+  };
+}
+
 const DART_CONVERT_IMPORT = "import 'dart:convert';";
 const JSON_UTIL_PATH = "lib/shared/utils/json_path.dart";
 /** The file being generated reads JSON paths: import the helpers, and the project gets them. */
@@ -758,6 +829,22 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         }
         emit("}");
         guard = after;
+        break;
+      }
+      case "validateForm": {
+        g.ctx.usesForm = true;
+        emit("if (_formKey.currentState?.validate() ?? false) {");
+        const ok = flowSteps(g, step.then, level + 1, scope, guard);
+        out.push(...ok.lines);
+        let after = ok.guard;
+        if (step.else) {
+          emit("} else {");
+          const bad = flowSteps(g, step.else, level + 1, scope, guard);
+          out.push(...bad.lines);
+          after = after || bad.guard;
+        }
+        emit("}");
+        guard = step.else ? after : guard || after;
         break;
       }
       case "sheet": {
@@ -1328,8 +1415,14 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.fillColor) d.push(named("fillColor", v("fillColor", () => colorExpr(p.fillColor as ColorValue, ctx, node.id))));
       const variable = bound(p.valueVariable);
       const args: DartArg[] = [];
-      // A bound field is a `TextFormField`: it keeps the typed text across rebuilds without a controller.
-      if (variable) args.push(named("initialValue", raw(readState(variable, "read"))));
+      const rules = p.validation && (p.validation.required || p.validation.minLength || p.validation.email) ? p.validation : undefined;
+      // A bound field follows its variable through a controller (`SyncedText`), so a flow that sets or clears the variable
+      // also changes the text shown. A field with validation rules is a `TextFormField` (works inside a `Form`).
+      if (variable) args.push(named("controller", raw("controller")));
+      if (rules) {
+        args.push(named("autovalidateMode", raw("AutovalidateMode.onUserInteraction")));
+        args.push(named("validator", raw(validatorExpr(rules))));
+      }
       if (d.length) args.push(named("decoration", call("InputDecoration", d)));
       if (p.obscureText || bind("obscureText")) args.push(named("obscureText", raw(flag("obscureText", p.obscureText))));
       if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
@@ -1339,8 +1432,11 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.textAlign) args.push(named("textAlign", dartEnum("TextAlign", p.textAlign, TEXT_FIELD_ALIGN)));
       if (variable) args.push(named("onChanged", raw(boundHandler("onChanged", p.onChanged, "String value", writeState(variable, "value")))));
       else if (p.onChanged) args.push(named("onChanged", raw(act("onChanged", p.onChanged, "String value", "null"))));
-      if (p.onSubmitted) args.push(named(variable ? "onFieldSubmitted" : "onSubmitted", raw(act("onSubmitted", p.onSubmitted, "String value", "null"))));
-      return call(variable ? "TextFormField" : "TextField", args);
+      if (p.onSubmitted) args.push(named(variable || rules ? "onFieldSubmitted" : "onSubmitted", raw(act("onSubmitted", p.onSubmitted, "String value", "null"))));
+      const field = call(variable || rules ? "TextFormField" : "TextField", args);
+      if (!variable) return field;
+      requireSyncedText(ctx);
+      return call("SyncedText", [named("value", raw(readState(variable, "watch"))), named("builder", raw(`(controller) => ${printExpr(field, 0, 0)}`))]);
     }
     case "Checkbox": {
       const p = node.props;
@@ -1691,6 +1787,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.usedComponents = new Set();
   ctx.usesRouter = false;
   ctx.flowImports = new Set();
+  ctx.usesForm = false;
   ctx.dataDecls = [];
   ctx.rowScope = null;
   ctx.rowDepth = 0;
@@ -1839,13 +1936,17 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const loadFlow = sc?.onLoad && flowToSteps(sc.onLoad).length > 0 ? sc.onLoad : undefined;
   if (loadFlow) ctx.usesState = true; // `ref` lives in the State
   const loadCall = loadFlow ? resolveAction(loadFlow, "", ctx, screen.id)?.call : undefined;
-  scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", genNode(screen.root, ctx))])));
+  const rootExpr = genNode(screen.root, ctx);
+  const bodyIndex = scaffoldArgs.length;
+  scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", rootExpr)])));
   if (sc?.fab) {
     scaffoldArgs.push(named("floatingActionButton", genFab(screen, sc.fab, ctx)));
     if (sc.fab.location !== "endFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw(`FloatingActionButtonLocation.${sc.fab.location}`)));
   }
   if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", genBottomNav(screen, sc.bottomNav, ctx)));
   if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", genBottomAppBar(screen, sc.bottomAppBar, ctx)));
+  // A Validate form step needs the screen's fields inside a `Form` (decided now: steps in the FAB or bottom bar count too).
+  if (ctx.usesForm) scaffoldArgs[bodyIndex] = named("body", call("SafeArea", [...safeArgs, named("child", call("Form", [named("key", raw("_formKey")), named("child", rootExpr)]))]));
   const scaffold = call("Scaffold", scaffoldArgs);
   // A TabBar needs a controller above it.
   const tabbed = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", dartNumber(sc.appBar.tabs.length)), named("child", scaffold)]) : scaffold;
@@ -1861,31 +1962,37 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const body = overlayArgs.length > 0 ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", call("SystemUiOverlayStyle", overlayArgs)), named("child", tabbed)]) : tabbed;
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
-  const stateful = loadCall !== undefined;
+  const stateful = loadCall !== undefined || ctx.usesForm;
   // Route parameters are fields of the widget; the State reads them through `widget`.
   const aliases = stateful ? params.filter((p) => new RegExp(`\\b${p}\\b`).test(`${returnExpr}\n${ctx.flowMethods.join("\n")}`)).map((p) => `    final ${p} = widget.${p};`) : [];
   const content = [
     ...importBlock(ctx),
     "",
-    `class ${className} extends ${stateful ? "ConsumerStatefulWidget" : ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
+    `class ${className} extends ${stateful ? (ctx.usesState ? "ConsumerStatefulWidget" : "StatefulWidget") : ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     // Route parameters (`/product/:id`) arrive as required `String` fields, filled by the router.
     ...(params.length === 0 ? [`  const ${className}({super.key});`] : [`  const ${className}({`, "    super.key,", ...params.map((p) => `    required this.${p},`), "  });", "", ...params.map((p) => `  final String ${p};`)]),
     ...(stateful
       ? [
           "",
           "  @override",
-          `  ConsumerState<${className}> createState() => _${className}State();`,
+          `  ${ctx.usesState ? "ConsumerState" : "State"}<${className}> createState() => _${className}State();`,
           "}",
           "",
-          `class _${className}State extends ConsumerState<${className}> {`,
-          "  @override",
-          "  void initState() {",
-          "    super.initState();",
-          "    // Runs once when the screen opens, after the first frame (so `context` is ready).",
-          "    WidgetsBinding.instance.addPostFrameCallback((_) {",
-          `      if (mounted) ${loadCall};`,
-          "    });",
-          "  }",
+          `class _${className}State extends ${ctx.usesState ? "ConsumerState" : "State"}<${className}> {`,
+          ...(ctx.usesForm ? ["  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();"] : []),
+          ...(loadCall !== undefined
+            ? [
+                ...(ctx.usesForm ? [""] : []),
+                "  @override",
+                "  void initState() {",
+                "    super.initState();",
+                "    // Runs once when the screen opens, after the first frame (so `context` is ready).",
+                "    WidgetsBinding.instance.addPostFrameCallback((_) {",
+                `      if (mounted) ${loadCall};`,
+                "    });",
+                "  }",
+              ]
+            : []),
         ]
       : []),
     "",
@@ -2383,6 +2490,8 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     flowImports: new Set(),
     flowPackages: new Set(),
     usesJson: false,
+    usesForm: false,
+    usesSyncedText: false,
     routes: routePaths(doc, names.screens),
     routerUsed: false,
     assetPaths: assetPaths(doc),
@@ -2425,6 +2534,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
   if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
   if (ctx.usesJson) files.push(jsonUtilFile());
+  if (ctx.usesSyncedText) files.push(syncedTextFile());
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));

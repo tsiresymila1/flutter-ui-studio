@@ -565,6 +565,22 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "maxLines", label: "Max lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
       { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
+      {
+        path: "validation",
+        label: "Validation",
+        group: "behavior",
+        control: {
+          kind: "object",
+          fields: [
+            { key: "required", label: "Required", control: { kind: "boolean" }, optional: true, initial: true },
+            { key: "minLength", label: "Min length", control: num(1, 1, true), optional: true, initial: 3 },
+            { key: "email", label: "Must be an email", control: { kind: "boolean" }, optional: true, initial: true },
+            { key: "message", label: "Error message", control: { kind: "text" }, optional: true, initial: "Please check this field" },
+          ],
+        },
+        optional: true,
+        initial: { required: true },
+      },
       { path: "onChanged", label: "On change", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextChanged" } },
       { path: "onSubmitted", label: "On submit", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextSubmitted" } },
     ],

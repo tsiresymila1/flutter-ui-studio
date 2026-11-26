@@ -43,6 +43,7 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   haptic: "Haptic feedback",
   parseJson: "Parse JSON",
   jsonGet: "Get from JSON",
+  validateForm: "Validate form",
 };
 
 const opText = (op: Operand, ctx: FlowCtx): string => {
@@ -107,6 +108,8 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return opText(body.text, ctx);
     case "haptic":
       return body.feedback;
+    case "validateForm":
+      return "check the fields";
     case "parseJson":
       return `${opText(body.source, ctx)} → ${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}`;
     case "jsonGet":
@@ -412,6 +415,8 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <p className="text-[11px] text-[var(--studio-muted)]">{body.type === "copy" ? "Puts the text on the clipboard." : "Opens the system share sheet (share_plus)."}</p>
         </Field>
       );
+    case "validateForm":
+      return <p className="text-xs text-[var(--studio-muted)]">Checks the validation rules of every text field on this screen (set them on the field: Validation). “✓ valid” runs when all pass, “✗ invalid” otherwise; fields show their error message.</p>;
     case "parseJson": {
       const jsonVars = ctx.variables.filter((v) => v.type === "json");
       return (

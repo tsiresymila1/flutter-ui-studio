@@ -44,7 +44,7 @@ export function navigationTargets(value: unknown, out: string[] = []): string[] 
 export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): void {
   for (const step of steps) {
     visit(step);
-    if (step.type === "if" || step.type === "dialog") {
+    if (step.type === "if" || step.type === "dialog" || step.type === "validateForm") {
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
@@ -154,6 +154,13 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         }
         if (step.onError) sub(step.onError);
         if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, step.output.type);
+        break;
+      }
+      case "validateForm": {
+        if ("componentId" in ctx.owner) fail("Validate form only works on a screen (a component has no form of its own)");
+        const a = sub(step.then);
+        const b = step.else ? sub(step.else) : false;
+        if (a && b) terminated = true;
         break;
       }
       case "dialog": {

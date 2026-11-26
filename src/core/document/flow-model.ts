@@ -115,6 +115,8 @@ export type Step =
   | { type: "wait"; ms: number }
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec & { then: Step[]; else?: Step[] })
+  /** Runs the screen's field validators; `then` = every field is valid, `else` = at least one is not. */
+  | { type: "validateForm"; then: Step[]; else?: Step[] }
   | ({ type: "http" } & HttpSpec & { onError?: Step[] })
   | ({ type: "parseJson" } & ParseJsonSpec & { onError?: Step[] })
   | LeafBlock;
@@ -140,6 +142,7 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
     z.strictObject({ type: z.literal("terminate") }),
     z.strictObject({ type: z.literal("dialog"), ...dialogShape, then: stepsArray(), else: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("http"), ...httpShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape, onError: stepsArray().optional() }),
     ...leafSchemas,
@@ -161,6 +164,7 @@ export type NodeBody =
   | { type: "wait"; ms: number }
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec)
+  | { type: "validateForm" }
   | ({ type: "http" } & HttpSpec)
   | ({ type: "parseJson" } & ParseJsonSpec)
   | LeafBlock;
@@ -184,6 +188,7 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
   z.strictObject({ type: z.literal("terminate") }),
   z.strictObject({ type: z.literal("dialog"), ...dialogShape }),
+  z.strictObject({ type: z.literal("validateForm") }),
   z.strictObject({ type: z.literal("http"), ...httpShape }),
   z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape }),
   ...leafSchemas,
@@ -230,6 +235,7 @@ export function portsOf(body: NodeBody): FlowPort[] {
       return [];
     case "if":
     case "dialog":
+    case "validateForm":
       return ["then", "else", "next"];
     case "repeat":
     case "while":
@@ -272,7 +278,8 @@ const withBranches = (body: NodeBody, branch: (port: FlowPort) => Step[] | undef
       const onError = body.await ? branch("error") : undefined;
       return { ...body, ...(onError ? { onError } : {}) };
     }
-    case "dialog": {
+    case "dialog":
+    case "validateForm": {
       const els = branch("else");
       return { ...body, then: branch("then") ?? [], ...(els ? { else: els } : {}) };
     }
@@ -353,7 +360,8 @@ const bodyOf = (step: Step): NodeBody => {
       void _drop;
       return rest;
     }
-    case "dialog": {
+    case "dialog":
+    case "validateForm": {
       const { then: _t, else: _e, ...rest } = step;
       void _t;
       void _e;
@@ -380,7 +388,7 @@ export function stepsToFlow(steps: readonly Step[]): FlowAction {
       edges.push({ from: parent, port: parentPort, to: id });
       cursor += ROW_H;
       const branches: [FlowPort, readonly Step[] | undefined][] =
-        step.type === "if" || step.type === "dialog" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "parseJson" ? [["error", step.onError]] : [];
+        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "parseJson" ? [["error", step.onError]] : [];
       // Branches go to the right of the chain (first free column), so the straight link down to the continuation stays clear.
       let next = col + 1;
       let bottom = cursor;
