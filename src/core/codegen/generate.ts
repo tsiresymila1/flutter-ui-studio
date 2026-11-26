@@ -10,6 +10,7 @@ import {
   conditionVariableIds,
   flowIsAsync,
   flowStructure,
+  flowToSteps,
   isLegacyFlow as isLegacy,
   FLOW_WHILE_MAX,
   FLOW_REPEAT_MAX,
@@ -1705,6 +1706,10 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const safeArgs: DartArg[] = [];
   if (sc?.safeArea?.top === false) safeArgs.push(named("top", raw("false")));
   if (sc?.safeArea?.bottom === false) safeArgs.push(named("bottom", raw("false")));
+  // "When the screen opens": the screen becomes a stateful widget and runs the flow once, after the first frame.
+  const loadFlow = sc?.onLoad && flowToSteps(sc.onLoad).length > 0 ? sc.onLoad : undefined;
+  if (loadFlow) ctx.usesState = true; // `ref` lives in the State
+  const loadCall = loadFlow ? resolveAction(loadFlow, "", ctx, screen.id)?.call : undefined;
   scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", genNode(screen.root, ctx))])));
   if (sc?.fab) {
     scaffoldArgs.push(named("floatingActionButton", genFab(screen, sc.fab, ctx)));
@@ -1727,15 +1732,37 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const body = overlayArgs.length > 0 ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", call("SystemUiOverlayStyle", overlayArgs)), named("child", tabbed)]) : tabbed;
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
+  const stateful = loadCall !== undefined;
+  // Route parameters are fields of the widget; the State reads them through `widget`.
+  const aliases = stateful ? params.filter((p) => new RegExp(`\\b${p}\\b`).test(`${returnExpr}\n${ctx.flowMethods.join("\n")}`)).map((p) => `    final ${p} = widget.${p};`) : [];
   const content = [
     ...importBlock(ctx),
     "",
-    `class ${className} extends ${ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
+    `class ${className} extends ${stateful ? "ConsumerStatefulWidget" : ctx.usesState ? "ConsumerWidget" : "StatelessWidget"} {`,
     // Route parameters (`/product/:id`) arrive as required `String` fields, filled by the router.
     ...(params.length === 0 ? [`  const ${className}({super.key});`] : [`  const ${className}({`, "    super.key,", ...params.map((p) => `    required this.${p},`), "  });", "", ...params.map((p) => `  final String ${p};`)]),
+    ...(stateful
+      ? [
+          "",
+          "  @override",
+          `  ConsumerState<${className}> createState() => _${className}State();`,
+          "}",
+          "",
+          `class _${className}State extends ConsumerState<${className}> {`,
+          "  @override",
+          "  void initState() {",
+          "    super.initState();",
+          "    // Runs once when the screen opens, after the first frame (so `context` is ready).",
+          "    WidgetsBinding.instance.addPostFrameCallback((_) {",
+          `      if (mounted) ${loadCall};`,
+          "    });",
+          "  }",
+        ]
+      : []),
     "",
     "  @override",
-    `  Widget build(BuildContext context${ctx.usesState ? ", WidgetRef ref" : ""}) {`,
+    `  Widget build(BuildContext context${ctx.usesState && !stateful ? ", WidgetRef ref" : ""}) {`,
+    ...aliases,
     `    return ${returnExpr};`,
     "  }",
     ...flowMethodLines(ctx),

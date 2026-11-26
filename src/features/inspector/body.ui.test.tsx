@@ -41,6 +41,26 @@ describe("screen body and wrap", () => {
     expect(wrapper.children[0].id).toBe(first.id);
   });
 
+  it("adds an On load flow to the screen and opens the flow editor", () => {
+    class RO {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= RO;
+    (globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly ??= class {
+      m22 = 1;
+      constructor(public transform?: string) {}
+    };
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Add an On load flow"));
+    expect(store().history.present.screens[0].scaffold?.onLoad).toMatchObject({ type: "flow", nodes: [] });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Close action flow"));
+    fireEvent.click(screen.getByLabelText("Remove On load"));
+    expect(store().history.present.screens[0].scaffold?.onLoad).toBeUndefined();
+  });
+
   it("offers a status bar and a safe area section on the screen", () => {
     render(<InspectorPanel />);
     expect(screen.getByRole("region", { name: "Status bar" })).toBeTruthy();

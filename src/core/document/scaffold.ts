@@ -1,5 +1,5 @@
 import { flowIsEmpty, withoutNavigateNodes } from "./flow-graph";
-import type { FlowAction } from "./flow-model";
+import { flowActionSchema, type FlowAction } from "./flow-model";
 import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import type { ObjectField, PropertyControl } from "./registry";
@@ -93,6 +93,8 @@ export const safeAreaSchema = z.strictObject({ top: z.boolean(), bottom: z.boole
 
 export const scaffoldSchema = z
   .strictObject({
+    /** Runs once when the screen opens (`initState`, after the first frame): a flow. */
+    onLoad: flowActionSchema.optional(),
     statusBar: statusBarSchema.optional(),
     safeArea: safeAreaSchema.optional(),
     appBar: appBarSchema.optional(),
@@ -176,7 +178,7 @@ const NAV_ITEM_FIELDS: ObjectField[] = [
 ];
 
 export type ScaffoldPartSpec = {
-  key: Exclude<ScaffoldPart, "backgroundColor">;
+  key: Exclude<ScaffoldPart, "backgroundColor" | "onLoad">;
   label: string;
   hint: string;
   /** Value used when the part is added. */

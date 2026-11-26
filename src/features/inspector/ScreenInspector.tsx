@@ -1,15 +1,56 @@
 "use client";
 
 import { LayoutPanelTop, Plus, Trash2 } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
+import { FlowEditor } from "@/features/flows/FlowEditor";
 import { SCREEN_BODIES, bodyKindOf, setScaffoldPart, setScreenBody, type ScreenBody } from "@/core/commands";
 import { SimpleSelect } from "@/components/ui/select";
-import { SCAFFOLD_PARTS, getScreen, type ColorValue, type ScaffoldConfig, type ScaffoldPart } from "@/core/document";
+import { SCAFFOLD_PARTS, getScreen, type ColorValue, type FlowAction, type ScaffoldConfig, type ScaffoldPart } from "@/core/document";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { ClearButton, ColorControl } from "./controls";
 import { ControlField } from "./control-field";
+
+/** "When the screen opens": a flow that runs once, at the start of the screen's life. */
+function OnLoadSection({ value, onCommit, screenName }: { value: FlowAction | undefined; onCommit: (flow: FlowAction | undefined) => string | null; screenName: string }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const commit = (flow: FlowAction | undefined) => {
+    const err = onCommit(flow);
+    setError(err);
+    return err;
+  };
+  return (
+    <section aria-label="On load" className="mb-4 border-t border-[var(--studio-border)] pt-3">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="studio-section-title">On load</h3>
+        {value && (
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label="Remove On load" title="Remove On load" onClick={() => commit(undefined)}>
+            <Trash2 size={12} aria-hidden />
+          </button>
+        )}
+      </div>
+      <p className="mb-2 text-[11px] leading-snug text-[var(--studio-muted)]">A flow that runs once when this screen opens, e.g. load data from an API or restore a saved session.</p>
+      <button
+        type="button"
+        className="studio-btn studio-btn-border w-full justify-start"
+        aria-label={value ? "Edit On load flow" : "Add an On load flow"}
+        onClick={() => {
+          if (value || commit({ type: "flow", nodes: [], edges: [], start: { x: 0, y: 0 } }) === null) setOpen(true);
+        }}
+      >
+        {value ? `Edit flow (${value.nodes.length} node${value.nodes.length === 1 ? "" : "s"})` : <><Plus size={13} aria-hidden /> Add a flow</>}
+      </button>
+      {error && (
+        <p role="alert" className="mt-1 text-[11px] text-[var(--studio-danger)]">
+          {error}
+        </p>
+      )}
+      {value && <FlowEditor flow={value} event={null} eventLabel="Screen opens" title={`${screenName} · On load`} open={open} onClose={() => setOpen(false)} onChange={(next) => commit(next)} />}
+    </section>
+  );
+}
 
 const BODY_LABEL: Record<ScreenBody, string> = {
   column: "Column",
@@ -68,6 +109,8 @@ export function ScreenInspector() {
             {scaffold.backgroundColor && <ClearButton label="Clear page background" onClick={() => commit("backgroundColor", undefined)} />}
           </div>
         </div>
+
+        <OnLoadSection value={scaffold.onLoad} onCommit={(v) => commit("onLoad", v)} screenName={screen.name} />
 
         {SCAFFOLD_PARTS.map((part) => {
           const value = scaffold[part.key];
