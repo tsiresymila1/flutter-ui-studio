@@ -52,6 +52,7 @@ Ordering rules:
 - [x] T030 — Screen body types (Column / List / Scroll view / Stack / Center), "Wrap in…", status bar and safe area settings
 - [x] T031 — Routing: guards (conditions on global variables → redirect), 404 screen, error screen. Next: an on-screen-load trigger, JSON/list binding for HTTP results, TextField controllers
 - [x] T018 — Flutter Web preview integration
+- [ ] T032 — Platform: `#` variable suggestions, code library (dependencies, custom functions/widgets), GitHub push with branches, backend connections (REST, Supabase, Firebase…). Plan and open questions: `docs/superpowers/specs/2026-11-27-platform-roadmap.md`
 - [ ] T021 — Performance, large trees, and reliability
 
 ## Execution order (summary)
