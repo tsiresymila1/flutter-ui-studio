@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Loader2, RefreshCw, X, Zap } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { DeviceBody, DeviceOverlay, skinFor } from "@/features/canvas/DeviceSkin";
 import { useBrightness, useCanvasScheme } from "@/features/canvas/useScheme";
 import { SAFE_AREA } from "@/core/layout/constants";
@@ -11,6 +11,70 @@ import type { ProjectDocument } from "@/core/document";
 import { getAssetStore } from "@/features/projects/asset-service";
 import { blobToBase64 } from "@/shared/base64";
 import { DEFAULT_RUNNER_URL, findRunTarget, forgetRunner, pairRunner, type RunTarget } from "./run-target";
+
+const POS_KEY = "flutter-ui-studio.run-position";
+type Pos = { x: number; y: number };
+
+/**
+ * Makes a fixed panel draggable by its header (the buttons inside keep working). The spot is remembered, kept inside the window,
+ * and double-clicking the header puts the panel back in the bottom-right corner.
+ */
+function useDraggable() {
+  const ref = useRef<HTMLElement>(null);
+  const [pos, setPos] = useState<Pos | null>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(POS_KEY) ?? "null") as Pos | null;
+      return v && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  const drag = useRef<{ dx: number; dy: number; last?: Pos } | null>(null);
+  const clamp = useCallback((p: Pos): Pos => {
+    const el = ref.current;
+    const w = el?.offsetWidth ?? 400;
+    return { x: Math.min(Math.max(0, p.x), Math.max(0, window.innerWidth - w)), y: Math.min(Math.max(0, p.y), Math.max(0, window.innerHeight - 48)) };
+  }, []);
+
+  /* A smaller window must not leave the panel out of reach. */
+  useEffect(() => {
+    const onResize = () => setPos((p) => (p ? clamp(p) : p));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [clamp]);
+
+  const handle = {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      if (!drag.current) return;
+      const next = clamp({ x: e.clientX - drag.current.dx, y: e.clientY - drag.current.dy });
+      drag.current.last = next;
+      setPos(next);
+    },
+    onPointerUp: () => {
+      const last = drag.current?.last;
+      drag.current = null;
+      if (last) localStorage.setItem(POS_KEY, JSON.stringify(last)); // only when it actually moved (a plain click or double-click does not save)
+    },
+    onDoubleClick: (e: ReactPointerEvent<HTMLElement> | React.MouseEvent<HTMLElement>) => {
+      if ((e.target as HTMLElement).closest("button, a, input")) return;
+      localStorage.removeItem(POS_KEY);
+      setPos(null);
+    },
+    style: { cursor: "grab", touchAction: "none", userSelect: "none" } as CSSProperties,
+    title: "Drag to move (double-click to put it back)",
+  };
+  const style: CSSProperties | undefined = pos ? { left: pos.x, top: pos.y, right: "auto", bottom: "auto" } : undefined;
+  return { ref, handle, style };
+}
 
 type RunState = { status: "idle" | "setting-up" | "starting" | "ready" | "restarting" | "error"; url: string | null; log: string[]; error: string | null; flutter: string | null };
 
@@ -61,9 +125,10 @@ export function RunPanel({ doc, onClose, hidden = false }: { doc: ProjectDocumen
 }
 
 function Shell({ onClose, hidden, subtitle, children }: { onClose: () => void; hidden: boolean; subtitle: string; children?: React.ReactNode }) {
+  const { ref, handle, style } = useDraggable();
   return (
-    <aside aria-label="Local Run" hidden={hidden} className="fixed bottom-3 right-3 z-30 flex whitespace-normal w-[min(420px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl data-[hidden=true]:hidden" data-hidden={hidden}>
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-4 py-3">
+    <aside ref={ref} style={style} aria-label="Local Run" hidden={hidden} className="fixed bottom-3 right-3 z-30 flex whitespace-normal w-[min(420px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl data-[hidden=true]:hidden" data-hidden={hidden}>
+      <div {...handle} className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold">Run</h2>
           <p role="status" className="text-[11px] text-[var(--studio-muted)]">{subtitle}</p>
@@ -130,6 +195,7 @@ function PairForm({ onClose, hidden, onPaired }: { onClose: () => void; hidden: 
 function Running({ doc, target, hidden, onClose, onForget }: { doc: ProjectDocument; target: RunTarget; hidden: boolean; onClose: () => void; onForget: () => void }) {
   const [state, setState] = useState<RunState | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const { ref, handle, style } = useDraggable();
   const [showLog, setShowLog] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const docRef = useRef(doc);
@@ -225,12 +291,14 @@ function Running({ doc, target, hidden, onClose, onForget }: { doc: ProjectDocum
   const error = problem ?? (state?.status === "error" ? state.error : null);
   return (
     <aside
+      ref={ref}
+      style={style}
       aria-label="Local Run"
       hidden={hidden}
       data-hidden={hidden}
       className={`fixed bottom-3 right-3 z-30 flex whitespace-normal w-[min(470px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl data-[hidden=true]:hidden ${collapsed ? "" : "h-[min(920px,92vh)]"}`}
     >
-      <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+      <div {...handle} className="flex items-center justify-between gap-2 px-4 py-2.5">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">Run</h2>
           <p role="status" className="flex items-center gap-1.5 truncate text-[11px] text-[var(--studio-muted)]">
