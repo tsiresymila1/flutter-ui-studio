@@ -110,4 +110,6 @@ export type ProjectDocument = {
   state?: StateDefinition;
   /** Functions that `call` actions can run, with Dart bodies (exported per feature). */
   functions?: FunctionDefinition[];
+  /** Route guards, 404 and error screens (exported into the router). */
+  routing?: import("./routing").RoutingConfig;
 };

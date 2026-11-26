@@ -26,6 +26,7 @@ import {
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
 import { nodeFlowError, scaffoldFlowError } from "./flows";
+import { routingProblems } from "./routing";
 import { actionVariableUses, getVariable, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -157,6 +158,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     if (bodyError) issues.push({ path: `functions[${i}].body`, message: `function "${f.name}": ${bodyError}` });
   });
   const variableNames = new Map<string, number>();
+  issues.push(...routingProblems(doc));
   const modeVar = doc.theme.app?.themeModeVariableId;
   if (modeVar) {
     const v = getVariable(doc, modeVar);

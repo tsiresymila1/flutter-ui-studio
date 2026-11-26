@@ -14,12 +14,14 @@ import {
   rewriteVariableIds,
   variablesOf,
   routeSchema,
+  routingProblems,
   scaffoldReferences,
   scaffoldSchema,
   type ProjectDocument,
   type ScaffoldPart,
 } from "@/core/document";
 import { fail, succeed, type CommandResult } from "./result";
+import { withoutScreenRouting } from "./routing-commands";
 
 export function addScreen(doc: ProjectDocument, args: { name?: string; width?: number; height?: number } = {}): CommandResult {
   const base = doc.screens[doc.screens.length - 1];
@@ -46,6 +48,9 @@ export function deleteScreen(doc: ProjectDocument, screenId: string): CommandRes
   const fallback = doc.screens[index === 0 ? 1 : index - 1].id;
   const next = produce(doc, (d) => {
     d.screens.splice(index, 1);
+    const routing = withoutScreenRouting(d.routing, screenId);
+    if (routing) d.routing = routing;
+    else delete d.routing;
     // A screen-scope variable can only be used inside its own screen, which is gone: it goes with it.
     if (d.state) d.state.variables = d.state.variables.filter((v) => !(v.scope.type === "screen" && v.scope.screenId === screenId));
     // Actions that navigated to this screen have nowhere to go any more: clear them (undo restores them with the screen).
@@ -179,5 +184,7 @@ export function setScreenRoute(doc: ProjectDocument, screenId: string, route: st
     if (trimmed) s.route = trimmed;
     else delete s.route;
   });
+  const routingProblem = routingProblems(next)[0]; // e.g. a screen used as a guard's redirect, the 404 or the error screen cannot take parameters
+  if (routingProblem) return fail("invalid-props", routingProblem.message);
   return succeed(next, { label: "Set screen route", coalesceKey: `screen-route:${screenId}` });
 }

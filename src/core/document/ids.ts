@@ -9,6 +9,7 @@ export const ID_PREFIXES = {
   token: "tok",
   variable: "var",
   function: "fn",
+  guard: "grd",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

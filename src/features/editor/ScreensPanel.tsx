@@ -6,6 +6,7 @@ import { addScreen, deleteScreen, duplicateScreen, renameScreen, setScreenRoute 
 import { runInline } from "./actions";
 import { selectDoc, useEditorStore } from "./store";
 import { PanelHeader } from "@/shared/ui";
+import { RoutingSection } from "./RoutingPanel";
 
 export function ScreensPanel() {
   const doc = useEditorStore(selectDoc);
@@ -21,7 +22,8 @@ export function ScreensPanel() {
           <Plus size={13} aria-hidden /> New
         </button>
       </PanelHeader>
-      <ul className="min-h-0 flex-1 overflow-y-auto p-2" aria-label="Screens">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+      <ul className="p-2" aria-label="Screens">
         {doc.screens.map((s) => {
           const active = s.id === activeId;
           return (
@@ -89,6 +91,8 @@ export function ScreensPanel() {
           );
         })}
       </ul>
+      <RoutingSection />
+      </div>
     </div>
   );
 }

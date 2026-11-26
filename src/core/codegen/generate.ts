@@ -6,6 +6,8 @@ import {
   PLACEHOLDER_PATTERN,
   STATE_PLACEHOLDER_PATTERN,
   getVariable,
+  guardsOf,
+  conditionVariableIds,
   flowIsAsync,
   flowStructure,
   isLegacyFlow as isLegacy,
@@ -1861,7 +1863,8 @@ function routePaths(doc: ProjectDocument, screenNames: Map<string, string>): Map
 }
 
 function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
-  const imports = doc.screens.map((s) => `import '${relativeImport(ROUTER_PATH, ctx.screenPaths.get(s.id) ?? "")}';`).sort();
+  beginFile(ctx, {}, ROUTER_PATH);
+  const guards = guardsOf(doc);
   const pathOf = (s: ScreenDocument) => ctx.routes.get(s.id) ?? "/";
   // A screen whose path extends another screen's path (`/settings` → `/settings/profile`) nests under it, so
   // `context.go('/settings/profile')` builds the stack `/settings` → profile, as go_router intends.
@@ -1888,22 +1891,64 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
       `${indent}),`,
     ];
   };
-  const routes = doc.screens.filter((s) => !parentOf(s)).flatMap((s) => emit(s, "    ", ""));
-  const content = [
-    `import '${GO_ROUTER_IMPORT}';`,
-    "",
-    ...imports,
-    "",
-    "/// One route per screen; the first screen is the home route. Screens whose path extends another screen's are nested.",
-    "final GoRouter appRouter = GoRouter(",
-    `  initialLocation: '${pathOf(doc.screens[0])}',`,
-    "  routes: <RouteBase>[",
-    ...routes,
-    "  ],",
-    ");",
-    "",
-  ].join("\n");
-  return { path: ROUTER_PATH, content };
+  const roots = doc.screens.filter((s) => !parentOf(s));
+  const notFound = doc.routing?.notFoundScreenId;
+  // Guards: the first one whose condition is true for a screen in its scope sends the user to its redirect screen.
+  const guardLines: string[] = [];
+  const watched = new Set<string>();
+  if (guards.length > 0) {
+    const g: FlowGen = { ctx, nodeId: "routing", signature: "", used: new Set(), loopDepth: 0, seq: 0 };
+    ctx.readMode = "read";
+    for (const guard of guards) {
+      const target = doc.screens.find((s) => s.id === guard.redirectTo);
+      const targetPath = target ? pathOf(target) : "/";
+      const listed = `{${guard.scope.screenIds.flatMap((id) => (ctx.routes.has(id) ? [`'${ctx.routes.get(id)}'`] : [])).join(", ")}}`;
+      const cover = guard.scope.mode === "all" ? [] : [guard.scope.mode === "only" ? `${listed}.contains(path)` : `!${listed}.contains(path)`];
+      const condition = flowCondition(g, guard.condition, new Map());
+      guardLines.push(`// ${guard.name.replace(/[\r\n]+/g, " ")}`, `if (${[`path != '${targetPath}'`, ...cover, `(${condition})`].join(" && ")}) return '${targetPath}';`);
+      conditionVariableIds(guard.condition).forEach((id) => watched.add(id));
+    }
+    ctx.readMode = "watch";
+  }
+  const stateImports = [...ctx.stateFiles].map((p) => relativeImport(ROUTER_PATH, p));
+  const imports = [...doc.screens.map((s) => relativeImport(ROUTER_PATH, ctx.screenPaths.get(s.id) ?? "")), ...stateImports].sort().map((i) => `import '${i}';`);
+  /** Arguments of the `GoRouter(...)` call at `indent` (2 spaces for the plain global, 4 inside the provider). */
+  const routerArgs = (indent: string) => [
+    `${indent}initialLocation: '${pathOf(doc.screens[0])}',`,
+    ...(guards.length > 0
+      ? [`${indent}refreshListenable: refresh,`, `${indent}redirect: (context, state) {`, `${indent}  final path = state.fullPath;`, `${indent}  if (path == null) return null;`, ...guardLines.map((l) => `${indent}  ${l}`), `${indent}  return null;`, `${indent}},`]
+      : []),
+    ...(notFound ? [`${indent}errorBuilder: (context, state) => const ${screenNames.get(notFound)}(),`] : []),
+    `${indent}routes: <RouteBase>[`,
+    ...roots.flatMap((r) => emit(r, `${indent}  `, "")),
+    `${indent}],`,
+  ];
+  const content =
+    guards.length === 0
+      ? [`import '${GO_ROUTER_IMPORT}';`, "", ...imports, "", "/// One route per screen; the first screen is the home route. Screens whose path extends another screen's are nested.", "final GoRouter appRouter = GoRouter(", ...routerArgs("  "), ");", ""]
+      : [
+          "import 'package:flutter/foundation.dart';",
+          `import '${RIVERPOD_IMPORT}';`,
+          `import '${GO_ROUTER_IMPORT}';`,
+          "",
+          ...imports,
+          "",
+          "/// One route per screen; the first screen is the home route. Guards read the app state, so the router lives in a provider",
+          "/// and re-runs its redirects whenever a variable a guard reads changes.",
+          "final routerProvider = Provider<GoRouter>((ref) {",
+          "  final refresh = ValueNotifier<int>(0);",
+          "  ref.onDispose(refresh.dispose);",
+          ...[...watched].flatMap((id) => {
+            const v = getVariable(doc, id);
+            return v ? [`  ref.listen(${providerName(v)}, (_, __) => refresh.value++);`] : [];
+          }),
+          "  return GoRouter(",
+          ...routerArgs("    "),
+          "  );",
+          "});",
+          "",
+        ];
+  return { path: ROUTER_PATH, content: content.join("\n") };
 }
 
 /** `.copyWith(primary: const Color(…), …)` for the replaced roles of one mode, or "" when there are none. */
@@ -1911,6 +1956,33 @@ function roleOverridesDart(overrides: Partial<Record<string, string>> | undefine
   const entries = Object.entries(overrides ?? {}).filter((e): e is [string, string] => e[1] !== undefined);
   if (entries.length === 0) return "";
   return `.copyWith(${entries.map(([role, hex]) => `${role}: ${printExpr(dartColorLiteral(hex), 0, 0)}`).join(", ")})`;
+}
+
+/** `lib/main.dart`: loads persisted variables before `runApp`, and swaps Flutter's red build-error widget for the error screen in release. */
+function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
+  const errorId = doc.routing?.errorScreenId;
+  const errorClass = errorId ? screenNames.get(errorId) : undefined;
+  const persisted = hasPersistedState(doc);
+  const local = [
+    "app.dart",
+    ...(errorClass && errorId ? [relativeImport("lib/main.dart", ctx.screenPaths.get(errorId) ?? "")] : []),
+    ...(persisted ? ["shared/state/persistence.dart"] : []),
+  ].sort();
+  const lines = [
+    ...(errorClass ? ["import 'package:flutter/foundation.dart' show kReleaseMode;"] : []),
+    `import '${MATERIAL_IMPORT}';`,
+    "",
+    ...local.map((i) => `import '${i}';`),
+    "",
+  ];
+  if (!persisted && !errorClass) lines.push("void main() => runApp(const App());");
+  else {
+    lines.push(persisted ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    if (persisted) lines.push("  await Persistence.load();");
+    if (errorClass) lines.push("  // Release builds show the app's error screen instead of the red build-error widget.", `  if (kReleaseMode) ErrorWidget.builder = (FlutterErrorDetails details) => const ${errorClass}();`);
+    lines.push("  runApp(const App());", "}");
+  }
+  return { path: "lib/main.dart", content: `${lines.join("\n")}\n` };
 }
 
 function generateThemeFile(theme: NonNullable<ProjectDocument["theme"]["app"]>): ExportFile {
@@ -1995,6 +2067,8 @@ function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, sc
   const theme = doc.theme.app;
   const home = doc.screens[0];
   const modeVar = withState && theme?.themeModeVariableId ? getVariable(doc, theme.themeModeVariableId) : undefined;
+  const guarded = withState && withRouter && guardsOf(doc).length > 0;
+  const needsRef = Boolean(modeVar) || guarded; // `ref.watch` for the dark-mode variable and/or the guarded router
   const imports = [
     relativeImport(APP_PATH, withRouter ? ROUTER_PATH : (ctx.screenPaths.get(home.id) ?? "")),
     ...(theme ? [relativeImport(APP_PATH, THEME_PATH)] : []),
@@ -2003,7 +2077,7 @@ function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, sc
   const args = [
     `      title: ${printExpr(dartString(doc.name), 6, 6 + "title: ".length)},`,
     ...(theme ? ["      theme: AppTheme.light(),", "      darkTheme: AppTheme.dark(),", modeVar ? `      themeMode: ref.watch(${providerName(modeVar)}) ? ThemeMode.dark : ThemeMode.light,` : "      themeMode: AppTheme.themeMode,"] : []),
-    withRouter ? "      routerConfig: appRouter," : `      home: const ${screenNames.get(home.id)}(),`,
+    withRouter ? (guarded ? "      routerConfig: ref.watch(routerProvider)," : "      routerConfig: appRouter,") : `      home: const ${screenNames.get(home.id)}(),`,
   ];
   const content = [
     `import '${MATERIAL_IMPORT}';`,
@@ -2017,7 +2091,7 @@ function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, sc
     "",
     "  @override",
     "  Widget build(BuildContext context) {",
-    ...(modeVar
+    ...(needsRef
       ? ["    return ProviderScope(", "      child: Consumer(", `        builder: (context, ref, _) => MaterialApp${withRouter ? ".router" : ""}(`, ...args.map((a) => `    ${a}`), "        ),", "      ),", "    );"]
       : withState
       ? ["    return ProviderScope(", `      child: MaterialApp${withRouter ? ".router" : ""}(`, ...args.map((a) => `  ${a}`), "      ),", "    );"]
@@ -2190,7 +2264,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const actionFiles = generateActionFiles(doc, ctx);
   files.push(...actionFiles);
   // Riverpod 3 needs Dart 3.8 (Flutter 3.32). Functions take a `WidgetRef`, so they need it too.
-  const hasState = stateFiles.length > 0 || actionFiles.length > 0;
+  const hasState = stateFiles.length > 0 || actionFiles.length > 0 || guardsOf(doc).length > 0; // guards live in a provider
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
   if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
@@ -2200,12 +2274,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (withRouter || doc.theme.app || hasState || ctx.options.project) files.push(generateAppFile(doc, ctx, withRouter, names.screens, hasState));
   if (ctx.options.project) {
     files.push(
-      {
-        path: "lib/main.dart",
-        content: hasPersistedState(doc)
-          ? "import 'package:flutter/material.dart';\n\nimport 'app.dart';\nimport 'shared/state/persistence.dart';\n\nFuture<void> main() async {\n  WidgetsFlutterBinding.ensureInitialized();\n  await Persistence.load();\n  runApp(const App());\n}\n"
-          : "import 'package:flutter/material.dart';\n\nimport 'app.dart';\n\nvoid main() => runApp(const App());\n",
-      },
+      generateMainFile(doc, ctx, names.screens),
       generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState, extraPackages),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {

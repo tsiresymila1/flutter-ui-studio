@@ -147,6 +147,9 @@ export function countVariableUses(doc: ProjectDocument, variable: StateVariable)
   };
   doc.components.forEach((c) => walkComponent(c.root));
   if (doc.theme.app?.themeModeVariableId === variable.id) count += 1; // the theme's dark-mode switch
+  const inCondition = (c: import("./flow-model").Condition): number =>
+    c.type === "not" ? inCondition(c.item) : c.type === "and" || c.type === "or" ? c.items.reduce((n, i) => n + inCondition(i), 0) : [c.left, c.right].filter((o) => o.type === "variable" && o.variableId === variable.id).length;
+  for (const g of doc.routing?.guards ?? []) count += inCondition(g.condition); // route guards
   return count;
 }
 

@@ -8,6 +8,7 @@ import {
   functionNameError,
   getVariable,
   projectVariableError,
+  routingProblems,
   valueMatchesType,
   variablesOf,
   walkProjectNodes,
@@ -95,6 +96,8 @@ export function updateVariable(doc: ProjectDocument, id: string, patch: { name?:
   });
   const scopeViolation = projectVariableError(next);
   if (scopeViolation) return fail("invalid-reference", scopeViolation);
+  const routingViolation = routingProblems(next)[0];
+  if (routingViolation) return fail("invalid-reference", routingViolation.message); // e.g. a guard reads this variable and it just left the global scope
   return succeed(next, { label: name !== current.name ? "Rename variable" : "Edit variable", coalesceKey: `var:${id}` });
 }
 

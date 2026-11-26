@@ -47,6 +47,10 @@ Ordering rules:
 - [x] T025 — State variables, widget bindings and `set` / variable arguments (Riverpod export). Next: flows (step lists with conditions), custom functions with Dart bodies (see `docs/superpowers/specs/`)
 - [x] T026 — Per-feature export layout and functions with Dart bodies (design: `docs/superpowers/specs/2026-11-26-feature-architecture-and-functions-design.md`). Next: flows (step lists, `if/else`)
 - [x] T027 — Action flows as a node graph (n8n/FlutterFlow-style editor on React Flow): update variable, call function with output/await/error port, condition builder, repeat/while loops, navigate, snackbar, wait, stop; event value operand; legacy step lists migrate to graphs (design: `docs/superpowers/specs/2026-11-27-action-flows-design.md`). Next: page-load trigger, built-in API calls, dialogs
+- [x] T028 — Flow blocks (dialog, bottom sheet, HTTP, local/secure storage, open URL, copy, share, haptics), realistic phone skins per device, and persisted global variables with `flutter_secure_storage`
+- [x] T029 — Light/dark theme modes: seed per mode + role overrides, tokens with a dark value, canvas sun/moon preview, dark-mode variable (design: `docs/superpowers/specs/2026-11-26-theme-screen-body-routing-design.md`)
+- [x] T030 — Screen body types (Column / List / Scroll view / Stack / Center), "Wrap in…", status bar and safe area settings
+- [x] T031 — Routing: guards (conditions on global variables → redirect), 404 screen, error screen. Next: an on-screen-load trigger, JSON/list binding for HTTP results, TextField controllers
 - [x] T018 — Flutter Web preview integration
 - [ ] T021 — Performance, large trees, and reliability
 
