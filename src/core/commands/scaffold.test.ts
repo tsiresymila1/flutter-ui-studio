@@ -67,7 +67,9 @@ describe("scaffold document", () => {
 describe("scaffold layout", () => {
   it("reserves the app bar and bottom bar heights", () => {
     expect(scaffoldInsets(undefined)).toEqual({ top: 0, bottom: 0 });
-    expect(scaffoldInsets(doc.screens[0].scaffold)).toEqual({ top: 104, bottom: 80 }) // 56 app bar + 48 tab bar;
+    expect(scaffoldInsets(doc.screens[0].scaffold)).toEqual({ top: 130, bottom: 80 }); // 56 app bar + 74 tab bar (a tab has an icon and a label: Flutter measured 130)
+    const textTabs = { appBar: { title: "T", centerTitle: false, automaticallyImplyLeading: true, actions: [], tabs: [{ label: "A" }, { label: "B" }] } };
+    expect(scaffoldInsets(textTabs).top).toBe(104); // 56 + 48 for text-only tabs
   });
 
   it("makes a fixed-height child overflow once the chrome takes its room", () => {

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -94,16 +94,31 @@ export async function stop(): Promise<void> {
   runner.state = { ...runner.state, status: "idle", url: null };
 }
 
-async function writeProject(dir: string, files: RunFile[]): Promise<boolean> {
+/**
+ * Files whose change can be shown by a hot *reload* (the widgets' `build` methods run again, state and route are kept).
+ * Anything else (router, state, `main`, the actions) is built once at startup, so it needs a hot *restart*.
+ */
+export const isReloadSafe = (rel: string): boolean => /^lib\/features\/[^/]+\/presentation\//.test(rel) || /^lib\/shared\/widgets\//.test(rel) || rel === "lib/core/theme/app_theme.dart" || rel === "lib/core/theme/app_tokens.dart" || rel === "lib/app.dart";
+
+/** Writes the project; returns the paths whose content changed (new, edited or removed). */
+async function writeProject(dir: string, files: RunFile[]): Promise<string[]> {
   const wanted = new Set<string>();
+  const changed: string[] = [];
   for (const f of files) {
     const rel = safeRelative(f.path);
     if (!rel) continue;
     wanted.add(rel);
     const target = path.join(dir, rel);
     await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, f.base64 !== undefined ? Buffer.from(f.base64, "base64") : (f.content ?? ""));
+    const data = f.base64 !== undefined ? Buffer.from(f.base64, "base64") : Buffer.from(f.content ?? "");
+    const before = await readFile(target).catch(() => null);
+    if (before === null || !before.equals(data)) {
+      changed.push(rel);
+      await writeFile(target, data);
+    }
   }
+  // The pubspec lists `assets/images/`: Flutter refuses to start when the folder is missing (an image whose bytes are gone).
+  await mkdir(path.join(dir, "assets", "images"), { recursive: true });
   // Files of the previous run that are gone now must go too (a deleted screen would otherwise still compile).
   const stale = async (sub: string) => {
     const root = path.join(dir, sub);
@@ -111,12 +126,15 @@ async function writeProject(dir: string, files: RunFile[]): Promise<boolean> {
     for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const rel = path.posix.join(sub, path.relative(root, path.join(entry.parentPath, entry.name)).replace(/\\/g, "/"));
-      if (!wanted.has(rel)) await rm(path.join(dir, rel), { force: true });
+      if (!wanted.has(rel)) {
+        await rm(path.join(dir, rel), { force: true });
+        changed.push(rel);
+      }
     }
   };
   await stale("lib");
   await stale("assets");
-  return wanted.has("pubspec.yaml");
+  return changed;
 }
 
 function attach(proc: ChildProcessWithoutNullStreams, port: number): void {
@@ -126,7 +144,12 @@ function attach(proc: ChildProcessWithoutNullStreams, port: number): void {
       runner.state.url = `http://localhost:${port}`;
       runner.state.status = "ready";
     }
-    if (/Performing hot restart\.\.\.\s+\d+ms|Hot restart (was )?performed|Restarted application|Reloaded/i.test(line) && runner.state.status === "restarting") runner.state.status = "ready";
+    if (/Performing hot (restart|reload)\.\.\.\s+\d+ms|Hot restart (was )?performed|Restarted application|Reloaded application|Reloaded \d+ of/i.test(line) && runner.state.status === "restarting") runner.state.status = "ready";
+    // The reload was refused (a changed class kind, a new field…): restart instead.
+    if (/hot reload (was )?rejected|reload rejected|Try performing a hot restart/i.test(line) && runner.proc === proc) {
+      push("Hot reload was not possible; restarting the app…");
+      proc.stdin.write("R\n");
+    }
   };
   let carry = "";
   const feed = (d: Buffer) => {
@@ -169,14 +192,15 @@ async function runExclusive(files: RunFile[], projectKey: string): Promise<void>
   if (!sameProject) await stop();
   runner.dir = dir;
   await mkdir(dir, { recursive: true });
-  await writeProject(dir, files);
+  const changed = await writeProject(dir, files);
   const pubspec = files.find((f) => f.path === "pubspec.yaml")?.content ?? "";
   const pubHash = createHash("sha1").update(pubspec).digest("hex");
 
   if (runner.proc && sameProject && pubHash === runner.pubspecHash) {
     // Same dependencies: hot restart the running app (a restart, not a reload: state classes and routes may have changed).
+    if (changed.length === 0) return; // identical project: nothing to apply
     runner.state = { ...runner.state, status: "restarting", error: null };
-    runner.proc.stdin.write("R\n");
+    runner.proc.stdin.write(changed.every(isReloadSafe) ? "r\n" : "R\n");
     return;
   }
 

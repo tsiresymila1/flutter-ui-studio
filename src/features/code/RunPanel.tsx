@@ -2,6 +2,10 @@
 
 import { Loader2, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DeviceBody, DeviceOverlay, skinFor } from "@/features/canvas/DeviceSkin";
+import { useBrightness, useCanvasScheme } from "@/features/canvas/useScheme";
+import { SAFE_AREA } from "@/core/layout/constants";
+import { useEditorStore } from "@/features/editor/store";
 import { generateDart } from "@/core/codegen";
 import type { ProjectDocument } from "@/core/document";
 import { getAssetStore } from "@/features/projects/asset-service";
@@ -21,8 +25,11 @@ const LABEL: Record<RunState["status"], string> = {
 
 type RunFile = { path: string; content?: string; base64?: string };
 
-async function projectFiles(doc: ProjectDocument): Promise<RunFile[]> {
-  const result = generateDart(doc, { project: true });
+type RunView = { startScreenId: string; brightness: "light" | "dark" };
+
+async function projectFiles(doc: ProjectDocument, view: RunView): Promise<RunFile[]> {
+  // The app opens on the screen being edited, in the canvas's light/dark, with the same status-bar and home-indicator insets.
+  const result = generateDart(doc, { project: true, run: { insets: { top: SAFE_AREA.top, bottom: SAFE_AREA.bottom }, startScreenId: view.startScreenId, brightness: doc.theme.app ? view.brightness : undefined } });
   const files: RunFile[] = result.files.filter((f) => f.path === "pubspec.yaml" || f.path.startsWith("lib/") || f.path.startsWith("test/")).map((f) => ({ path: f.path, content: f.content }));
   for (const asset of result.assets) {
     const blob = await getAssetStore().get(doc.id, asset.assetId).catch(() => null);
@@ -125,12 +132,22 @@ function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; tar
   useEffect(() => {
     docRef.current = doc;
   }, [doc]);
-  const sent = useRef<ProjectDocument | null>(null);
+  const activeScreenId = useEditorStore((s) => s.activeScreenId);
+  const brightness = useBrightness(doc.theme);
+  const scheme = useCanvasScheme(doc.theme);
+  const screen = doc.screens.find((s) => s.id === activeScreenId) ?? doc.screens[0];
+  const viewRef = useRef<RunView>({ startScreenId: screen.id, brightness });
+  useEffect(() => {
+    viewRef.current = { startScreenId: screen.id, brightness };
+  }, [screen.id, brightness]);
+  const sent = useRef<{ doc: ProjectDocument; view: string } | null>(null);
+  const viewKey = `${screen.id}:${brightness}`;
 
   const send = async () => {
     const current = docRef.current;
-    sent.current = current;
-    const res = await fetch(target.base, { method: "POST", headers: { "Content-Type": "application/json", ...target.headers }, body: JSON.stringify({ projectId: current.id, files: await projectFiles(current) }) });
+    const view = viewRef.current;
+    sent.current = { doc: current, view: `${view.startScreenId}:${view.brightness}` };
+    const res = await fetch(target.base, { method: "POST", headers: { "Content-Type": "application/json", ...target.headers }, body: JSON.stringify({ projectId: current.id, files: await projectFiles(current, view) }) });
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     setProblem(res.ok ? null : (body.error ?? "Could not start"));
   };
@@ -168,16 +185,35 @@ function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; tar
 
   /* Send changes after a short pause. */
   useEffect(() => {
-    if (sent.current === doc) return;
-    const t = setTimeout(() => void send(), 900);
+    if (sent.current?.doc === doc && sent.current.view === viewKey) return;
+    const t = setTimeout(() => void send(), 500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc]);
+  }, [doc, viewKey]);
+
+  /* The phone is drawn at the screen's real size and scaled down to fit the panel. */
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.8);
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const fit = () => {
+      const r = el.getBoundingClientRect();
+      setScale(Math.max(0.2, Math.min(1, (r.width - 48) / screen.width, (r.height - 48) / screen.height)));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [screen.width, screen.height]);
+  const skin = skinFor(screen.width, screen.height);
+  const bar = screen.scaffold?.statusBar;
+  const statusColor = bar?.icons === "light" ? "#FFFFFF" : bar?.icons === "dark" ? "#000000" : scheme.onSurface;
 
   const busy = !state || state.status === "setting-up" || state.status === "starting" || state.status === "restarting";
   const error = problem ?? (state?.status === "error" ? state.error : null);
   return (
-    <aside aria-label="Local Run" className="fixed bottom-3 right-3 z-30 flex h-[min(780px,88vh)] w-[min(420px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl">
+    <aside aria-label="Local Run" className="fixed bottom-3 right-3 z-30 flex h-[min(920px,92vh)] w-[min(470px,94vw)] flex-col overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] shadow-2xl">
       <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] px-3 py-2">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">Run</h2>
@@ -209,8 +245,22 @@ function Running({ doc, target, onClose, onForget }: { doc: ProjectDocument; tar
           {error}
         </p>
       )}
-      <div className="relative min-h-0 flex-1 bg-black/20">
-        {state?.url ? <iframe title="Running Flutter app" src={state.url} className="h-full w-full border-0 bg-white" /> : <div className="grid h-full place-items-center px-6 text-center text-xs text-[var(--studio-muted)]">{error ? "Not running." : "The app appears here once Flutter has compiled it."}</div>}
+      <div ref={frameRef} className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-black/20" data-testid="run-frame">
+        <div style={{ width: screen.width * scale, height: screen.height * scale, position: "relative" }}>
+          <div style={{ position: "absolute", left: 0, top: 0, width: screen.width, height: screen.height, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
+            <DeviceBody skin={skin} width={screen.width} height={screen.height} />
+            <div style={{ position: "absolute", inset: 0, borderRadius: skin.screenRadius, overflow: "hidden", background: scheme.surface }}>
+              {state?.url ? (
+                <iframe title="Running Flutter app" src={state.url} style={{ width: screen.width, height: screen.height, border: 0, background: "transparent" }} />
+              ) : (
+                <div className="grid h-full place-items-center px-6 text-center text-xs" style={{ color: scheme.onSurface }}>
+                  {error ? "Not running." : "The app appears here once Flutter has compiled it."}
+                </div>
+              )}
+              <DeviceOverlay skin={skin} color={statusColor} />
+            </div>
+          </div>
+        </div>
       </div>
       {(showLog || error) && (
         <pre aria-label="Flutter log" className="max-h-40 overflow-auto border-t border-[var(--studio-border)] bg-black/30 p-2 font-mono text-[10px] leading-snug">

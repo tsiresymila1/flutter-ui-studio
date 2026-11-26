@@ -273,16 +273,30 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       const layout: CSSProperties = p.alignment
         ? alignmentStyle(p.alignment)
         : { display: "flex", flexDirection: "column", alignItems: "flex-start" };
+      // `BoxShape.circle` paints the largest circle that fits, centered: a 48 × 393 box shows a 48px circle, not an ellipse.
+      const circle = p.decoration?.shape === "circle";
+      const paint = decorationStyle(p.decoration, ctx);
+      const circlePaint: CSSProperties = circle
+        ? {
+            backgroundColor: paint.backgroundColor,
+            backgroundImage: paint.backgroundImage,
+            border: paint.border,
+            boxShadow: paint.boxShadow,
+            borderRadius: "50%",
+          }
+        : {};
+      const wide = !(typeof p.width === "number" && typeof p.height === "number" && p.width < p.height);
       const style: CSSProperties = {
         ...BASE,
         ...layout,
-        ...decorationStyle(p.decoration, ctx),
+        ...(circle ? { backgroundColor: undefined, backgroundImage: undefined, border: undefined, boxShadow: undefined, borderRadius: undefined, position: "relative" as const } : paint),
         width: sizeValue(p.width, fill.w, marginW, "fit-content"),
         height: sizeValue(p.height, fill.h, marginH, "auto"),
-        minWidth: dimCss(p.constraints?.minWidth),
-        maxWidth: dimCss(p.constraints?.maxWidth),
-        minHeight: dimCss(p.constraints?.minHeight),
-        maxHeight: dimCss(p.constraints?.maxHeight),
+        // A parent that forces the size (a stretched Column, `Expanded`) wins over the container's own min/max, as in Flutter.
+        minWidth: c.tightW ? undefined : dimCss(p.constraints?.minWidth),
+        maxWidth: c.tightW ? undefined : dimCss(p.constraints?.maxWidth),
+        minHeight: c.tightH ? undefined : dimCss(p.constraints?.minHeight),
+        maxHeight: c.tightH ? undefined : dimCss(p.constraints?.maxHeight),
         padding: insets(p.padding),
         margin: insets(p.margin),
         overflow: p.clipBehavior && p.clipBehavior !== "none" ? "hidden" : undefined,
@@ -290,6 +304,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       };
       return (
         <div key={node.id} {...attrs} style={style}>
+          {circle && <span aria-hidden style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", boxSizing: "border-box", pointerEvents: "none", ...(wide ? { height: "100%", aspectRatio: "1", maxWidth: "100%" } : { width: "100%", aspectRatio: "1", maxHeight: "100%" }), ...circlePaint }} />}
           {renderChildren(node, c, ctx)}
         </div>
       );
@@ -622,7 +637,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
               borderRadius: 2,
               display: "grid",
               placeItems: "center",
-              border: p.value ? "none" : `2px solid ${ctx.scheme.onSurfaceVariant}`,
+              border: p.value ? "none" : `2px solid ${p.enabled ? ctx.scheme.onSurfaceVariant : ctx.scheme.onSurface}`,
               background: p.value ? active : "transparent",
               color: ctx.scheme.onPrimary,
             }}

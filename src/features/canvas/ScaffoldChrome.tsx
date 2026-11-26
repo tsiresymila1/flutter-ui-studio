@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { APP_BAR_HEIGHT, NAV_BAR_HEIGHT, TAB_BAR_HEIGHT, hexToCss, resolveColorHex, resolveTextStyle, type ColorValue, type ScaffoldConfig, type ThemeDefinition } from "@/core/document";
+import { APP_BAR_HEIGHT, NAV_BAR_HEIGHT, applySurfaceTint, hexToCss, resolveColorHex, resolveTextStyle, tabBarHeight, type ColorValue, type ScaffoldConfig, type ThemeDefinition } from "@/core/document";
 import type { MaterialScheme } from "@/core/theme";
 import { SAFE_AREA } from "./devices";
 import { PREVIEW_ICONS } from "./preview/icons";
@@ -46,6 +46,10 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
 
   if (appBar) {
     const fg = css(appBar.foregroundColor, scheme.onSurface);
+    const tabsHeight = appBar.tabs ? tabBarHeight(appBar.tabs) : 0;
+    // A raised app bar (elevation > 0) gets Material 3's surface tint (the primary color blended in); it casts no shadow.
+    const barBase = resolveColorHex(appBar.backgroundColor, theme, scheme) ?? scheme.surface;
+    const barBackground = hexToCss(applySurfaceTint(barBase, scheme.primary, appBar.elevation ?? 0));
     const leading = drawer ? "menu" : appBar.automaticallyImplyLeading && canPop ? "arrow_back" : null;
     parts.push(
       <div
@@ -56,10 +60,9 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
           top: 0,
           left: 0,
           right: 0,
-          height: SAFE_AREA.top + APP_BAR_HEIGHT + (appBar.tabs ? TAB_BAR_HEIGHT : 0),
-          background: css(appBar.backgroundColor, scheme.surface),
+          height: SAFE_AREA.top + APP_BAR_HEIGHT + tabsHeight,
+          background: barBackground,
           color: fg,
-          boxShadow: appBar.elevation ? `0 ${Math.min(appBar.elevation, 4)}px ${Math.min(appBar.elevation, 4) * 2}px rgba(0,0,0,.25)` : undefined,
           display: "flex",
           flexDirection: "column",
           justifyContent: "flex-end",
@@ -83,7 +86,9 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
           </span>
         </div>
         {appBar.tabs && (
-          <div style={{ height: TAB_BAR_HEIGHT, display: "flex", flexShrink: 0 }}>
+          <div style={{ height: tabsHeight, display: "flex", flexShrink: 0, position: "relative" }}>
+            {/* Material 3 TabBar: a 1px divider under the tabs. */}
+            <span aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, background: scheme.outlineVariant }} />
             {appBar.tabs.map((tab, i) => (
               <div
                 key={i}
@@ -98,8 +103,9 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
                   gap: 2,
                   fontSize: 14,
                   fontWeight: 500,
-                  opacity: i === 0 ? 1 : 0.7,
-                  borderBottom: i === 0 ? `2px solid ${fg}` : "2px solid transparent",
+                  // Selected tab: primary label and a 2px primary indicator; the others use onSurfaceVariant.
+                  color: i === 0 ? scheme.primary : scheme.onSurfaceVariant,
+                  borderBottom: i === 0 ? `2px solid ${scheme.primary}` : "2px solid transparent",
                 }}
               >
                 {tab.icon && Icon(tab.icon, 18)}
@@ -175,7 +181,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
               >
                 {Icon(selected && item.selectedIcon ? item.selectedIcon : item.icon, item.iconSize ?? 24, item.iconColor ? { color: css(item.iconColor, "currentColor") } : undefined)}
               </span>
-              <span style={{ fontSize: 12, fontWeight: selected ? 700 : 500, color: selected ? scheme.onSurface : scheme.onSurfaceVariant }}>{item.label}</span>
+              <span style={{ fontSize: 12, fontWeight: 500, color: selected ? scheme.onSurface : scheme.onSurfaceVariant }}>{item.label}</span>
             </div>
           );
         })}

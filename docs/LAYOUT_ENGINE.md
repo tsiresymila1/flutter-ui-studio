@@ -51,3 +51,7 @@ Responsive breakpoints and advanced intrinsic sizing are future tasks. Start wit
 - **Icons**: the canvas draws the real *Material Icons* glyphs (the `material-icons` package, bundled), the font Flutter's `Icons.<name>` uses, not an outline substitute.
 - **Text fields at rest** (not focused): with text, a floating 12 px label plus the text; empty, the label is the 16 px placeholder and the hint stays hidden (Flutter shows the hint only on focus).
 - **Tight constraints**: `Icon`, `Checkbox` and `Switch` take the whole width under a tight width (a `stretch` column) and center their glyph, as Flutter does.
+
+
+## Fidelity check against real Flutter (Local Run)
+The canvas was compared pixel by pixel with the app that `flutter run` serves (showcase project, 393×852, light). Fixed from that: the app bar of Material 3 has **no shadow**; when `elevation > 0` it gets the *surface tint* (the primary color blended in, 5% at elevation 1 up to 14% at 12), `applySurfaceTint`; a `TabBar` is **74px** tall when a tab has an icon (48 text-only) with a 1px `outlineVariant` divider, the selected tab uses `primary` (label and 2px indicator) and the others `onSurfaceVariant`; `BoxShape.circle` paints the largest centered circle, not an ellipse, when the box is not square; a `Container`'s `maxWidth`/`maxHeight` yield to a tight parent (a stretched `Column` child fills the width). Still approximate: image placeholders (the canvas draws a crossed box, Flutter an error widget), text anti-aliasing, and the exact shadow blur.

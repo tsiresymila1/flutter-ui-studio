@@ -23,6 +23,29 @@ export function hexToCss(hex: string): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.round(a * 1000) / 1000})`;
 }
 
+/** Material 3 surface-tint opacity per elevation, interpolated linearly (`ElevationOverlay`): 0→0, 1→5%, 3→8%, 6→11%, 8→12%, 12→14%. */
+export function surfaceTintOpacity(elevation: number): number {
+  const table: [number, number][] = [[0, 0], [1, 0.05], [3, 0.08], [6, 0.11], [8, 0.12], [12, 0.14]];
+  if (elevation <= 0) return 0;
+  for (let i = 1; i < table.length; i += 1) {
+    const [e0, o0] = table[i - 1];
+    const [e1, o1] = table[i];
+    if (elevation <= e1) return o0 + ((o1 - o0) * (elevation - e0)) / (e1 - e0);
+  }
+  return table[table.length - 1][1];
+}
+
+/** `base` with the surface tint blended on top for `elevation` (what Flutter paints for a raised `Material` with a tint). */
+export function applySurfaceTint(baseHex: string, tintHex: string, elevation: number): string {
+  const a = surfaceTintOpacity(elevation);
+  if (a === 0) return baseHex;
+  const rgb = (h: string) => [parseInt(h.slice(-6, -4), 16), parseInt(h.slice(-4, -2), 16), parseInt(h.slice(-2), 16)];
+  const [br, bg, bb] = rgb(baseHex);
+  const [tr, tg, tb] = rgb(tintHex);
+  const mix = (b: number, t: number) => Math.round(b + (t - b) * a).toString(16).padStart(2, "0");
+  return `#${mix(br, tr)}${mix(bg, tg)}${mix(bb, tb)}`.toUpperCase();
+}
+
 /** Opacity of a `#RRGGBB`/`#AARRGGBB` hex, 0–100 (`#RRGGBB` is opaque). */
 export function hexOpacity(hex: string): number {
   return hex.length === 9 ? Math.round((parseInt(hex.slice(1, 3), 16) / 255) * 100) : 100;

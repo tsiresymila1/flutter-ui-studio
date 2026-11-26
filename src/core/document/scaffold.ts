@@ -123,6 +123,9 @@ export type ScaffoldPart = keyof ScaffoldConfig;
 export const APP_BAR_HEIGHT = 56;
 export const NAV_BAR_HEIGHT = 80;
 export const TAB_BAR_HEIGHT = 48;
+/** A tab with an icon and a label is taller (Flutter: 72 + the 2px indicator), and the tallest tab sets the bar's height. */
+export const TAB_BAR_HEIGHT_WITH_ICONS = 74;
+export const tabBarHeight = (tabs: readonly { icon?: string }[] | undefined): number => (tabs?.some((t) => t.icon) ? TAB_BAR_HEIGHT_WITH_ICONS : TAB_BAR_HEIGHT);
 
 /**
  * Space the simulated device keeps free around the body for the status bar and home indicator. An app bar or a bottom
@@ -137,7 +140,7 @@ export function safeInsets(scaffold: ScaffoldConfig | undefined): { top: number;
 
 export function scaffoldInsets(scaffold: ScaffoldConfig | undefined): { top: number; bottom: number } {
   return {
-    top: scaffold?.appBar ? APP_BAR_HEIGHT + (scaffold.appBar.tabs ? TAB_BAR_HEIGHT : 0) : 0,
+    top: scaffold?.appBar ? APP_BAR_HEIGHT + (scaffold.appBar.tabs ? tabBarHeight(scaffold.appBar.tabs) : 0) : 0,
     bottom: scaffold?.bottomNav || scaffold?.bottomAppBar ? NAV_BAR_HEIGHT : 0,
   };
 }

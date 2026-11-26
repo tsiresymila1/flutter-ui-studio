@@ -84,6 +84,12 @@ export type GenerateOptions = {
   project?: boolean;
   /** Preview only: asset id → base64 bytes. Images are then embedded (`Image.memory`) instead of read from `assets/`. */
   previewAssets?: Readonly<Record<string, string>>;
+  /**
+   * Local Run only (never for an export): `insets` are the status bar and home indicator the studio draws around the app
+   * (the app sees them as `MediaQuery` padding, so `SafeArea` matches the canvas), and `startScreenId` is where the app opens
+   * (the screen being edited), instead of the first one.
+   */
+  run?: { insets: { top: number; bottom: number }; startScreenId?: string; /** The theme brightness the canvas shows (overrides the theme mode, so Run matches what you see). */ brightness?: "light" | "dark" };
 };
 
 export type ExportFile = { path: string; content: string };
@@ -117,7 +123,7 @@ type ParamSpec = {
 
 type Ctx = {
   doc: ProjectDocument;
-  options: Required<GenerateOptions>;
+  options: Required<Omit<GenerateOptions, "run">> & Pick<GenerateOptions, "run">;
   tokens: TokenNames;
   diagnostics: Diagnostic[];
   /** Attribution for diagnostics emitted while generating the current file. */
@@ -2156,6 +2162,9 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
   };
   const roots = doc.screens.filter((s) => !parentOf(s));
   const notFound = doc.routing?.notFoundScreenId;
+  // Local Run opens on the screen being edited; its route parameters get a sample value.
+  const startScreen = doc.screens.find((s) => s.id === ctx.options.run?.startScreenId) ?? doc.screens[0];
+  const startLocation = pathOf(startScreen).replace(/:[A-Za-z0-9]+/g, "1");
   // Guards: the first one whose condition is true for a screen in its scope sends the user to its redirect screen.
   const guardLines: string[] = [];
   const watched = new Set<string>();
@@ -2177,7 +2186,7 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
   const imports = [...doc.screens.map((s) => relativeImport(ROUTER_PATH, ctx.screenPaths.get(s.id) ?? "")), ...stateImports].sort().map((i) => `import '${i}';`);
   /** Arguments of the `GoRouter(...)` call at `indent` (2 spaces for the plain global, 4 inside the provider). */
   const routerArgs = (indent: string) => [
-    `${indent}initialLocation: '${pathOf(doc.screens[0])}',`,
+    `${indent}initialLocation: '${startLocation}',`,
     ...(guards.length > 0
       ? [`${indent}refreshListenable: refresh,`, `${indent}redirect: (context, state) {`, `${indent}  final path = state.fullPath;`, `${indent}  if (path == null) return null;`, ...guardLines.map((l) => `${indent}  ${l}`), `${indent}  return null;`, `${indent}},`]
       : []),
@@ -2339,7 +2348,14 @@ function generateAppFile(doc: ProjectDocument, ctx: Ctx, withRouter: boolean, sc
   ].sort();
   const args = [
     `      title: ${printExpr(dartString(doc.name), 6, 6 + "title: ".length)},`,
-    ...(theme ? ["      theme: AppTheme.light(),", "      darkTheme: AppTheme.dark(),", modeVar ? `      themeMode: ref.watch(${providerName(modeVar)}) ? ThemeMode.dark : ThemeMode.light,` : "      themeMode: AppTheme.themeMode,"] : []),
+    ...(theme ? ["      theme: AppTheme.light(),", "      darkTheme: AppTheme.dark(),", modeVar ? `      themeMode: ref.watch(${providerName(modeVar)}) ? ThemeMode.dark : ThemeMode.light,` : ctx.options.run?.brightness ? `      themeMode: ThemeMode.${ctx.options.run.brightness},` : "      themeMode: AppTheme.themeMode,"] : []),
+    ...(ctx.options.run
+      ? [
+          "      debugShowCheckedModeBanner: false,",
+          // Local Run draws a status bar and home indicator around the app: report them as padding so `SafeArea` matches the canvas.
+          `      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(padding: const EdgeInsets.only(top: ${ctx.options.run.insets.top}, bottom: ${ctx.options.run.insets.bottom}), viewPadding: const EdgeInsets.only(top: ${ctx.options.run.insets.top}, bottom: ${ctx.options.run.insets.bottom})), child: child!),`,
+        ]
+      : []),
     withRouter ? (guarded ? "      routerConfig: ref.watch(routerProvider)," : "      routerConfig: appRouter,") : `      home: const ${screenNames.get(home.id)}(),`,
   ];
   const content = [
@@ -2471,7 +2487,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const componentStates = new Map(doc.components.map((c) => [c.id, componentStatePath(names.components.get(c.id) ?? "Component")]));
   const ctx: Ctx = {
     doc,
-    options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {} },
+    options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {}, run: options.run },
     tokens: buildTokenNames(doc),
     diagnostics,
     screenId: "",

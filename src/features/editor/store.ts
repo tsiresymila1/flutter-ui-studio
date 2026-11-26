@@ -261,3 +261,6 @@ export function useActiveRoot(): ActiveRoot {
   const componentId = useEditorStore((s) => s.activeComponentId);
   return useMemo(() => deriveActiveRoot(doc, screenId, componentId), [doc, screenId, componentId]);
 }
+
+// Development only: lets browser automation load a project and read the store (`window.__studio`).
+if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") (window as unknown as { __studio?: typeof useEditorStore }).__studio = useEditorStore;

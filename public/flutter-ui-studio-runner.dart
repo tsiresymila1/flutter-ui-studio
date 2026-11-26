@@ -89,8 +89,27 @@ Future<void> stopApp() async {
   url = null;
 }
 
-Future<void> writeProject(Directory dir, List<dynamic> files) async {
+/// Files whose change a hot *reload* shows (the widgets' `build` methods run again; state and route are kept). Anything else
+/// (router, state, `main`, actions) is built once at startup, so it needs a hot *restart*.
+bool isReloadSafe(String rel) =>
+    RegExp(r'^lib/features/[^/]+/presentation/').hasMatch(rel) ||
+    rel.startsWith('lib/shared/widgets/') ||
+    rel == 'lib/core/theme/app_theme.dart' ||
+    rel == 'lib/core/theme/app_tokens.dart' ||
+    rel == 'lib/app.dart';
+
+bool sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Writes the project; returns the paths whose content changed (new, edited or removed).
+Future<List<String>> writeProject(Directory dir, List<dynamic> files) async {
   final wanted = <String>{};
+  final changed = <String>[];
   for (final f in files) {
     if (f is! Map) continue;
     final rel = safeRelative('${f['path']}');
@@ -98,12 +117,14 @@ Future<void> writeProject(Directory dir, List<dynamic> files) async {
     wanted.add(rel);
     final target = File('${dir.path}/$rel');
     await target.parent.create(recursive: true);
-    if (f['base64'] is String) {
-      await target.writeAsBytes(base64Decode(f['base64'] as String));
-    } else {
-      await target.writeAsString('${f['content'] ?? ''}');
+    final data = f['base64'] is String ? base64Decode(f['base64'] as String) : utf8.encode('${f['content'] ?? ''}');
+    if (!await target.exists() || !sameBytes(await target.readAsBytes(), data)) {
+      changed.add(rel);
+      await target.writeAsBytes(data);
     }
   }
+  // The pubspec lists `assets/images/`: Flutter refuses to start when the folder is missing (an image whose bytes are gone).
+  await Directory('${dir.path}/assets/images').create(recursive: true);
   // Files of the previous run that are gone now must go too (a deleted screen would otherwise still compile).
   for (final sub in ['lib', 'assets']) {
     final root = Directory('${dir.path}/$sub');
@@ -111,9 +132,13 @@ Future<void> writeProject(Directory dir, List<dynamic> files) async {
     await for (final e in root.list(recursive: true)) {
       if (e is! File) continue;
       final rel = e.path.substring(dir.path.length + 1).replaceAll('\\', '/');
-      if (!wanted.contains(rel)) await e.delete();
+      if (!wanted.contains(rel)) {
+        await e.delete();
+        changed.add(rel);
+      }
     }
   }
+  return changed;
 }
 
 Future<int> freePort() async {
@@ -136,8 +161,13 @@ Future<void> startApp(String dir) async {
       url = 'http://localhost:$port';
       status = 'ready';
     }
-    if (RegExp(r'Performing hot restart\.\.\.\s+\d+ms|Hot restart (was )?performed|Restarted application|Reloaded', caseSensitive: false).hasMatch(line) && status == 'restarting') {
+    if (RegExp(r'Performing hot (restart|reload)\.\.\.\s+\d+ms|Hot restart (was )?performed|Restarted application|Reloaded application|Reloaded \d+ of', caseSensitive: false).hasMatch(line) && status == 'restarting') {
       status = 'ready';
+    }
+    // The reload was refused (a changed class kind, a new field…): restart instead.
+    if (RegExp(r'hot reload (was )?rejected|reload rejected|Try performing a hot restart', caseSensitive: false).hasMatch(line) && identical(proc, p)) {
+      push('Hot reload was not possible; restarting the app…');
+      p.stdin.writeln('R');
     }
   });
   unawaited(p.exitCode.then((code) {
@@ -160,14 +190,15 @@ Future<void> runExclusive(List<dynamic> files, String projectKey) async {
   if (!same) await stopApp();
   currentDir = dir.path;
   await dir.create(recursive: true);
-  await writeProject(dir, files);
+  final changed = await writeProject(dir, files);
   final pubspec = files.whereType<Map>().firstWhere((f) => f['path'] == 'pubspec.yaml', orElse: () => const {})['content'] as String? ?? '';
   final hash = sha(pubspec);
   if (proc != null && same && hash == pubspecHash) {
-    // Same dependencies: hot restart the running app.
+    // Same dependencies: reload the widgets when only their `build` code changed (keeps the screen and state), else restart.
+    if (changed.isEmpty) return; // identical project: nothing to apply
     status = 'restarting';
     error = null;
-    proc!.stdin.writeln('R');
+    proc!.stdin.writeln(changed.every(isReloadSafe) ? 'r' : 'R');
     return;
   }
   await stopApp();
