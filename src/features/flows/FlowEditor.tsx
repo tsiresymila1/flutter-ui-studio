@@ -41,11 +41,10 @@ import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { useVisibleVariables } from "@/features/inspector/variables";
 import { DraftInput } from "./fields";
 import { NodeForm, KIND_LABEL, type FlowCtx } from "./NodeForm";
-import { FlowEditorContext, KIND_ICON, nodeTypes, PORT_LABEL, type StartNodeType, type StepNodeType } from "./nodes";
+import { ALL_KINDS, FlowEditorContext, KIND_GROUPS, KIND_ICON, nodeTypes, portLabel, type StartNodeType, type StepNodeType } from "./nodes";
 import type { OperandScope } from "./fields";
 
 const NODE_DRAG_TYPE = "application/x-flow-node";
-const KINDS: NodeKind[] = ["update", "call", "if", "repeat", "while", "navigate", "back", "snackbar", "wait", "terminate"];
 const OFFSET: Record<FlowPort, { x: number; y: number }> = { next: { x: 0, y: 150 }, then: { x: -150, y: 150 }, else: { x: 150, y: 150 }, body: { x: -150, y: 150 }, error: { x: 220, y: 100 } };
 
 /** The call results (name, type) visible at `target`: those of the call nodes on the chain of ancestors that run before it. */
@@ -59,7 +58,14 @@ function outputsBefore(flow: FlowAction, target: string): OperandScope["outputs"
     seen.add(edge.from);
     const from = nodes.get(edge.from);
     // Reaching a node through a branch port: the parent's own result is visible only after its `next` link.
-    if (from?.body.type === "call" && from.body.output && edge.port === "next") found.unshift({ name: from.body.output.name, type: from.body.output.type });
+    if (from && edge.port === "next") {
+      const b = from.body;
+      if (b.type === "call" && b.output) found.unshift({ name: b.output.name, type: b.output.type });
+      if (b.type === "http") {
+        if (b.status) found.unshift({ name: b.status.name, type: "int" });
+        if (b.output) found.unshift({ name: b.output.name, type: "string" });
+      }
+    }
     edge = parent.get(edge.from);
   }
   return found;
@@ -94,7 +100,7 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
 
   const kinds = useMemo(
     () =>
-      KINDS.map((kind) => ({
+      ALL_KINDS.map((kind) => ({
         kind,
         disabled: kind === "update" && variables.length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : undefined,
       })),
@@ -176,14 +182,14 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
         target: e.to,
         targetHandle: "in",
         type: "smoothstep",
-        label: e.port === "next" ? undefined : PORT_LABEL[e.port],
+        label: e.port === "next" ? undefined : portLabel(flow.nodes.find((n) => n.id === e.from)?.body, e.port),
         style: { stroke: e.port === "then" ? "#3fb950" : e.port === "else" || e.port === "error" ? "#f85149" : e.port === "body" ? "#d29922" : "var(--studio-muted)", strokeWidth: 1.5 },
         labelStyle: { fontSize: 10, fill: "var(--studio-muted)" },
         labelBgStyle: { fill: "var(--studio-panel)" },
         interactionWidth: 18,
         deletable: true,
       })),
-    [flow.edges],
+    [flow.edges, flow.nodes],
   );
 
   const onNodesChange = (changeset: NodeChangeset) => {
@@ -251,28 +257,32 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
         <div className="grid min-h-0 flex-1 grid-cols-[176px_1fr_320px]">
           <aside aria-label="Nodes" className="overflow-y-auto border-r border-[var(--studio-border)] p-2">
             <p className="studio-section-title mb-1.5">Add a node</p>
-            <div className="grid gap-1">
-              {kinds.map(({ kind, disabled }) => {
-                const Icon = KIND_ICON[kind];
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    draggable={!disabled}
-                    disabled={Boolean(disabled)}
-                    title={disabled ?? `Drag onto the canvas, or click to add (${KIND_LABEL[kind]})`}
-                    className="studio-btn studio-btn-border cursor-grab justify-start disabled:opacity-40"
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData(NODE_DRAG_TYPE, kind);
-                      e.dataTransfer.effectAllowed = "copy";
-                    }}
-                    onClick={() => addFromPalette(kind)}
-                  >
-                    <Icon size={13} aria-hidden /> {KIND_LABEL[kind]}
-                  </button>
-                );
-              })}
-            </div>
+            {KIND_GROUPS.map((group) => (
+              <div key={group.title} className="mb-2 grid gap-1">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">{group.title}</p>
+                {group.kinds.map((kind) => {
+                  const disabled = kinds.find((k) => k.kind === kind)?.disabled;
+                  const Icon = KIND_ICON[kind];
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      draggable={!disabled}
+                      disabled={Boolean(disabled)}
+                      title={disabled ?? `Drag onto the canvas, or click to add (${KIND_LABEL[kind]})`}
+                      className="studio-btn studio-btn-border cursor-grab justify-start disabled:opacity-40"
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(NODE_DRAG_TYPE, kind);
+                        e.dataTransfer.effectAllowed = "copy";
+                      }}
+                      onClick={() => addFromPalette(kind)}
+                    >
+                      <Icon size={13} aria-hidden /> {KIND_LABEL[kind]}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
             <p className="mt-2 text-[11px] text-[var(--studio-muted)]">Drag onto the canvas to place a node. Click to add it after the selected node, or at the end of the flow.</p>
           </aside>
           <div
@@ -286,7 +296,7 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
             }}
             onDrop={(e) => {
               const kind = e.dataTransfer.getData(NODE_DRAG_TYPE) as NodeKind;
-              if (!kind || !KINDS.includes(kind)) return;
+              if (!kind || !ALL_KINDS.includes(kind)) return;
               e.preventDefault();
               dropNode(kind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
             }}

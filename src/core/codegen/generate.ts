@@ -140,6 +140,10 @@ type Ctx = {
   usedComponents: Set<string>;
   /** The file being generated navigates with go_router (imports it). */
   usesRouter: boolean;
+  /** Extra import directives of the file being generated (`import 'package:http/http.dart' as http;`), from flow blocks. */
+  flowImports: Set<string>;
+  /** Packages flow blocks need (`http`, `shared_preferences`…): declared in the pubspec. */
+  flowPackages: Set<string>;
   /** Screen id → go_router path. */
   routes: Map<string, string>;
   /** Some file uses go_router, so the project needs the package and a router. */
@@ -467,7 +471,25 @@ const DART_DEFAULT = { String: "''", int: "0", double: "0.0", bool: "false" } as
 type FlowType = "string" | "int" | "double" | "bool";
 const flowDartType = (t: FlowType): "String" | "int" | "double" | "bool" => variableDartType(t);
 
-type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set<string>; loopDepth: number };
+type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set<string>; loopDepth: number; seq: number };
+
+/** Packages the flow blocks use and the import of each. */
+const FLOW_PACKAGES = {
+  http: { package: "http", import: "import 'package:http/http.dart' as http;" },
+  storage: { package: "shared_preferences", import: "import 'package:shared_preferences/shared_preferences.dart';" },
+  url: { package: "url_launcher", import: "import 'package:url_launcher/url_launcher.dart';" },
+  share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
+} as const;
+const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
+function requirePackage(g: FlowGen, key: keyof typeof FLOW_PACKAGES): void {
+  g.ctx.flowPackages.add(FLOW_PACKAGES[key].package);
+  g.ctx.flowImports.add(FLOW_PACKAGES[key].import);
+}
+/** A Dart `String` expression for an operand of any type. */
+const asText = (o: { expr: string; type: FlowType }): string => (o.type === "string" ? o.expr : `(${o.expr}).toString()`);
+const PREFS_GETTER = { string: "getString", int: "getInt", double: "getDouble", bool: "getBool" } as const;
+const PREFS_SETTER = { string: "setString", int: "setInt", double: "setDouble", bool: "setBool" } as const;
+const HAPTIC_DART = { light: "lightImpact", medium: "mediumImpact", heavy: "heavyImpact", selection: "selectionClick", vibrate: "vibrate" } as const;
 
 /** `value`'s Dart expression with null-safety applied (`bool? value` → `(value ?? false)`), and its type. */
 function eventOperand(g: FlowGen): { expr: string; type: FlowType } | null {
@@ -620,6 +642,135 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         emit(`ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(${message})));`);
         break;
       }
+      case "dialog": {
+        const text = (v: string) => printExpr(itemString(v, g.ctx, g.nodeId), 0, 0);
+        const n = ++g.seq;
+        const actions = [
+          ...(step.cancelLabel ? [`TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(${text(step.cancelLabel)})),`] : []),
+          `FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(${text(step.confirmLabel ?? "OK")})),`,
+        ];
+        emit(`final confirmed${n} = await showDialog<bool>(`);
+        emit("  context: context,");
+        emit("  builder: (dialogContext) => AlertDialog(");
+        emit(`    title: Text(${text(step.title)}),`);
+        if (step.message) emit(`    content: Text(${text(step.message)}),`);
+        emit("    actions: [");
+        for (const a of actions) emit(`      ${a}`);
+        emit("    ],");
+        emit("  ),");
+        emit(");");
+        emit("if (!context.mounted) return;");
+        emit(`if (confirmed${n} == true) {`);
+        const then = flowSteps(g, step.then, level + 1, scope, false);
+        out.push(...then.lines);
+        let after = then.guard;
+        if (step.else) {
+          emit("} else {");
+          const other = flowSteps(g, step.else, level + 1, scope, false);
+          out.push(...other.lines);
+          after = after || other.guard;
+        }
+        emit("}");
+        guard = after;
+        break;
+      }
+      case "sheet": {
+        const text = (v: string) => printExpr(itemString(v, g.ctx, g.nodeId), 0, 0);
+        emit("await showModalBottomSheet<void>(");
+        emit("  context: context,");
+        emit("  builder: (sheetContext) => SafeArea(");
+        emit("    child: Padding(");
+        emit("      padding: const EdgeInsets.all(24),");
+        emit("      child: Column(");
+        emit("        mainAxisSize: MainAxisSize.min,");
+        emit("        crossAxisAlignment: CrossAxisAlignment.start,");
+        emit("        children: [");
+        if (step.title) {
+          emit(`          Text(${text(step.title)}, style: Theme.of(sheetContext).textTheme.titleLarge),`);
+          emit("          const SizedBox(height: 8),");
+        }
+        emit(`          Text(${text(step.message)}),`);
+        emit("        ],");
+        emit("      ),");
+        emit("    ),");
+        emit("  ),");
+        emit(");");
+        guard = true;
+        break;
+      }
+      case "http": {
+        requirePackage(g, "http");
+        const url = asText(flowOperand(g, step.url, scope));
+        const n = ++g.seq;
+        const uri = `Uri.parse(${url})`;
+        const call =
+          step.method === "GET"
+            ? `http.get(${uri})`
+            : `http.${step.method.toLowerCase()}(${uri}${step.json ? ", headers: const {'Content-Type': 'application/json'}" : ""}${step.body ? `, body: ${asText(flowOperand(g, step.body, scope))}` : ""})`;
+        const request = `await ${call}.timeout(const Duration(seconds: 30))`;
+        const keeps = [
+          step.output && g.used.has(step.output.name) ? { name: step.output.name, type: "string" as const, read: "body" } : null,
+          step.status && g.used.has(step.status.name) ? { name: step.status.name, type: "int" as const, read: "statusCode" } : null,
+        ].filter((k): k is { name: string; type: "string" | "int"; read: string } => k !== null);
+        const res = `response${n}`;
+        if (step.onError) {
+          // On failure run the error steps and stop: the flow never continues with a missing output.
+          for (const k of keeps) emit(`final ${flowDartType(k.type)} ${k.name};`);
+          emit("try {");
+          out.push(`${pad(level + 1)}${keeps.length ? `final ${res} = ` : ""}${request};`);
+          for (const k of keeps) out.push(`${pad(level + 1)}${k.name} = ${res}.${k.read};`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else if (keeps.length) {
+          emit(`final ${res} = ${request};`);
+          for (const k of keeps) emit(`final ${flowDartType(k.type)} ${k.name} = ${res}.${k.read};`);
+        } else emit(`${request};`);
+        guard = true;
+        for (const k of keeps) scope.set(k.name, k.type);
+        break;
+      }
+      case "storage": {
+        requirePackage(g, "storage");
+        const prefs = "(await SharedPreferences.getInstance())";
+        const key = printExpr(dartString(step.key), 0, 0);
+        if (step.op === "remove") emit(`await ${prefs}.remove(${key});`);
+        else if (step.op === "save") {
+          const val = step.value ? flowOperand(g, step.value, scope) : null;
+          if (val) emit(`await ${prefs}.${PREFS_SETTER[val.type]}(${key}, ${val.expr});`);
+        } else {
+          const v = claimVariable(g.ctx, step.variableId ? getVariable(g.ctx.doc, step.variableId) : undefined, "A flow load", g.nodeId);
+          if (!v) break;
+          const n = ++g.seq;
+          emit(`final stored${n} = ${prefs}.${PREFS_GETTER[v.type]}(${key});`);
+          emit("if (!context.mounted) return;");
+          emit(`if (stored${n} != null) {`);
+          out.push(`${pad(level + 1)}${writeState(v, `stored${n}`)};`);
+          emit("}");
+        }
+        guard = step.op !== "load"; // a load checks `context.mounted` itself
+        break;
+      }
+      case "openUrl":
+        requirePackage(g, "url");
+        emit(`await launchUrl(Uri.parse(${asText(flowOperand(g, step.url, scope))}));`);
+        guard = true;
+        break;
+      case "copy":
+        g.ctx.flowImports.add(SERVICES_IMPORT);
+        emit(`await Clipboard.setData(ClipboardData(text: ${asText(flowOperand(g, step.text, scope))}));`);
+        guard = true;
+        break;
+      case "share":
+        requirePackage(g, "share");
+        emit(`await SharePlus.instance.share(ShareParams(text: ${asText(flowOperand(g, step.text, scope))}));`);
+        guard = true;
+        break;
+      case "haptic":
+        g.ctx.flowImports.add(SERVICES_IMPORT);
+        emit(`HapticFeedback.${HAPTIC_DART[step.feedback]}();`);
+        break;
       case "wait":
         emit(`await Future<void>.delayed(const Duration(milliseconds: ${step.ms}));`);
         guard = true;
@@ -649,7 +800,7 @@ function genFlow(flow: AnyFlow, signature: ActionSignature, ctx: Ctx, nodeId: st
     }
   };
   scan(steps);
-  const g: FlowGen = { ctx, nodeId, signature, used, loopDepth: 0 };
+  const g: FlowGen = { ctx, nodeId, signature, used, loopDepth: 0, seq: 0 };
   const previous = ctx.readMode;
   ctx.readMode = "read";
   const body = flowSteps(g, steps, 1, new Map()).lines;
@@ -1358,6 +1509,7 @@ function importBlock(ctx: Ctx): string[] {
   const lines = [...(ctx.usesConvert ? ["import 'dart:convert';"] : []), `import '${MATERIAL_IMPORT}';`];
   if (ctx.usesState) lines.push(`import '${RIVERPOD_IMPORT}';`);
   if (ctx.usesRouter) lines.push(`import '${GO_ROUTER_IMPORT}';`);
+  lines.push(...[...ctx.flowImports].sort());
   if (relative.length) lines.push("", ...relative.map((r) => `import '${r}';`));
   return lines;
 }
@@ -1369,6 +1521,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.usesTokens = false;
   ctx.usedComponents = new Set();
   ctx.usesRouter = false;
+  ctx.flowImports = new Set();
   ctx.dataDecls = [];
   ctx.rowScope = null;
   ctx.rowDepth = 0;
@@ -1928,6 +2081,8 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     slots: new Map(),
     usedComponents: new Set(),
     usesRouter: false,
+    flowImports: new Set(),
+    flowPackages: new Set(),
     routes: routePaths(doc, names.screens),
     routerUsed: false,
     assetPaths: assetPaths(doc),
@@ -1968,7 +2123,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   // Riverpod 3 needs Dart 3.8 (Flutter 3.32). Functions take a `WidgetRef`, so they need it too.
   const hasState = stateFiles.length > 0 || actionFiles.length > 0;
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
-  const extraPackages = importedPackages(doc);
+  const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
   if (doc.theme.app) files.push(generateThemeFile(doc.theme.app));

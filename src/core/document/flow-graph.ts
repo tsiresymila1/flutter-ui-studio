@@ -78,6 +78,22 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return { type: "wait", ms: 1000 };
     case "terminate":
       return { type: "terminate" };
+    case "dialog":
+      return { type: "dialog", title: "Are you sure?", message: "This cannot be undone.", confirmLabel: "OK", cancelLabel: "Cancel" };
+    case "sheet":
+      return { type: "sheet", title: "Title", message: "Message" };
+    case "http":
+      return { type: "http", method: "GET", url: { type: "value", value: "https://example.com/api" }, output: { name: "response" } };
+    case "storage":
+      return { type: "storage", op: "save", key: "key", value: { type: "value", value: "" } };
+    case "openUrl":
+      return { type: "openUrl", url: { type: "value", value: "https://example.com" } };
+    case "copy":
+      return { type: "copy", text: { type: "value", value: "Text to copy" } };
+    case "share":
+      return { type: "share", text: { type: "value", value: "Text to share" } };
+    case "haptic":
+      return { type: "haptic", feedback: "light" };
   }
 }
 

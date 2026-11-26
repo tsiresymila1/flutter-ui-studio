@@ -44,20 +44,24 @@ export function navigationTargets(value: unknown, out: string[] = []): string[] 
 export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): void {
   for (const step of steps) {
     visit(step);
-    if (step.type === "if") {
+    if (step.type === "if" || step.type === "dialog") {
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
-    if (step.type === "call") walkSteps(step.onError ?? [], visit);
+    if (step.type === "call" || step.type === "http") walkSteps(step.onError ?? [], visit);
     if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
   }
 }
+
+/** Blocks that always await (the widget may be gone afterwards). */
+const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "storage", "openUrl", "copy", "share"]);
+export const isAsyncBlock = (type: string): boolean => ASYNC_BLOCKS.has(type);
 
 /** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */
 export const flowIsAsync = (steps: readonly Step[]): boolean => {
   let found = false;
   walkSteps(steps, (s) => {
-    if ((s.type === "call" && s.await) || s.type === "wait") found = true;
+    if ((s.type === "call" && s.await) || ASYNC_BLOCKS.has(s.type)) found = true;
   });
   return found;
 };
@@ -146,6 +150,53 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, step.output.type);
         break;
       }
+      case "dialog": {
+        const a = sub(step.then);
+        const b = step.else ? sub(step.else) : false;
+        if (a && b) terminated = true;
+        break;
+      }
+      case "http": {
+        const url = operandType(doc, step.url, scope, ctx, errors);
+        if (url && url !== "string") fail(`the URL must be text, but it is a ${url}`);
+        if (step.body) {
+          operandType(doc, step.body, scope, ctx, errors);
+          if (step.method === "GET") fail("a GET request has no body");
+        }
+        const names = [step.output?.name, step.status?.name].filter((n): n is string => n !== undefined);
+        names.forEach((name, i) => {
+          const bad = functionNameError(name);
+          if (bad) fail(`output name "${name}": ${bad}`);
+          else if (RESERVED_OUTPUT_NAMES.has(name)) fail(`"${name}" is reserved in generated flows`);
+          else if (scope.outputs.has(name) || names.indexOf(name) !== i) fail(`output "${name}" is already defined`);
+        });
+        if (step.onError) sub(step.onError);
+        if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, "string");
+        if (step.status && !functionNameError(step.status.name)) scope.outputs.set(step.status.name, "int");
+        break;
+      }
+      case "storage": {
+        const v = step.variableId ? getVariable(doc, step.variableId) : undefined;
+        if (step.value) operandType(doc, step.value, scope, ctx, errors);
+        if (step.op === "save") {
+          if (!step.value) fail("save needs a value");
+          if (step.variableId) fail("save takes no variable");
+        } else if (step.op === "load") {
+          if (!step.variableId) fail("load needs a variable to put the value in");
+          else if (!v) fail("load: the variable does not exist");
+          if (step.value) fail("load takes no value");
+        } else if (step.value || step.variableId) fail("remove takes only a key");
+        break;
+      }
+      case "openUrl": {
+        const t = operandType(doc, step.url, scope, ctx, errors);
+        if (t && t !== "string") fail(`the URL must be text, but it is a ${t}`);
+        break;
+      }
+      case "copy":
+      case "share":
+        operandType(doc, step.text, scope, ctx, errors);
+        break;
       case "if": {
         checkCondition(doc, step.condition, scope, ctx, errors);
         const a = sub(step.then);

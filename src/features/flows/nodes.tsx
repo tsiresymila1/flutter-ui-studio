@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { ArrowLeftCircle, Ban, Clock, Compass, FunctionSquare, GitFork, MessageSquare, Play, Plus, Repeat, RotateCw, Variable, type LucideIcon } from "lucide-react";
+import { AppWindow, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, Variable, Vibrate, type LucideIcon } from "lucide-react";
 import { createContext, useContext } from "react";
 import { portsOf, type FlowPort, type NodeBody, type NodeKind } from "@/core/document";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -18,7 +18,29 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   snackbar: MessageSquare,
   wait: Clock,
   terminate: Ban,
+  dialog: AppWindow,
+  sheet: PanelBottom,
+  http: Globe,
+  storage: Database,
+  openUrl: ExternalLink,
+  copy: Copy,
+  share: Share2,
+  haptic: Vibrate,
 };
+
+/** The palette, by what the blocks do. Every kind appears once. */
+export const KIND_GROUPS: { title: string; kinds: NodeKind[] }[] = [
+  { title: "Logic", kinds: ["if", "repeat", "while", "wait", "terminate"] },
+  { title: "Data", kinds: ["update", "call", "storage"] },
+  { title: "Screen", kinds: ["navigate", "back", "snackbar", "dialog", "sheet"] },
+  { title: "Network", kinds: ["http"] },
+  { title: "Device", kinds: ["openUrl", "copy", "share", "haptic"] },
+];
+export const ALL_KINDS: NodeKind[] = KIND_GROUPS.flatMap((g) => g.kinds);
+
+/** Port captions: a dialog's branches are its answers, not true/false. */
+export const portLabel = (body: NodeBody | undefined, port: FlowPort): string =>
+  body?.type === "dialog" ? (port === "then" ? "✓ confirmed" : port === "else" ? "✗ cancelled" : PORT_LABEL[port]) : PORT_LABEL[port];
 
 export const PORT_LABEL: Record<FlowPort, string> = { next: "next", then: "✓ true", else: "✗ false", body: "body", error: "✗ error" };
 const PORT_TONE: Record<FlowPort, string> = { next: "var(--studio-accent)", then: "#3fb950", else: "#f85149", body: "#d29922", error: "#f85149" };
@@ -45,30 +67,36 @@ function AddButton({ from, port, label }: { from: string; port: FlowPort; label:
           <Plus size={10} aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="center" className="grid w-52 gap-0.5 p-1">
-        {kinds.map(({ kind, disabled }) => {
-          const Icon = KIND_ICON[kind];
-          return (
-            <button key={kind} type="button" disabled={Boolean(disabled)} title={disabled} className="nodrag flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--studio-hover)] disabled:opacity-40" onClick={() => addAt(from, port, kind)}>
-              <Icon size={13} aria-hidden /> {KIND_LABEL[kind]}
-            </button>
-          );
-        })}
+      <PopoverContent align="center" className="grid max-h-80 w-56 gap-0.5 overflow-y-auto p-1">
+        {KIND_GROUPS.map((group) => (
+          <div key={group.title} className="grid gap-0.5">
+            <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">{group.title}</p>
+            {group.kinds.map((kind) => {
+              const Icon = KIND_ICON[kind];
+              const disabled = kinds.find((k) => k.kind === kind)?.disabled;
+              return (
+                <button key={kind} type="button" disabled={Boolean(disabled)} title={disabled} className="nodrag flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--studio-hover)] disabled:opacity-40" onClick={() => addAt(from, port, kind)}>
+                  <Icon size={13} aria-hidden /> {KIND_LABEL[kind]}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </PopoverContent>
     </Popover>
   );
 }
 
 /** Output ports along the bottom edge, each with its label and a "+" when it has no link yet. */
-function Ports({ id, ports, free }: { id: string; ports: FlowPort[]; free: FlowPort[] }) {
+function Ports({ id, ports, free, body }: { id: string; ports: FlowPort[]; free: FlowPort[]; body?: NodeBody }) {
   return (
     <div className="flex justify-around gap-2 pt-1">
       {ports.map((port) => (
         <div key={port} className="relative flex min-w-[44px] flex-col items-center gap-1 pb-2">
           <span className="text-[10px]" style={{ color: PORT_TONE[port] }}>
-            {PORT_LABEL[port]}
+            {portLabel(body, port)}
           </span>
-          {free.includes(port) && <AddButton from={id} port={port} label={`Add a node after ${id === "start" ? "Start" : "this node"} (${PORT_LABEL[port]})`} />}
+          {free.includes(port) && <AddButton from={id} port={port} label={`Add a node after ${id === "start" ? "Start" : "this node"} (${portLabel(body, port)})`} />}
           <Handle type="source" id={port} position={Position.Bottom} style={{ background: PORT_TONE[port], width: 9, height: 9, bottom: -4 }} />
         </div>
       ))}
@@ -106,7 +134,7 @@ export function StepNode({ id, data, selected }: NodeProps<StepNodeType>) {
         {nodeSummary(data.body, ctx)}
       </p>
       {!data.linked && <p className="text-[10px]" style={{ color: "var(--studio-warn)" }}>Not connected: not exported</p>}
-      {ports.length > 0 ? <Ports id={id} ports={ports} free={data.freePorts} /> : <div className="pb-2" />}
+      {ports.length > 0 ? <Ports id={id} ports={ports} free={data.freePorts} body={data.body} /> : <div className="pb-2" />}
     </div>
   );
 }

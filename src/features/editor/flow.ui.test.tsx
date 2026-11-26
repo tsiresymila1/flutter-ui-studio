@@ -70,6 +70,22 @@ describe("flow editor", () => {
     expect(stepsOf("s-btn", "onPressed").map((s) => s.type)).toEqual(["back", "snackbar"]);
   });
 
+  it("groups the palette and adds a dialog and an HTTP node with their own ports and settings", () => {
+    act(() => void store().run((d) => setNodeProp(d, "s-btn", "onPressed", stepsToFlow([{ type: "back" }]))));
+    act(() => store().select("s-btn"));
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Edit On press flow"));
+    const palette = within(screen.getByLabelText("Nodes"));
+    for (const group of ["Logic", "Data", "Screen", "Network", "Device"]) expect(palette.getByText(group)).toBeTruthy();
+    for (const kind of [/Show dialog/, /Show bottom sheet/, /HTTP request/, /Local storage/, /Open URL/, /Copy to clipboard/, /^Share$/, /Haptic feedback/]) expect(palette.getByRole("button", { name: kind })).toBeTruthy();
+    fireEvent.click(palette.getByRole("button", { name: /Show dialog/ }));
+    fireEvent.click(palette.getByRole("button", { name: /HTTP request/ }));
+    // The new dialog is selected, so the next node goes on its first free port (confirmed).
+    expect(stepsOf("s-btn", "onPressed")).toMatchObject([{ type: "back" }, { type: "dialog", then: [{ type: "http", method: "GET" }] }]);
+    expect(screen.getByText("✓ confirmed")).toBeTruthy();
+    expect(screen.getByText("✗ cancelled")).toBeTruthy();
+  });
+
   it("names the flow from the header (kept as you type, cleared when emptied) and shows it on the inspector button", () => {
     act(() => void store().run((d) => setNodeProp(d, "s-btn", "onPressed", singleNodeFlow({ type: "back" }))));
     act(() => store().select("s-btn"));

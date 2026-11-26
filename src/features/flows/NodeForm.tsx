@@ -10,6 +10,7 @@ import {
   type Operand,
   type StateVariable,
 } from "@/core/document";
+import { HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
 import { ConditionEditor, DraftInput, OperandEditor, VALUE_TYPE_OPTIONS, type OperandScope } from "./fields";
 
@@ -31,6 +32,14 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   snackbar: "Show snackbar",
   wait: "Wait",
   terminate: "Stop the flow",
+  dialog: "Show dialog",
+  sheet: "Show bottom sheet",
+  http: "HTTP request",
+  storage: "Local storage",
+  openUrl: "Open URL",
+  copy: "Copy to clipboard",
+  share: "Share",
+  haptic: "Haptic feedback",
 };
 
 const opText = (op: Operand, ctx: FlowCtx): string => {
@@ -78,6 +87,23 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return "previous screen";
     case "terminate":
       return "nothing runs after";
+    case "dialog":
+      return `"${body.title}"`;
+    case "sheet":
+      return `"${body.title ?? body.message}"`;
+    case "http":
+      return `${body.method} ${opText(body.url, ctx)}${body.output ? ` → ${body.output.name}` : ""}`;
+    case "storage": {
+      const target = body.op === "load" ? ` → ${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}` : body.op === "save" && body.value ? ` = ${opText(body.value, ctx)}` : "";
+      return `${body.op} "${body.key}"${target}`;
+    }
+    case "openUrl":
+      return opText(body.url, ctx);
+    case "copy":
+    case "share":
+      return opText(body.text, ctx);
+    case "haptic":
+      return body.feedback;
   }
 }
 
@@ -94,6 +120,21 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
     {children}
   </div>
 );
+
+/** `body` with an optional text field set, or removed when the text is empty. */
+function withOptional<T extends NodeBody, K extends string>(body: T, key: K, text: string): T {
+  const { [key]: _old, ...rest } = body as T & Record<K, unknown>;
+  void _old;
+  return (text === "" ? rest : { ...rest, [key]: text }) as unknown as T;
+}
+/** A GET request has no body: switching to it drops the body settings. */
+const withoutBody = (b: Extract<NodeBody, { type: "http" }>): NodeBody => {
+  if (b.method !== "GET") return b;
+  const { body: _b, json: _j, ...rest } = b;
+  void _b;
+  void _j;
+  return rest;
+};
 
 /** Settings of the selected node. Every control is named; selects are the Radix ones. */
 export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx: FlowCtx; outputs: OperandScope["outputs"]; onChange: (next: NodeBody) => void }) {
@@ -244,6 +285,127 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
       return (
         <Field label="Wait (milliseconds)">
           <input type="number" min={1} max={60000} className="studio-input h-7" aria-label="Milliseconds" value={body.ms} onChange={(e) => e.target.value !== "" && onChange({ ...body, ms: Math.min(60000, Math.max(1, Math.round(Number(e.target.value)))) })} />
+        </Field>
+      );
+    case "dialog":
+      return (
+        <div className="grid gap-3">
+          <Field label="Title">
+            <input className="studio-input h-7" aria-label="Dialog title" maxLength={120} value={body.title} onChange={(e) => onChange({ ...body, title: e.target.value })} />
+          </Field>
+          <Field label="Message">
+            <textarea className="studio-input min-h-[56px] py-1" aria-label="Dialog message" maxLength={500} value={body.message ?? ""} onChange={(e) => onChange(withOptional(body, "message", e.target.value))} />
+          </Field>
+          <Field label="Confirm button">
+            <input className="studio-input h-7" aria-label="Confirm button label" maxLength={30} placeholder="OK" value={body.confirmLabel ?? ""} onChange={(e) => onChange(withOptional(body, "confirmLabel", e.target.value))} />
+          </Field>
+          <Field label="Cancel button">
+            <input className="studio-input h-7" aria-label="Cancel button label" maxLength={30} placeholder="No cancel button" value={body.cancelLabel ?? ""} onChange={(e) => onChange(withOptional(body, "cancelLabel", e.target.value))} />
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">“✓ confirmed” runs when the user confirms, “✗ cancelled” on cancel or dismiss, “next” after either. Use {"{{state.name}}"} to show a variable.</p>
+        </div>
+      );
+    case "sheet":
+      return (
+        <div className="grid gap-3">
+          <Field label="Title">
+            <input className="studio-input h-7" aria-label="Sheet title" maxLength={120} placeholder="No title" value={body.title ?? ""} onChange={(e) => onChange(withOptional(body, "title", e.target.value))} />
+          </Field>
+          <Field label="Message">
+            <textarea className="studio-input min-h-[56px] py-1" aria-label="Sheet message" maxLength={500} value={body.message} onChange={(e) => onChange({ ...body, message: e.target.value })} />
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">Slides up from the bottom. The flow continues once the sheet is closed.</p>
+        </div>
+      );
+    case "http":
+      return (
+        <div className="grid gap-3">
+          <Field label="Method">
+            <SimpleSelect label="HTTP method" value={body.method} options={HTTP_METHODS.map((m) => ({ value: m, label: m }))} onValueChange={(method) => onChange(withoutBody({ ...body, method: method as typeof body.method }))} />
+          </Field>
+          <Field label="URL">
+            <OperandEditor label="URL" value={body.url} scope={scope} onChange={(url) => onChange({ ...body, url })} />
+          </Field>
+          {body.method !== "GET" && (
+            <>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Send a body" checked={body.body !== undefined} onChange={(e) => onChange(e.target.checked ? { ...body, body: { type: "value", value: "" } } : (({ body: _b, ...rest }) => (void _b, rest))(body))} />
+                Send a body
+              </label>
+              {body.body && (
+                <Field label="Body">
+                  <OperandEditor label="Body" value={body.body} scope={scope} onChange={(next) => onChange({ ...body, body: next })} />
+                </Field>
+              )}
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="JSON content type" checked={body.json === true} onChange={(e) => onChange({ ...body, json: e.target.checked ? true : undefined })} />
+                Send as JSON (Content-Type: application/json)
+              </label>
+            </>
+          )}
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Save the response" checked={body.output !== undefined} onChange={(e) => onChange(e.target.checked ? { ...body, output: { name: "response" } } : (({ output: _o, ...rest }) => (void _o, rest))(body))} />
+            Save the response text as…
+          </label>
+          {body.output && <DraftInput label="Response name" value={body.output.name} mono onCommit={(name) => onChange({ ...body, output: { name } })} />}
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Save the status code" checked={body.status !== undefined} onChange={(e) => onChange(e.target.checked ? { ...body, status: { name: "statusCode" } } : (({ status: _s, ...rest }) => (void _s, rest))(body))} />
+            Save the status code as…
+          </label>
+          {body.status && <DraftInput label="Status code name" value={body.status.name} mono onCommit={(name) => onChange({ ...body, status: { name } })} />}
+          <p className="text-[11px] text-[var(--studio-muted)]">Needs the <code>http</code> package (added to pubspec.yaml). Times out after 30 s. “error” runs on a network error or timeout.</p>
+        </div>
+      );
+    case "storage":
+      return (
+        <div className="grid gap-3">
+          <Field label="Action">
+            <SimpleSelect
+              label="Storage action"
+              value={body.op}
+              options={STORAGE_OPS.map((o) => ({ value: o, label: o === "save" ? "Save a value" : o === "load" ? "Load into a variable" : "Remove a key" }))}
+              onValueChange={(op) => {
+                const base = { type: "storage" as const, op: op as typeof body.op, key: body.key };
+                onChange(op === "save" ? { ...base, value: { type: "value", value: "" } } : op === "load" && ctx.variables[0] ? { ...base, variableId: ctx.variables[0].id } : base);
+              }}
+            />
+          </Field>
+          <Field label="Key">
+            <DraftInput label="Storage key" value={body.key} mono onCommit={(key) => onChange({ ...body, key })} />
+          </Field>
+          {body.op === "save" && body.value && (
+            <Field label="Value">
+              <OperandEditor label="Stored value" value={body.value} scope={scope} onChange={(value) => onChange({ ...body, value })} />
+            </Field>
+          )}
+          {body.op === "load" && (
+            <Field label="Into variable">
+              <SimpleSelect label="Target variable" value={body.variableId ?? ""} placeholder="Choose a variable" options={ctx.variables.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+              <p className="text-[11px] text-[var(--studio-muted)]">Keeps the variable as it is when the key was never saved.</p>
+            </Field>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Persists on the device with <code>shared_preferences</code> (added to pubspec.yaml).</p>
+        </div>
+      );
+    case "openUrl":
+      return (
+        <Field label="URL">
+          <OperandEditor label="URL" value={body.url} scope={scope} onChange={(url) => onChange({ ...body, url })} />
+          <p className="text-[11px] text-[var(--studio-muted)]">Opens in the browser (<code>url_launcher</code>). Android 11+ and iOS need the scheme declared in the platform manifests.</p>
+        </Field>
+      );
+    case "copy":
+    case "share":
+      return (
+        <Field label={body.type === "copy" ? "Text to copy" : "Text to share"}>
+          <OperandEditor label="Text" value={body.text} scope={scope} onChange={(text) => onChange({ ...body, text })} />
+          <p className="text-[11px] text-[var(--studio-muted)]">{body.type === "copy" ? "Puts the text on the clipboard." : "Opens the system share sheet (share_plus)."}</p>
+        </Field>
+      );
+    case "haptic":
+      return (
+        <Field label="Feedback">
+          <SimpleSelect label="Haptic feedback" value={body.feedback} options={HAPTIC_KINDS.map((k) => ({ value: k, label: k === "selection" ? "Selection click" : k === "vibrate" ? "Vibrate" : `${k[0].toUpperCase()}${k.slice(1)} impact` }))} onValueChange={(feedback) => onChange({ ...body, feedback: feedback as typeof body.feedback })} />
         </Field>
       );
     case "back":
