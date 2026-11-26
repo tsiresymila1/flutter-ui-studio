@@ -25,6 +25,15 @@ export function createScreen(name: string, width = 393, height = 852): ScreenDoc
   return { id: createId("screen"), name, width, height, root: createRootNode() };
 }
 
+/** Flutter's own blue (`Colors.blue`), the seed of the theme a new project starts with. */
+export const DEFAULT_SEED_COLOR = "#2196F3";
+
+/** What the studio creates for "New project": the plain project plus a blue Material 3 theme (light/dark, follows the system). */
+export function createStarterProject(name: string): ProjectDocument {
+  const doc = createProject(name);
+  return { ...doc, theme: { ...doc.theme, app: { seedColor: DEFAULT_SEED_COLOR, themeMode: "system", useMaterial3: true } } };
+}
+
 export function createProject(name: string, now: string = new Date().toISOString()): ProjectDocument {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,

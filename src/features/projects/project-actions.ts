@@ -1,4 +1,4 @@
-import { createProject, type ProjectDocument } from "@/core/document";
+import { createStarterProject, type ProjectDocument } from "@/core/document";
 import { prepareImport, type AssetFiles, type ProjectMeta } from "@/core/persistence";
 import { base64ToBlob } from "@/shared/base64";
 import { getAssetStore } from "./asset-service";
@@ -44,7 +44,7 @@ export async function bootstrapEditor(): Promise<void> {
     await createNewProject();
   } catch (error) {
     // Storage unavailable (e.g. blocked): keep working in memory and say so.
-    store.loadProject(createProject("Untitled project"));
+    store.loadProject(createStarterProject("Untitled project"));
     store.setSaveStatus("error", message(error));
   }
 }
@@ -57,7 +57,7 @@ export async function createNewProject(name = "Untitled project"): Promise<void>
   await saveNow();
   const storage = getStorage();
   const existing = await storage.list();
-  const doc = prepareImport(createProject(name), existing);
+  const doc = prepareImport(createStarterProject(name), existing);
   await storage.save(doc);
   useEditorStore.getState().loadProject(doc);
   remember(doc.id);

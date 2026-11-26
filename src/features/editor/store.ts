@@ -12,7 +12,7 @@ import {
 } from "@/core/commands";
 import { useMemo } from "react";
 import {
-  createProject,
+  createStarterProject,
   getComponent,
   getScreen,
   locateNodeInProject,
@@ -95,7 +95,7 @@ function sanitize(state: Pick<EditorState, "activeScreenId" | "activeComponentId
 }
 
 function createInitialState(): Pick<EditorState, "history" | "activeScreenId"> {
-  const doc = createProject("Untitled project");
+  const doc = createStarterProject("Untitled project");
   return { history: createHistory(doc), activeScreenId: doc.screens[0].id };
 }
 

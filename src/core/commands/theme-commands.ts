@@ -109,7 +109,7 @@ export function deleteTextStyleToken(doc: ProjectDocument, id: string): CommandR
   return succeed(produce(doc, (d) => void (d.theme.textStyles = d.theme.textStyles.filter((t) => t.id !== id))), { label: "Delete text style token" });
 }
 
-export const DEFAULT_APP_THEME: AppTheme = { seedColor: "#6750A4", themeMode: "system", useMaterial3: true };
+export const DEFAULT_APP_THEME: AppTheme = { seedColor: "#2196F3", themeMode: "system", useMaterial3: true };
 
 /** Sets (merges `patch` into) the app-level Material theme, or removes it with `null`. */
 export function setAppTheme(doc: ProjectDocument, patch: Partial<AppTheme> | null): CommandResult {

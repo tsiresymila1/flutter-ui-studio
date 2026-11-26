@@ -25,6 +25,7 @@ import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
 import { PreviewDialog } from "@/features/code/PreviewDialog";
+import { Logo } from "@/components/Logo";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RunPanel } from "@/features/code/RunPanel";
 import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
@@ -169,7 +170,10 @@ export function Toolbar({
   return (
     <header className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-[var(--studio-border)] bg-[var(--studio-panel)] px-2">
       <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-        <span className="hidden shrink-0 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-accent)] xl:inline">Flutter UI Studio</span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          <Logo size={22} />
+          <span className="hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-accent)] xl:inline">Flutter UI Studio</span>
+        </span>
         <input
           aria-label="Project name"
           // `.studio-input` sets width:100% outside Tailwind's cascade layer, so the width needs `!` to win.
