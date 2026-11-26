@@ -61,7 +61,8 @@ export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?
 /** Blocks with a single `next` port: they are the same as a step and as a node. */
 export type LeafBlock =
   | { type: "sheet"; title?: string; message: string }
-  | { type: "storage"; op: StorageOp; key: string; value?: Operand; variableId?: string }
+  /** `secure`: encrypted device storage (`flutter_secure_storage`, values kept as text); unset = plain `shared_preferences`. */
+  | { type: "storage"; op: StorageOp; key: string; value?: Operand; variableId?: string; secure?: boolean }
   | { type: "openUrl"; url: Operand }
   | { type: "copy"; text: Operand }
   | { type: "share"; text: Operand }
@@ -85,7 +86,7 @@ const httpShape = {
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
   z.strictObject({ type: z.literal("sheet"), title: z.string().min(1).max(120).optional(), message: z.string().min(1).max(500) }),
-  z.strictObject({ type: z.literal("storage"), op: z.enum(STORAGE_OPS), key: storageKey, value: operandSchema.optional(), variableId: z.string().min(1).optional() }),
+  z.strictObject({ type: z.literal("storage"), op: z.enum(STORAGE_OPS), key: storageKey, value: operandSchema.optional(), variableId: z.string().min(1).optional(), secure: z.boolean().optional() }),
   z.strictObject({ type: z.literal("openUrl"), url: operandSchema }),
   z.strictObject({ type: z.literal("copy"), text: operandSchema }),
   z.strictObject({ type: z.literal("share"), text: operandSchema }),

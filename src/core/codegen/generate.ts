@@ -45,7 +45,7 @@ import {
   type BoxDecoration,
 } from "@/core/document";
 import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
-import { RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerRef, stateLiteral } from "./state";
+import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerRef, stateLiteral } from "./state";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
   CLIP,
@@ -477,6 +477,7 @@ type FlowGen = { ctx: Ctx; nodeId: string; signature: ActionSignature; used: Set
 const FLOW_PACKAGES = {
   http: { package: "http", import: "import 'package:http/http.dart' as http;" },
   storage: { package: "shared_preferences", import: "import 'package:shared_preferences/shared_preferences.dart';" },
+  secure: { package: "flutter_secure_storage", import: "import 'package:flutter_secure_storage/flutter_secure_storage.dart';" },
   url: { package: "url_launcher", import: "import 'package:url_launcher/url_launcher.dart';" },
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
@@ -732,9 +733,37 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         break;
       }
       case "storage": {
+        const key = printExpr(dartString(step.key), 0, 0);
+        if (step.secure) {
+          requirePackage(g, "secure");
+          const store = "const FlutterSecureStorage()";
+          if (step.op === "remove") emit(`await ${store}.delete(key: ${key});`);
+          else if (step.op === "save") {
+            const val = step.value ? flowOperand(g, step.value, scope) : null;
+            if (val) emit(`await ${store}.write(key: ${key}, value: ${val.type === "string" ? val.expr : `(${val.expr}).toString()`});`);
+          } else {
+            const v = claimVariable(g.ctx, step.variableId ? getVariable(g.ctx.doc, step.variableId) : undefined, "A flow load", g.nodeId);
+            if (!v) break;
+            const n = ++g.seq;
+            emit(`final stored${n} = await ${store}.read(key: ${key});`);
+            emit("if (!context.mounted) return;");
+            if (v.type === "string") {
+              emit(`if (stored${n} != null) {`);
+              out.push(`${pad(level + 1)}${writeState(v, `stored${n}`)};`);
+              emit("}");
+            } else {
+              const parse = v.type === "bool" ? `stored${n} == null ? null : stored${n} == 'true'` : `${v.type === "int" ? "int" : "double"}.tryParse(stored${n} ?? '')`;
+              emit(`final parsed${n} = ${parse};`);
+              emit(`if (parsed${n} != null) {`);
+              out.push(`${pad(level + 1)}${writeState(v, `parsed${n}`)};`);
+              emit("}");
+            }
+          }
+          guard = step.op !== "load";
+          break;
+        }
         requirePackage(g, "storage");
         const prefs = "(await SharedPreferences.getInstance())";
-        const key = printExpr(dartString(step.key), 0, 0);
         if (step.op === "remove") emit(`await ${prefs}.remove(${key});`);
         else if (step.op === "save") {
           const val = step.value ? flowOperand(g, step.value, scope) : null;
@@ -2123,6 +2152,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   // Riverpod 3 needs Dart 3.8 (Flutter 3.32). Functions take a `WidgetRef`, so they need it too.
   const hasState = stateFiles.length > 0 || actionFiles.length > 0;
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
+  if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
@@ -2130,7 +2160,12 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (withRouter || doc.theme.app || hasState || ctx.options.project) files.push(generateAppFile(doc, ctx, withRouter, names.screens, hasState));
   if (ctx.options.project) {
     files.push(
-      { path: "lib/main.dart", content: "import 'package:flutter/material.dart';\n\nimport 'app.dart';\n\nvoid main() => runApp(const App());\n" },
+      {
+        path: "lib/main.dart",
+        content: hasPersistedState(doc)
+          ? "import 'package:flutter/material.dart';\n\nimport 'app.dart';\nimport 'shared/state/persistence.dart';\n\nFuture<void> main() async {\n  WidgetsFlutterBinding.ensureInitialized();\n  await Persistence.load();\n  runApp(const App());\n}\n"
+          : "import 'package:flutter/material.dart';\n\nimport 'app.dart';\n\nvoid main() => runApp(const App());\n",
+      },
       generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState, extraPackages),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {

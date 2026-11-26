@@ -53,6 +53,8 @@ The body is part of your project: it survives export and import. It exports to `
 
 ## 4c-bis. State: variables and bindings
 Left dock → **Logic** groups the variables by scope: **Global** (the whole app), **By screen** (one group per screen: only that screen uses them, they reset when it closes) and **By component** (one group per component: each instance of the component has its own copy). Every group has its own **Add** (name, type Text/Integer/Decimal/Yes-No, initial value); a variable's *Scope* menu moves it to another group; groups collapse. Then:
+
+**Keep between launches.** A global variable has a *Keep between launches (secure storage)* switch: its value is saved on the device with `flutter_secure_storage` (Keychain / Keystore, encrypted) and restored before the app starts, so a token or a "logged in" flag survives a restart. Only global variables can be kept (screen and component variables reset by design). In a flow, the **Local storage** block can use *Secure storage* (default) or plain preferences; secure values are stored as text and parsed back when loaded into a number or yes/no variable.
 - **Bind a form widget**: select a TextField, Checkbox, Switch, Slider or RadioGroup → Behavior → **Bind to** → pick a variable of the right type. The widget now reads and writes it.
 - **Show a value**: write `{{state.name}}` in a Text or a Button label.
 - **Use it in actions**: a button's action **Set variable** writes a value; **Call function** arguments can be **Variable** (the current value when the button is pressed): `onLogin(email, password)`.

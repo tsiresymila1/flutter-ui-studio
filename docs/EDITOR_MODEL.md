@@ -169,6 +169,7 @@ export type AssetDefinition = {
 
 ## State variables and bindings
 `ProjectDocument.state?: { variables: StateVariable[] }` (`src/core/document/state.ts`, additive; `schemaVersion` stays 1). `StateVariable = { id, name, type: "string"|"int"|"double"|"bool", initial, scope: { type: "app" } | { type: "screen", screenId } }`; `name` is a lowerCamelCase Dart identifier (`functionNameError`), unique project-wide; `initial` matches `type` (`int` is an integer). References use the `id`.
+- `StateVariable.persist?: boolean`: global (`app`) variables only (Zod refine + invariant; moving a variable off the global scope clears it). The storage `flow` node/step has `secure?: boolean` (`flutter_secure_storage`; unset = `shared_preferences`).
 - **Bindings**: `valueVariable` (variable id) on `TextField` (string), `Checkbox`/`Switch` (bool), `Slider` (double), `RadioGroup` (int, the selected index). A bound widget takes the variable's `initial` instead of its static value (the inspector shows "Bound to <name>"). The `variable` control kind is not exposable as a component parameter.
 - **Actions**: `{ type: "set", variableId, value }` (the `setState` equivalent; the literal must match the type; allowed wherever `Action` is allowed, not in `call`-only slots such as `onChanged`) and a `variable` call argument `{ type: "variable", variableId }` (read when the action runs).
 - **Display**: `{{state.name}}` in `Text.text` and `Button.label`. Unknown names stay as written (`codegen/missing-variable`).

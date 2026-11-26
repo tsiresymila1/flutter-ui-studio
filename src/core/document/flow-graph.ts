@@ -85,7 +85,7 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
     case "http":
       return { type: "http", method: "GET", url: { type: "value", value: "https://example.com/api" }, output: { name: "response" } };
     case "storage":
-      return { type: "storage", op: "save", key: "key", value: { type: "value", value: "" } };
+      return { type: "storage", op: "save", key: "key", value: { type: "value", value: "" }, secure: true };
     case "openUrl":
       return { type: "openUrl", url: { type: "value", value: "https://example.com" } };
     case "copy":

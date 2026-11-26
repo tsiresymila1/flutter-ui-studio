@@ -86,6 +86,12 @@ function VariableCard({ variable: v, scopes }: { variable: StateVariable; scopes
         <span className="shrink-0">Initial</span>
         <InitialInput variable={v} onCommit={(initial) => run((d) => updateVariable(d, v.id, { initial }))} />
       </div>
+      {v.scope.type === "app" && (
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label={`Keep ${v.name} between launches`} checked={v.persist === true} onChange={(e) => run((d) => updateVariable(d, v.id, { persist: e.target.checked }))} />
+          Keep between launches (secure storage)
+        </label>
+      )}
       <p className="text-[11px] text-[var(--studio-muted)]">
         {uses === 0 ? "Not used yet" : `Used ${uses} time${uses === 1 ? "" : "s"}`}
         {v.scope.type === "screen" ? " · resets when its screen closes" : v.scope.type === "component" ? " · one copy per instance" : ""}

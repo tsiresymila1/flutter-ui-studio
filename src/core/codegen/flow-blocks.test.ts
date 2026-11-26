@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addVariable, insertNode } from "@/core/commands";
+import { addVariable, insertNode, updateVariable } from "@/core/commands";
 import { createProject, createWidgetNode, flowErrors, flowStructure, singleNodeFlow, stepsToFlow, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
@@ -110,5 +110,62 @@ describe("storage, device and sheet blocks", () => {
   it("a new node of each kind starts valid", () => {
     const doc = base();
     for (const flow of [singleNodeFlow({ type: "haptic", feedback: "light" })]) expect(flowErrors(doc, flow, { owner: { screenId: doc.screens[0].id }, event: "none" })).toEqual([]);
+  });
+});
+
+describe("secure storage", () => {
+  const withToken = () => ok(addVariable(createProject("Secure"), { name: "token", type: "string", initial: "", persist: true }));
+
+  it("keeps a persisted variable in flutter_secure_storage and loads it before runApp", () => {
+    const doc = ok(addVariable(withToken(), { name: "count", type: "int", initial: 3, persist: true }));
+    const out = generateDart(doc, { project: true });
+    const file = (p: string) => out.files.find((f) => f.path === p)?.content ?? "";
+    const state = file("lib/shared/state/app_state.dart");
+    expect(state).toContain("import 'persistence.dart';");
+    expect(state).toContain("String build() => Persistence.readString('state.token', '');");
+    expect(state).toContain("int build() => Persistence.readInt('state.count', 3);");
+    expect(state).toContain("    state = value;\n    Persistence.write('state.token', value);");
+    expect(file("lib/shared/state/persistence.dart")).toContain("static Future<void> load() async {");
+    expect(file("lib/main.dart")).toContain("await Persistence.load();");
+    expect(file("pubspec.yaml")).toContain("  flutter_secure_storage: any");
+  });
+
+  it("does not touch the storage for variables that are not persisted", () => {
+    const out = generateDart(ok(addVariable(createProject("Plain"), { name: "token", type: "string", initial: "" })), { project: true });
+    expect(out.files.some((f) => f.path.endsWith("persistence.dart"))).toBe(false);
+    expect(out.files.find((f) => f.path === "pubspec.yaml")?.content).not.toContain("flutter_secure_storage");
+    expect(out.files.find((f) => f.path === "lib/main.dart")?.content).toContain("void main() => runApp(const App());");
+  });
+
+  it("only global variables can be persisted", () => {
+    const doc = withToken();
+    const screen = doc.screens[0].id;
+    expect(addVariable(doc, { name: "local", type: "bool", scope: { type: "screen", screenId: screen }, persist: true })).toMatchObject({ ok: false });
+    const id = doc.state?.variables[0].id ?? "";
+    const moved = updateVariable(doc, id, { scope: { type: "screen", screenId: screen } }) as { ok: boolean; doc?: ProjectDocument };
+    expect(moved.doc?.state?.variables[0].persist).toBeUndefined(); // moving off the global scope stops persisting
+  });
+
+  it("the storage block can use secure storage (string, int and bool loads parse the text)", () => {
+    let doc = withToken();
+    doc = ok(addVariable(doc, { name: "age", type: "int", initial: 0 }));
+    doc = ok(addVariable(doc, { name: "enabled", type: "bool", initial: false }));
+    const id = (n: string) => doc.state?.variables.find((v) => v.name === n)?.id ?? "";
+    const { home, pubspec } = generate(
+      withFlow(doc, [
+        { type: "storage", op: "save", key: "age", value: { type: "variable", variableId: id("age") }, secure: true },
+        { type: "storage", op: "load", key: "token", variableId: id("token"), secure: true },
+        { type: "storage", op: "load", key: "age", variableId: id("age"), secure: true },
+        { type: "storage", op: "load", key: "enabled", variableId: id("enabled"), secure: true },
+        { type: "storage", op: "remove", key: "age", secure: true },
+      ]),
+    );
+    expect(home).toContain("await const FlutterSecureStorage().write(key: 'age', value: (ref.read(ageProvider)).toString());");
+    expect(home).toContain("final stored1 = await const FlutterSecureStorage().read(key: 'token');");
+    expect(home).toContain("final parsed2 = int.tryParse(stored2 ?? '');");
+    expect(home).toContain("final parsed3 = stored3 == null ? null : stored3 == 'true';");
+    expect(home).toContain("await const FlutterSecureStorage().delete(key: 'age');");
+    expect(home).toContain("import 'package:flutter_secure_storage/flutter_secure_storage.dart';");
+    expect(pubspec).toContain("  flutter_secure_storage: any");
   });
 });

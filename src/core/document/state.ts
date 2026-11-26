@@ -9,7 +9,8 @@ export type StateVariableType = (typeof STATE_VARIABLE_TYPES)[number];
 export type StateVariableValue = string | number | boolean;
 /** `component`: one copy per instance of that component (like FlutterFlow component state). */
 export type StateScope = { type: "app" } | { type: "screen"; screenId: string } | { type: "component"; componentId: string };
-export type StateVariable = { id: string; name: string; type: StateVariableType; initial: StateVariableValue; scope: StateScope };
+/** `persist`: the value is kept between launches in the device's secure storage (global variables only). */
+export type StateVariable = { id: string; name: string; type: StateVariableType; initial: StateVariableValue; scope: StateScope; persist?: boolean };
 export type StateDefinition = { variables: StateVariable[] };
 
 /** Whether `value` is a valid value of `type` (`int` must be an integer; `double` accepts any finite number). */
@@ -35,9 +36,11 @@ export const stateVariableSchema = z
     }),
     type: z.enum(STATE_VARIABLE_TYPES),
     initial: z.union([z.string(), z.number().finite(), z.boolean()]),
+    persist: z.boolean().optional(),
     scope: z.discriminatedUnion("type", [z.strictObject({ type: z.literal("app") }), z.strictObject({ type: z.literal("screen"), screenId: z.string().min(1) }), z.strictObject({ type: z.literal("component"), componentId: z.string().min(1) })]),
   })
-  .refine((v) => valueMatchesType(v.type, v.initial), { message: "initial value does not match the variable type", path: ["initial"] });
+  .refine((v) => valueMatchesType(v.type, v.initial), { message: "initial value does not match the variable type", path: ["initial"] })
+  .refine((v) => !v.persist || v.scope.type === "app", { message: "only global variables can be kept between launches", path: ["persist"] });
 
 export const stateSchema = z.strictObject({ variables: z.array(stateVariableSchema) });
 

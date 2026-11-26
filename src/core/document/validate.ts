@@ -165,6 +165,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     if (scope.type === "screen" && !doc.screens.some((s) => s.id === scope.screenId)) {
       issues.push({ path: `state.variables[${i}].scope`, message: `variable "${v.name}" is scoped to unknown screen "${scope.screenId}"` });
     }
+    if (v.persist && scope.type !== "app") issues.push({ path: `state.variables[${i}].persist`, message: `variable "${v.name}" is kept between launches, which only global variables can be` });
     if (scope.type === "component" && !doc.components.some((c) => c.id === scope.componentId)) {
       issues.push({ path: `state.variables[${i}].scope`, message: `variable "${v.name}" is scoped to unknown component "${scope.componentId}"` });
     }

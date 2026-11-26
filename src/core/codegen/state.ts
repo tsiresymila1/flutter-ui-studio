@@ -19,19 +19,22 @@ export function stateLiteral(type: StateVariable["type"], value: StateVariableVa
 }
 
 function stateFile(path: string, variables: readonly StateVariable[]): { path: string; content: string } {
-  const lines = [`import '${RIVERPOD_IMPORT}';`, ""];
+  const lines = [`import '${RIVERPOD_IMPORT}';`, ...(variables.some((v) => v.persist === true && v.scope.type === "app") ? ["", "import 'persistence.dart';"] : []), ""];
   for (const v of variables) {
     const type = variableDartType(v.type);
     const component = v.scope.type === "component";
     const screen = v.scope.type === "screen";
+    const key = printExpr(dartString(`state.${v.name}`), 0, 0);
+    const initial = stateLiteral(v.type, v.initial);
+    const kept = v.persist === true && v.scope.type === "app";
     lines.push(
       component
         ? `/// One copy per instance of the component: \`scope\` identifies the instance.\nclass ${notifierName(v)} extends Notifier<${type}> {\n  ${notifierName(v)}(this.scope);\n\n  final Object scope;\n`
         : `${screen ? "/// Resets when its screen leaves the tree.\n" : ""}class ${notifierName(v)} extends Notifier<${type}> {`,
       "  @override",
-      `  ${type} build() => ${stateLiteral(v.type, v.initial)};`,
+      `  ${type} build() => ${kept ? `Persistence.read${toPascalCase(v.type)}(${key}, ${initial})` : initial};`,
       "",
-      `  void set(${type} value) => state = value;`,
+      ...(kept ? [`  void set(${type} value) {`, "    state = value;", `    Persistence.write(${key}, value);`, "  }"] : [`  void set(${type} value) => state = value;`]),
       "}",
       "",
       component
@@ -50,8 +53,50 @@ function stateFile(path: string, variables: readonly StateVariable[]): { path: s
 export function generateStateFiles(doc: ProjectDocument, features: ReadonlyMap<string, string>, componentStates: ReadonlyMap<string, string> = new Map()): { path: string; content: string }[] {
   const byFile = new Map<string, StateVariable[]>();
   for (const v of variablesOf(doc)) byFile.set(stateFileOf(v, features, componentStates), [...(byFile.get(stateFileOf(v, features, componentStates)) ?? []), v]);
+  const persistent = variablesOf(doc).some((v) => v.persist === true && v.scope.type === "app");
   const order = [SHARED_STATE_PATH, ...[...features.values()].map(featureStatePath), ...[...componentStates.values()]];
-  return order.filter((p) => byFile.has(p)).map((p) => stateFile(p, byFile.get(p) ?? []));
+  return [...order.filter((p) => byFile.has(p)).map((p) => stateFile(p, byFile.get(p) ?? [])), ...(persistent ? [persistenceFile()] : [])];
+}
+
+export const PERSISTENCE_PATH = "lib/shared/state/persistence.dart";
+export const hasPersistedState = (doc: ProjectDocument): boolean => variablesOf(doc).some((v) => v.persist === true && v.scope.type === "app");
+
+/** Persisted variables live in `flutter_secure_storage`: read once before `runApp`, written through on every change. */
+function persistenceFile(): { path: string; content: string } {
+  return {
+    path: PERSISTENCE_PATH,
+    content: [
+      "import 'package:flutter_secure_storage/flutter_secure_storage.dart';",
+      "",
+      "/// Variables marked \"keep between launches\": loaded from the device's secure storage once at startup, written on every change.",
+      "abstract final class Persistence {",
+      "  static const FlutterSecureStorage _storage = FlutterSecureStorage();",
+      "  static Map<String, String> _values = {};",
+      "",
+      "  /// Call before `runApp`. If the storage is unavailable the variables keep their initial values.",
+      "  static Future<void> load() async {",
+      "    try {",
+      "      _values = await _storage.readAll();",
+      "    } catch (_) {}",
+      "  }",
+      "",
+      "  static String readString(String key, String fallback) => _values[key] ?? fallback;",
+      "  static int readInt(String key, int fallback) => int.tryParse(_values[key] ?? '') ?? fallback;",
+      "  static double readDouble(String key, double fallback) => double.tryParse(_values[key] ?? '') ?? fallback;",
+      "  static bool readBool(String key, bool fallback) => switch (_values[key]) {",
+      "        'true' => true,",
+      "        'false' => false,",
+      "        _ => fallback,",
+      "      };",
+      "",
+      "  static void write(String key, Object value) {",
+      "    _values[key] = value.toString();",
+      "    _storage.write(key: key, value: value.toString()).catchError((Object _) {});",
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  };
 }
 
 /** Providers and notifiers a state file declares (to know whether a function body needs that file). */

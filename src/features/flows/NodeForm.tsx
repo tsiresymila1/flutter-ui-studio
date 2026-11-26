@@ -370,6 +370,9 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
               }}
             />
           </Field>
+          <Field label="Store in">
+            <SimpleSelect label="Storage backend" value={body.secure ? "secure" : "plain"} options={[{ value: "secure", label: "Secure storage (encrypted)" }, { value: "plain", label: "Plain preferences" }]} onValueChange={(v) => onChange(v === "secure" ? { ...body, secure: true } : (({ secure: _s, ...rest }) => (void _s, rest))(body))} />
+          </Field>
           <Field label="Key">
             <DraftInput label="Storage key" value={body.key} mono onCommit={(key) => onChange({ ...body, key })} />
           </Field>
@@ -384,7 +387,7 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
               <p className="text-[11px] text-[var(--studio-muted)]">Keeps the variable as it is when the key was never saved.</p>
             </Field>
           )}
-          <p className="text-[11px] text-[var(--studio-muted)]">Persists on the device with <code>shared_preferences</code> (added to pubspec.yaml).</p>
+          <p className="text-[11px] text-[var(--studio-muted)]">Persists on the device with {body.secure ? <code>flutter_secure_storage</code> : <code>shared_preferences</code>} (added to pubspec.yaml). {body.secure ? "Values are stored as text. Use it for tokens and anything private." : ""}</p>
         </div>
       );
     case "openUrl":

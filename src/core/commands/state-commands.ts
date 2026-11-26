@@ -19,7 +19,7 @@ import {
 } from "@/core/document";
 import { fail, succeed, type CommandResult } from "./result";
 
-export type NewVariable = { name: string; type: StateVariableType; initial?: StateVariableValue; scope?: StateScope };
+export type NewVariable = { name: string; type: StateVariableType; initial?: StateVariableValue; scope?: StateScope; persist?: boolean };
 
 function nameError(doc: ProjectDocument, name: string, exceptId?: string): string | null {
   const bad = functionNameError(name);
@@ -44,7 +44,8 @@ export function addVariable(doc: ProjectDocument, args: NewVariable): CommandRes
   const scope = args.scope ?? { type: "app" as const };
   const scopeProblem = scopeError(doc, scope);
   if (scopeProblem) return fail("not-found", scopeProblem);
-  const variable: StateVariable = { id: createId("variable"), name, type: args.type, initial, scope };
+  if (args.persist && scope.type !== "app") return fail("invalid-props", "Only global variables can be kept between launches");
+  const variable: StateVariable = { id: createId("variable"), name, type: args.type, initial, scope, ...(args.persist ? { persist: true } : {}) };
   const next = produce(doc, (d) => {
     d.state = { variables: [...(d.state?.variables ?? []), variable] };
   });
@@ -52,7 +53,7 @@ export function addVariable(doc: ProjectDocument, args: NewVariable): CommandRes
 }
 
 /** Renaming also rewrites `{{state.old}}` placeholders; a type change needs an `initial` of the new type and an unused variable. */
-export function updateVariable(doc: ProjectDocument, id: string, patch: { name?: string; type?: StateVariableType; initial?: StateVariableValue; scope?: StateScope }): CommandResult {
+export function updateVariable(doc: ProjectDocument, id: string, patch: { name?: string; type?: StateVariableType; initial?: StateVariableValue; scope?: StateScope; persist?: boolean }): CommandResult {
   const current = getVariable(doc, id);
   if (!current) return fail("not-found", "Variable not found");
   const name = patch.name === undefined ? current.name : patch.name.trim();
@@ -72,9 +73,13 @@ export function updateVariable(doc: ProjectDocument, id: string, patch: { name?:
   const scopeProblem = scopeError(doc, scope);
   if (scopeProblem) return fail("not-found", scopeProblem);
 
+  const persist = scope.type === "app" ? (patch.persist ?? current.persist ?? false) : false; // moving off the global scope stops persisting
+  if (patch.persist && scope.type !== "app") return fail("invalid-props", "Only global variables can be kept between launches");
   const next = produce(doc, (d) => {
     const v = d.state?.variables.find((x) => x.id === id);
     if (!v) return;
+    if (persist) v.persist = true;
+    else delete v.persist;
     const oldName = v.name;
     v.name = name;
     v.type = type;
