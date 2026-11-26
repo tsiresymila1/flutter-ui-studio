@@ -915,15 +915,20 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         if (!target) break;
         g.ctx.flowImports.add(DART_CONVERT_IMPORT);
         const write = `${writeState(target, `jsonDecode(${asText(flowOperand(g, step.source, scope))})`)};`;
+        emit("try {");
+        out.push(`${pad(level + 1)}${write}`);
         if (step.onError) {
           // Text that is not JSON: run the error steps and stop.
-          emit("try {");
-          out.push(`${pad(level + 1)}${write}`);
           emit("} catch (_) {");
           const inner = flowSteps(g, step.onError, level + 1, scope, false);
           out.push(...inner.lines, `${pad(level + 1)}return;`);
           emit("}");
-        } else emit(write);
+        } else {
+          // No error branch: an empty or invalid text (a failed request, say) leaves the variable as it was instead of throwing.
+          emit("} on FormatException {");
+          out.push(`${pad(level + 1)}// not JSON: keep the previous value`);
+          emit("}");
+        }
         break;
       }
       case "jsonGet": {
@@ -1413,6 +1418,10 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.hintText !== undefined) d.push(named("hintText", v("hintText", () => dartString(p.hintText as string))));
       if (p.helperText !== undefined) d.push(named("helperText", v("helperText", () => dartString(p.helperText as string))));
       if (p.errorText !== undefined) d.push(named("errorText", v("errorText", () => dartString(p.errorText as string))));
+      const labelStyle = textStyleExpr(p.labelStyle, ctx, node.id);
+      if (labelStyle) d.push(named("labelStyle", labelStyle));
+      const hintStyle = textStyleExpr(p.hintStyle, ctx, node.id);
+      if (hintStyle) d.push(named("hintStyle", hintStyle));
       if (p.prefixIcon) d.push(named("prefixIcon", iconExpr(p.prefixIcon, ctx, node.id, { color: p.prefixIconColor, size: p.prefixIconSize })));
       if (p.suffixIcon) d.push(named("suffixIcon", iconExpr(p.suffixIcon, ctx, node.id, { color: p.suffixIconColor, size: p.suffixIconSize })));
       if (p.border === "outline") d.push(named("border", call("OutlineInputBorder")));
@@ -1429,6 +1438,8 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
         args.push(named("autovalidateMode", raw("AutovalidateMode.onUserInteraction")));
         args.push(named("validator", raw(validatorExpr(rules))));
       }
+      const typedStyle = textStyleExpr(p.textStyle, ctx, node.id);
+      if (typedStyle) args.push(named("style", typedStyle));
       if (d.length) args.push(named("decoration", call("InputDecoration", d)));
       if (p.obscureText || bind("obscureText")) args.push(named("obscureText", raw(flag("obscureText", p.obscureText))));
       if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));

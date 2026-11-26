@@ -68,3 +68,18 @@ describe("form validation", () => {
     expect(home).toContain("class HomeScreen extends StatelessWidget");
   });
 });
+
+describe("text field styles", () => {
+  it("exports the typed text, label and hint styles and keeps token references", () => {
+    let doc = createProject("Styles");
+    const field = createWidgetNode("TextField") as WidgetNode;
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: field }));
+    doc = ok(setNodeProp(doc, field.id, "textStyle", { fontSize: 18, fontWeight: 600, color: { hex: "#112233" } }));
+    doc = ok(setNodeProp(doc, field.id, "labelStyle", { fontSize: 13, fontStyle: "italic" }));
+    doc = ok(setNodeProp(doc, field.id, "hintStyle", { color: { hex: "#99AABB" } }));
+    const { home } = gen(doc);
+    expect(home).toMatch(/style: TextStyle\(\s*fontSize: 18,\s*fontWeight: FontWeight\.w600,\s*color: Color\(0xFF112233\)/);
+    expect(home).toMatch(/labelStyle: TextStyle\(\s*fontSize: 13,\s*fontStyle: FontStyle\.italic/);
+    expect(home).toMatch(/hintStyle: TextStyle\(\s*color: Color\(0xFF99AABB\)/);
+  });
+});

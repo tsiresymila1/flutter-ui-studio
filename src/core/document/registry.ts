@@ -1,6 +1,7 @@
 import type { ZodType } from "zod";
 import { BOX_FITS, KEYBOARD_TYPES, propsSchemas, WIDGET_TYPES, type PropsMap, type WidgetType } from "./props";
 import { navigationTargets } from "./flows";
+import { TEXT_STYLE_FIELDS } from "./scaffold";
 import { ALIGNMENTS } from "./values";
 import type { Action, BoxDecoration, ColorValue, TextStyleProps } from "./values";
 
@@ -565,6 +566,9 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "maxLines", label: "Max lines", group: "behavior", control: num(1, 1, true), optional: true, initial: 1 },
       { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
       { path: "valueVariable", label: "Bind to", group: "behavior", control: { kind: "variable" } },
+      { path: "textStyle", label: "Text style", group: "text", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 16 } },
+      { path: "labelStyle", label: "Label style", group: "text", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 16 } },
+      { path: "hintStyle", label: "Hint style", group: "text", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 16 } },
       {
         path: "validation",
         label: "Validation",
@@ -585,7 +589,13 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "onSubmitted", label: "On submit", group: "behavior", control: { kind: "action", allow: "call" }, optional: true, initial: { type: "call", name: "onTextSubmitted" } },
     ],
     codegenKey: "TextField",
-    collectReferences: (p) => ({ colorTokenIds: [...colorRefs(p.fillColor), ...colorRefs(p.prefixIconColor), ...colorRefs(p.suffixIconColor)] }),
+    collectReferences: (p) => {
+      const styles = [p.textStyle, p.labelStyle, p.hintStyle].map(styleRefs);
+      return {
+        colorTokenIds: [...colorRefs(p.fillColor), ...colorRefs(p.prefixIconColor), ...colorRefs(p.suffixIconColor), ...styles.flatMap((s) => s.colorTokenIds ?? [])],
+        textStyleTokenIds: styles.flatMap((s) => s.textStyleTokenIds ?? []),
+      };
+    },
   },
   Checkbox: {
     type: "Checkbox",

@@ -177,6 +177,10 @@ export const textFieldPropsSchema = z
     textAlign: z.enum(["left", "center", "right", "start", "end"]).optional(),
     /** Two-way binding to a state variable (its `initial` replaces the static value; see `BINDING_TYPES`). */
     valueVariable: z.string().min(1).optional(),
+    /** Style of the typed text, of the floating label and of the hint (theme style and/or explicit fields). */
+    textStyle: textStyleSchema.optional(),
+    labelStyle: textStyleSchema.optional(),
+    hintStyle: textStyleSchema.optional(),
     /** Rules checked while the user types (after the first edit) and by the Validate form block. */
     validation: z
       .strictObject({

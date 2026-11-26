@@ -97,3 +97,11 @@ describe("list from a JSON variable", () => {
     expect(setNodeProp(doc, lv.id, "data", { fields: ["name"], rows: [], source: { variableId: id(doc, "title") } })).toMatchObject({ ok: false });
   });
 });
+
+describe("parse json without an error branch", () => {
+  it("never throws on empty or invalid text: the variable keeps its value", () => {
+    let doc = base();
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: button([{ type: "parseJson", source: { type: "value", value: "" }, variableId: id(doc, "users") }]) }));
+    expect(gen(doc).home).toContain("try {\n      ref.read(usersProvider.notifier).set(jsonDecode(''));\n    } on FormatException {");
+  });
+});

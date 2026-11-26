@@ -20,11 +20,12 @@ import {
   ZoomOut,
   Keyboard,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
 import { PreviewDialog } from "@/features/code/PreviewDialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RunPanel } from "@/features/code/RunPanel";
 import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
 import { buildDartExport } from "@/features/code/useDartExport";
@@ -71,31 +72,21 @@ function SaveIndicator() {
 
 function ExportMenu() {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
   const doc = useEditorStore(selectDoc);
   const openBottom = useEditorStore((s) => s.openBottom);
   const notify = useEditorStore((s) => s.notify);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   const item = "flex w-full items-center rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--studio-accent-soft)]";
   return (
-    <div ref={ref} className="relative">
-      <button type="button" className="studio-btn studio-btn-primary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Download size={13} aria-hidden /> Export <ChevronDown size={12} aria-hidden />
-      </button>
+    // A popover in a portal: the toolbar scrolls sideways when it is full, and a menu inside it would be clipped and scroll it.
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" className="studio-btn studio-btn-primary" aria-haspopup="menu" aria-expanded={open}>
+          <Download size={13} aria-hidden /> Export <ChevronDown size={12} aria-hidden />
+        </button>
+      </PopoverTrigger>
       {open && (
-        <div role="menu" aria-label="Export" className="absolute right-0 top-full z-30 mt-1 w-56 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-panel)] p-1 shadow-xl">
+        <PopoverContent align="end" role="menu" aria-label="Export" className="w-56 p-1">
           <button
             role="menuitem"
             type="button"
@@ -143,9 +134,9 @@ function ExportMenu() {
           >
             Project JSON (.flutter-ui-studio.json)
           </button>
-        </div>
+        </PopoverContent>
       )}
-    </div>
+    </Popover>
   );
 }
 
@@ -239,11 +230,11 @@ export function Toolbar({
         <IconButton label="Toggle code panel" icon={PanelBottom} pressed={bottomOpen} onClick={() => (bottomOpen ? setBottomOpen(false) : openBottom("code"))} />
         <IconButton label="Toggle inspector" icon={PanelRight} pressed={panels.right} onClick={panels.toggleRight} />
         <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-pressed={runOpen && !runHidden} title={!runOpen ? "Run the app with your own Flutter SDK" : runHidden ? "Show the running app" : "Hide the running app (it keeps running)"} onClick={() => (runOpen ? setRunHidden((v) => !v) : (setRunOpen(true), setRunHidden(false)))}>
-          <Play size={13} aria-hidden /> Run{runOpen && runHidden && <span aria-label="running in the background" className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--studio-accent)]" />}
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Run" aria-pressed={runOpen && !runHidden} title={!runOpen ? "Run the app with your own Flutter SDK" : runHidden ? "Show the running app" : "Hide the running app (it keeps running)"} onClick={() => (runOpen ? setRunHidden((v) => !v) : (setRunOpen(true), setRunHidden(false)))}>
+          <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">Run</span>{runOpen && runHidden && <span aria-label="running in the background" className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--studio-accent)]" />}
         </button>
-        <button type="button" className="studio-btn hidden xl:inline-flex" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
-          <Play size={13} aria-hidden /> DartPad
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="DartPad" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
+          <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">DartPad</span>
         </button>
         {runOpen && <RunPanel doc={doc} hidden={runHidden} onClose={() => { setRunOpen(false); setRunHidden(false); }} />}
         <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />

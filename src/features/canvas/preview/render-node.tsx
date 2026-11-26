@@ -14,6 +14,7 @@ import {
   type Dimension,
   type EdgeInsets,
   type Radius,
+  type TextStyleProps,
   type StateVariable,
   type ThemeDefinition,
   type WidgetNode,
@@ -97,6 +98,22 @@ function gradientCss(g: NonNullable<BoxDecoration["gradient"]>, from: string, to
   if (dx === 0 && dy === 0) return `linear-gradient(${from}, ${to})`;
   const angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
   return `linear-gradient(${(angle + 360) % 360}deg, ${from}, ${to})`;
+}
+
+/** CSS of a text style (theme style first, explicit fields on top) laid over `base`: what the TextField's text, label and hint use. */
+function textStyleCss(style: TextStyleProps | undefined, ctx: RenderContext, base: CSSProperties): CSSProperties {
+  if (!style) return base;
+  const s = resolveTextStyle(style, ctx.theme);
+  const css: CSSProperties = { ...base };
+  if (s.fontSize !== undefined) css.fontSize = px(s.fontSize);
+  if (s.fontWeight !== undefined) css.fontWeight = s.fontWeight;
+  if (s.fontStyle !== undefined) css.fontStyle = s.fontStyle;
+  if (s.fontFamily) css.fontFamily = `${s.fontFamily}, Roboto, system-ui, sans-serif`;
+  if (s.color) css.color = color(s.color, ctx, String(base.color ?? ""));
+  if (s.letterSpacing !== undefined) css.letterSpacing = px(s.letterSpacing);
+  if (s.decoration) css.textDecoration = s.decoration === "lineThrough" ? "line-through" : s.decoration;
+  if (s.height !== undefined) css.lineHeight = s.height;
+  return css;
 }
 
 function decorationStyle(d: BoxDecoration | undefined, ctx: RenderContext): CSSProperties {
@@ -604,9 +621,9 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
             {Prefix && <Prefix size={p.prefixIconSize ?? 24} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
             {/* Flutter at rest (not focused): text present → floating label + text; empty → the label is the placeholder and the hint stays hidden. */}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: p.textAlign === "center" ? "center" : p.textAlign === "right" || p.textAlign === "end" ? "right" : "left" }}>
-              {p.labelText && <span style={{ fontSize: filledText ? 12 : 16, lineHeight: filledText ? "16px" : "24px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.labelText}</span>}
+              {p.labelText && <span style={textStyleCss(p.labelStyle, ctx, { fontSize: filledText ? 12 : 16, lineHeight: filledText ? "16px" : "24px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant })}>{p.labelText}</span>}
               {(filledText || !p.labelText) && (
-                <span style={{ fontSize: 16, color: filledText ? ctx.scheme.onSurface : ctx.scheme.onSurfaceVariant, minHeight: 24, lineHeight: "24px" }}>
+                <span style={textStyleCss(filledText ? p.textStyle : p.hintStyle, ctx, { fontSize: 16, color: filledText ? ctx.scheme.onSurface : ctx.scheme.onSurfaceVariant, minHeight: 24, lineHeight: "24px" })}>
                   {filledText ? (p.obscureText ? "•".repeat(Math.min(textValue.length, 24)) : textValue) : (p.hintText ?? "")}
                 </span>
               )}
