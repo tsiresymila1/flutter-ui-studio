@@ -177,3 +177,6 @@ Set up (the person running the studio): create a GitHub **OAuth App** with the c
 
 ## Using the exported code
 Copy `lib/` into a Flutter project (Flutter 3.27+, Dart 3). Screens are `StatelessWidget`s wrapped in `Scaffold` + `SafeArea`. Button handlers are empty `() {}` stubs.
+
+## Widget slots (TextField, ListTile)
+A TextField's **prefix / suffix** and a ListTile's **leading / trailing** can hold any widget instead of an icon: select the widget, open **Widget slots** in the inspector and press **Widget**, then drop one widget onto the slot row in Layers (for a password field: an IconButton in the suffix whose flow toggles a Yes/No variable, and a visibility rule on *Obscure text*). A slot replaces the matching icon; the trash button returns to the icon. Exported as `suffixIcon: IconButton(...)`, `leading: Switch(...)`, etc.

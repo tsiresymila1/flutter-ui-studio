@@ -29,6 +29,7 @@ import {
   evaluateCondition,
   getPathValue,
   getWidgetDefinition,
+  isBuiltinSlotType,
   locateNodeInProject,
   ruleSeed,
   ruleTargetOf,
@@ -88,7 +89,7 @@ function place(doc: ProjectDocument, type: WidgetType): { doc: ProjectDocument; 
   const node = createWidgetNode(type) as WidgetNode;
   doc = ok(insertNode(doc, { parentId, node }));
   // A container holds something, so what a property changes (spacing between children...) shows in the export.
-  const rule = getWidgetDefinition(type).childRule;
+  const rule = isBuiltinSlotType(type) ? "none" : getWidgetDefinition(type).childRule; // TextField and ListTile take only slot blocks
   for (let i = 0; i < (rule === "multi" ? 2 : rule === "single" ? 1 : 0); i += 1) doc = ok(insertNode(doc, { parentId: node.id, node: createWidgetNode("Text") as WidgetNode }));
   return { doc, node };
 }

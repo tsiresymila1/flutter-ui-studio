@@ -35,8 +35,9 @@ import { WrapMenu } from "./WrapMenu";
 import { createComponentBlocker } from "@/features/components/ComponentsPanel";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
-import { EmptyState, PanelHeader } from "@/shared/ui";
+import { CollapsibleGroup, EmptyState, PanelHeader } from "@/shared/ui";
 import { SimpleSelect } from "@/components/ui/select";
+import { BuiltinSlotsSection } from "./BuiltinSlotsSection";
 import { CustomWidgetInspector } from "@/features/custom-widgets/CustomWidgetInspector";
 import { NothingSelected, ScreenInspector } from "./ScreenInspector";
 import { InstanceContent } from "./InstanceContent";
@@ -237,16 +238,16 @@ export function InspectorPanel() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
         <VisibilitySection node={node} />
+        <BuiltinSlotsSection node={node} />
         {GROUPS.map((g) => {
           const props = def.properties.filter((p) => p.group === g.id);
           if (props.length === 0) return null;
           return (
-            <section key={g.id} aria-label={g.label} className="border-b border-[var(--studio-border)] py-2 last:border-b-0">
-              <h3 className="studio-section-title mb-1">{g.label}</h3>
+            <CollapsibleGroup key={g.id} title={g.label} storageKey={`studio.inspector.${g.id}`}>
               {props.map((p) => (
                 <PropertyField key={p.path} node={node} descriptor={p} props={node.props} theme={theme} exposure={exposure} />
               ))}
-            </section>
+            </CollapsibleGroup>
           );
         })}
       </div>

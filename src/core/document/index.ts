@@ -15,6 +15,7 @@ export * from "./functions";
 export * from "./dependencies";
 export * from "./connections";
 export * from "./custom-widgets";
+export * from "./builtin-slots";
 export * from "./flows";
 export * from "./flow-index";
 export * from "./flow-graph";

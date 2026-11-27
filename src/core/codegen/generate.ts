@@ -21,6 +21,7 @@ import {
   customPropInitial,
   baseParamValue,
   customSlotBlocks,
+  builtinSlotBlock,
   customWidgetsOf,
   getCustomWidget,
   type CustomPropValue,
@@ -1730,8 +1731,13 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (labelStyle) d.push(named("labelStyle", labelStyle));
       const hintStyle = textStyleExpr(p.hintStyle, ctx, node.id);
       if (hintStyle) d.push(named("hintStyle", hintStyle));
-      if (p.prefixIcon) d.push(named("prefixIcon", iconExpr(p.prefixIcon, ctx, node.id, { color: p.prefixIconColor, size: p.prefixIconSize })));
-      if (p.suffixIcon) d.push(named("suffixIcon", iconExpr(p.suffixIcon, ctx, node.id, { color: p.suffixIconColor, size: p.suffixIconSize })));
+      const slotted = (key: string) => builtinSlotBlock(node, key)?.children[0];
+      const prefixWidget = slotted("prefix");
+      const suffixWidget = slotted("suffix");
+      if (prefixWidget) d.push(named("prefixIcon", genNode(prefixWidget, ctx)));
+      else if (p.prefixIcon) d.push(named("prefixIcon", iconExpr(p.prefixIcon, ctx, node.id, { color: p.prefixIconColor, size: p.prefixIconSize })));
+      if (suffixWidget) d.push(named("suffixIcon", genNode(suffixWidget, ctx)));
+      else if (p.suffixIcon) d.push(named("suffixIcon", iconExpr(p.suffixIcon, ctx, node.id, { color: p.suffixIconColor, size: p.suffixIconSize })));
       if (p.border === "outline") d.push(named("border", call("OutlineInputBorder")));
       if (p.border === "none") d.push(named("border", raw("InputBorder.none")));
       if (p.filled) d.push(named("filled", raw("true")));
@@ -1786,10 +1792,14 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const p = node.props;
       const args: DartArg[] = [];
       const iconOf = (name: string) => iconExpr(name, ctx, node.id, { color: p.iconColor });
-      if (p.leadingIcon) args.push(named("leading", iconOf(p.leadingIcon)));
+      const leadingWidget = builtinSlotBlock(node, "leading")?.children[0];
+      const trailingWidget = builtinSlotBlock(node, "trailing")?.children[0];
+      if (leadingWidget) args.push(named("leading", genNode(leadingWidget, ctx)));
+      else if (p.leadingIcon) args.push(named("leading", iconOf(p.leadingIcon)));
       args.push(named("title", call("Text", [positional(v("title", () => itemString(p.title, ctx, node.id)))])));
       if (p.subtitle !== undefined) args.push(named("subtitle", call("Text", [positional(v("subtitle", () => itemString(p.subtitle as string, ctx, node.id)))])));
-      if (p.trailingIcon) args.push(named("trailing", iconOf(p.trailingIcon)));
+      if (trailingWidget) args.push(named("trailing", genNode(trailingWidget, ctx)));
+      else if (p.trailingIcon) args.push(named("trailing", iconOf(p.trailingIcon)));
       if (p.dense) args.push(named("dense", raw("true")));
       if (!p.enabled || isBound("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
       if (p.onTap) args.push(named("onTap", raw(act("onTap", p.onTap, "", "null"))));

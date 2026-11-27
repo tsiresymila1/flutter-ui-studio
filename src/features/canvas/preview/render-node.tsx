@@ -18,6 +18,7 @@ import {
   type StateVariable,
   type CustomWidgetDefinition,
   customSlotBlocks,
+  builtinSlotBlock,
   customNodeValue,
   hasConditions,
   type ThemeDefinition,
@@ -639,7 +640,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
               ...border,
             }}
           >
-            {Prefix && <Prefix size={p.prefixIconSize ?? 24} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
+            {builtinSlotBlock(node, "prefix")?.children[0] ? <span {...common(builtinSlotBlock(node, "prefix") as WidgetNode)} style={{ display: "flex", flexShrink: 0 }}>{renderNode((builtinSlotBlock(node, "prefix") as { children: WidgetNode[] }).children[0], { boundedW: false, boundedH: false }, ctx)}</span> : Prefix && <Prefix size={p.prefixIconSize ?? 24} color={color(p.prefixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
             {/* Flutter at rest (not focused): text present → floating label + text; empty → the label is the placeholder and the hint stays hidden. */}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: p.textAlign === "center" ? "center" : p.textAlign === "right" || p.textAlign === "end" ? "right" : "left" }}>
               {p.labelText && <span style={textStyleCss(p.labelStyle, ctx, { fontSize: filledText ? 12 : 16, lineHeight: filledText ? "16px" : "24px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant })}>{p.labelText}</span>}
@@ -649,7 +650,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
                 </span>
               )}
             </div>
-            {Suffix && <Suffix size={p.suffixIconSize ?? 24} color={color(p.suffixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
+            {builtinSlotBlock(node, "suffix")?.children[0] ? <span {...common(builtinSlotBlock(node, "suffix") as WidgetNode)} style={{ display: "flex", flexShrink: 0 }}>{renderNode((builtinSlotBlock(node, "suffix") as { children: WidgetNode[] }).children[0], { boundedW: false, boundedH: false }, ctx)}</span> : Suffix && <Suffix size={p.suffixIconSize ?? 24} color={color(p.suffixIconColor, ctx, ctx.scheme.onSurfaceVariant)} aria-hidden />}
           </div>
           {(p.errorText || p.helperText) && (
             <span style={{ fontSize: 12, padding: "0 16px", color: p.errorText ? ctx.scheme.error : ctx.scheme.onSurfaceVariant }}>{p.errorText ?? p.helperText}</span>
@@ -737,12 +738,12 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
             opacity: p.enabled ? 1 : 0.38,
           }}
         >
-          {Lead && <Lead size={24} color={iconColor} aria-hidden />}
+          {builtinSlotBlock(node, "leading")?.children[0] ? <span {...common(builtinSlotBlock(node, "leading") as WidgetNode)} style={{ display: "flex", flexShrink: 0 }}>{renderNode((builtinSlotBlock(node, "leading") as { children: WidgetNode[] }).children[0], { boundedW: false, boundedH: false }, ctx)}</span> : Lead && <Lead size={24} color={iconColor} aria-hidden />}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: p.dense ? 14 : 16, color: ctx.scheme.onSurface, lineHeight: 1.3 }}>{fillPlaceholders(p.title, ctx.item)}</div>
             {p.subtitle !== undefined && <div style={{ fontSize: 14, color: ctx.scheme.onSurfaceVariant, lineHeight: 1.3 }}>{fillPlaceholders(p.subtitle, ctx.item)}</div>}
           </div>
-          {Trail && <Trail size={24} color={iconColor} aria-hidden />}
+          {builtinSlotBlock(node, "trailing")?.children[0] ? <span {...common(builtinSlotBlock(node, "trailing") as WidgetNode)} style={{ display: "flex", flexShrink: 0 }}>{renderNode((builtinSlotBlock(node, "trailing") as { children: WidgetNode[] }).children[0], { boundedW: false, boundedH: false }, ctx)}</span> : Trail && <Trail size={24} color={iconColor} aria-hidden />}
         </div>
       );
     }

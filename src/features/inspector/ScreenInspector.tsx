@@ -46,19 +46,13 @@ function ScreenEventSection({ part, value, onCommit, screenName }: { part: Scree
     return err;
   };
   return (
-    <section aria-label={label} className="mb-4 border-t border-[var(--studio-border)] pt-3">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <h3 className="studio-section-title">{label}</h3>
-        {value && (
-          <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label={`Remove ${label}`} title={`Remove ${label}`} onClick={() => commit(undefined)}>
-            <Trash2 size={12} aria-hidden />
-          </button>
-        )}
-      </div>
-      <p className="mb-2 text-[11px] leading-snug text-[var(--studio-muted)]">{EVENT_HINTS[part]}</p>
+    <section aria-label={label} className="border-t border-[var(--studio-border)] py-2" title={EVENT_HINTS[part]}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="studio-section-title shrink-0">{label}</h3>
+        <span className="flex min-w-0 items-center gap-1">
       <button
         type="button"
-        className="studio-btn studio-btn-border w-full justify-start"
+        className="studio-btn studio-btn-border h-6 min-w-0 justify-start px-2"
         aria-label={value ? `Edit ${label} flow` : `Add an ${label} flow`}
         onClick={() => {
           if (value || commit({ type: "flow", nodes: [], edges: [], start: { x: 0, y: 0 } }) === null) setOpen(true);
@@ -66,6 +60,14 @@ function ScreenEventSection({ part, value, onCommit, screenName }: { part: Scree
       >
         {value ? `Edit flow (${value.nodes.length} node${value.nodes.length === 1 ? "" : "s"})` : <><Plus size={13} aria-hidden /> Add a flow</>}
       </button>
+        {value && (
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove ${label}`} title={`Remove ${label}`} onClick={() => commit(undefined)}>
+            <Trash2 size={12} aria-hidden />
+          </button>
+        )}
+        </span>
+      </div>
+      {!value && <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--studio-muted)]">{EVENT_HINTS[part]}</p>}
       {error && (
         <p role="alert" className="mt-1 text-[11px] text-[var(--studio-danger)]">
           {error}

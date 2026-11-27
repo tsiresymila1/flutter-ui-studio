@@ -103,6 +103,28 @@ export function usePersistentOpen(key: string, initial: boolean): [boolean, (ope
   return [open, setOpen];
 }
 
+/** A flat collapsible group of an inspector: a quiet header with a chevron over its rows. Open state is remembered per `storageKey`. */
+export function CollapsibleGroup({ title, storageKey, children }: { title: string; storageKey: string; children: ReactNode }) {
+  const [open, setOpen] = usePersistentOpen(storageKey, true);
+  const bodyId = useId();
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <section aria-label={title} className="border-b border-[var(--studio-border)] py-1 last:border-b-0">
+      <h3>
+        <button type="button" className="studio-section-title flex h-7 w-full items-center gap-1 rounded px-0.5 text-left hover:bg-[var(--studio-panel-2)]" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+          <Chevron size={12} aria-hidden className="shrink-0" />
+          {title}
+        </button>
+      </h3>
+      {open && (
+        <div id={bodyId} className="pb-1.5">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /**
  * A top-level collapsible section of a long panel: a sticky header (icon, title, count, optional Add button) over a body.
  * The collapsed state is remembered per `storageKey`.

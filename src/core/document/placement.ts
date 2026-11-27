@@ -1,5 +1,6 @@
 import { isWidgetType, propsSchemas } from "./props";
 import { getWidgetDefinition } from "./registry";
+import { builtinSlotsOf, isBuiltinSlotType } from "./builtin-slots";
 import type { WidgetType } from "./props";
 import type { WidgetNode } from "./types";
 
@@ -13,6 +14,8 @@ export function getPlacementError(parent: WidgetNode, childType: string, existin
   if (parent.type === "ComponentInstance") return null;
   // A custom widget takes content only through its widget props, which are `SlotContent` blocks.
   if (parent.type === "CustomWidget") return childType === "SlotContent" ? null : "Custom widgets take content through their widget props: use the slot rows in Layers";
+  // TextField and ListTile take widgets only through their named slots (`SlotContent` blocks).
+  if (isBuiltinSlotType(parent.type)) return childType === "SlotContent" ? null : `${parent.type} takes widgets through its slots (${builtinSlotsOf(parent.type).map((s) => s.label.toLowerCase()).join(", ")}): add a slot in the inspector`;
   const parentDef = getWidgetDefinition(parent.type as WidgetType);
   if (parentDef.childRule === "none") return `${parent.type} cannot have children`;
   if (parentDef.childRule === "single" && existingChildren >= 1) return `${parent.type} already has a child`;

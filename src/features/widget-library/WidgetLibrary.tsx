@@ -62,12 +62,12 @@ function LibraryItem({ def }: { def: WidgetDefinition }) {
   return (
     <li
       ref={setNodeRef}
-      className="group flex items-center gap-2 rounded-md border border-[var(--studio-border)] bg-[var(--studio-panel-2)] px-2 py-1.5 hover:border-[var(--studio-accent)]"
+      className="group relative flex min-w-0 items-center rounded-md border border-[var(--studio-border)] bg-[var(--studio-panel-2)] hover:border-[var(--studio-accent)]"
       style={{ opacity: isDragging ? 0.45 : 1, touchAction: "none" }}
     >
       <button
         type="button"
-        className="flex min-w-0 flex-1 cursor-grab items-center gap-2 text-left active:cursor-grabbing"
+        className="flex h-8 min-w-0 flex-1 cursor-grab items-center gap-2 rounded-md px-2 text-left active:cursor-grabbing"
         aria-label={`Drag ${def.displayName} onto the canvas (keyboard: use the Add button)`}
         title={def.description}
         {...attributes}
@@ -78,7 +78,7 @@ function LibraryItem({ def }: { def: WidgetDefinition }) {
       </button>
       <button
         type="button"
-        className="studio-btn studio-icon-btn h-6 w-6 opacity-70 group-hover:opacity-100"
+        className="studio-btn studio-icon-btn absolute right-0.5 top-1/2 h-6 w-6 -translate-y-1/2 bg-[var(--studio-panel-2)] opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
         aria-label={`Add ${def.displayName} to the selection`}
         title={`Add ${def.displayName} (into selected container, or after selected widget)`}
         onClick={() => addWidget(def.type)}
@@ -149,7 +149,7 @@ export function WidgetLibrary() {
                   </button>
                 </h3>
                 {open && (
-                  <ul className="grid gap-1.5">
+                  <ul className="grid grid-cols-2 gap-1">
                     {g.items.map((def) => (
                       <LibraryItem key={def.type} def={def} />
                     ))}

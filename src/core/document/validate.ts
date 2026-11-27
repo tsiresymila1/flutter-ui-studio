@@ -28,6 +28,7 @@ import {
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
 import { dependenciesOf } from "./dependencies";
+import { builtinSlotProblems } from "./builtin-slots";
 import { connectionProblems } from "./connections";
 import { customWidgetDefinitionProblems, customWidgetNodeProblems, customWidgetsOf } from "./custom-widgets";
 import { nodeFlowError, scaffoldFlowError } from "./flows";
@@ -275,6 +276,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         if (node.type === "ComponentInstance") {
           validateInstance(doc, node, where, issues);
         }
+        for (const message of builtinSlotProblems(node)) issues.push({ path: where, message });
         if (node.type === "CustomWidget") {
           for (const message of customWidgetNodeProblems(doc, node)) issues.push({ path: where, message });
         }

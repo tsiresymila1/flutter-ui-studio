@@ -544,7 +544,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     icon: "TextCursorInput",
     propsSchema: propsSchemas.TextField,
     defaultProps: () => ({ labelText: "Label", border: "outline" as const, filled: false, obscureText: false, enabled: true }),
-    childRule: "none",
+    childRule: "multi",
     properties: [
       { path: "labelText", label: "Label", group: "text", control: { kind: "text" }, optional: true, initial: "Label" },
       { path: "hintText", label: "Hint", group: "text", control: { kind: "text" }, optional: true, initial: "Hint" },
@@ -643,7 +643,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     icon: "ListTree",
     propsSchema: propsSchemas.ListTile,
     defaultProps: () => ({ title: "Title", subtitle: "Subtitle", leadingIcon: "person" as const, dense: false, enabled: true }),
-    childRule: "none",
+    childRule: "multi",
     properties: [
       { path: "title", label: "Title", group: "text", control: { kind: "text" } },
       { path: "subtitle", label: "Subtitle", group: "text", control: { kind: "text" }, optional: true, initial: "Subtitle" },
@@ -839,7 +839,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     propsSchema: propsSchemas.SlotContent,
     defaultProps: () => ({ slot: "" }),
     childRule: "multi",
-    allowedParents: ["ComponentInstance", "CustomWidget"],
+    allowedParents: ["ComponentInstance", "CustomWidget", "TextField", "ListTile"],
     properties: [],
     codegenKey: "SlotContent",
   },

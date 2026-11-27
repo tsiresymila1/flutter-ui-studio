@@ -1,3 +1,4 @@
+import { isBuiltinSlotType } from "./builtin-slots";
 import { getPlacementError } from "./placement";
 import { propsSchemas, type WidgetType } from "./props";
 import { findProperty, isExposableControl } from "./registry";
@@ -214,9 +215,11 @@ export function placementErrorInProject(doc: ProjectDocument, parent: WidgetNode
     // `existing` counts every child; the `SlotContent` wrappers are not part of the default slot.
     return slotChildError(getComponent(doc, parent.props.componentId), childType, Math.max(0, existing - slotContents(parent).length));
   }
+  if (isBuiltinSlotType(parent.type)) return getPlacementError(parent, childType, existing);
   if (parent.type === "CustomWidget") return childType === "SlotContent" ? null : getPlacementError(parent, childType, existing);
   if (parent.type === "SlotContent") {
     const owner = locateNodeInProject(doc, parent.id)?.parent;
+    if (owner && isBuiltinSlotType(owner.type)) return existing >= 1 ? `The "${parent.props.slot}" slot holds a single widget` : getPlacementError({ ...parent, children: [] }, childType, 0);
     if (owner?.type === "CustomWidget") return existing >= 1 ? `The "${parent.props.slot}" slot holds a single widget` : getPlacementError({ ...parent, children: [] }, childType, 0);
     if (owner?.type !== "ComponentInstance") return "Slot content only works inside a component instance";
     return namedSlotChildError(getComponent(doc, owner.props.componentId), parent.props.slot, childType, existing);
