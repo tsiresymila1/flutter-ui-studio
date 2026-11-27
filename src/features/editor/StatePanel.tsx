@@ -6,6 +6,7 @@ import { addVariable, deleteVariable, updateVariable } from "@/core/commands";
 import { STATE_VARIABLE_TYPES, countVariableUses, defaultInitial, valueMatchesType, variablesOf, type StateScope, type StateVariable, type StateVariableType } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
 import { PanelHeader } from "@/shared/ui";
+import { ConnectionsSection } from "./ConnectionsSection";
 import { DependenciesSection } from "./DependenciesSection";
 import { FunctionsSection } from "./FunctionsSection";
 import { selectDoc, useEditorStore } from "./store";
@@ -194,6 +195,7 @@ export function StatePanel() {
           return <ScopeGroup key={c.id} title={c.name} hint="Only this component can use these. Each instance has its own copy." scope={scope} scopes={scopes} variables={own} defaultOpen={own.length > 0} />;
         })}
         <FunctionsSection />
+        <ConnectionsSection />
         <DependenciesSection />
       </div>
     </div>

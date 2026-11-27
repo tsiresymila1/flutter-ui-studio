@@ -2,6 +2,7 @@ import type { PropsMap, WidgetType } from "./props";
 import type { ScaffoldConfig } from "./scaffold";
 import type { FunctionDefinition } from "./functions";
 import type { DependencyDefinition } from "./dependencies";
+import type { ConnectionDefinition } from "./connections";
 import type { CustomWidgetDefinition } from "./custom-widgets";
 import type { StateDefinition } from "./state";
 
@@ -116,6 +117,8 @@ export type ProjectDocument = {
   customWidgets?: CustomWidgetDefinition[];
   /** pub.dev packages with version constraints, written into `pubspec.yaml` (and installed by Run). */
   dependencies?: DependencyDefinition[];
+  /** REST backends (base URL, headers, named endpoints) that `endpoint` flow blocks call (exported to `lib/api.dart`). */
+  connections?: ConnectionDefinition[];
   /** Route guards, 404 and error screens (exported into the router). */
   routing?: import("./routing").RoutingConfig;
 };

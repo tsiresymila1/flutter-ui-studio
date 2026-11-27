@@ -56,7 +56,7 @@ export function disconnect(flow: FlowAction, from: string, port: FlowPort): Flow
 }
 
 /** A fresh node body of `kind`, with values that are valid as they are. */
-export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string } = {}): NodeBody | null {
+export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
   switch (kind) {
     case "update":
       return ctx.variableId ? { type: "update", variableId: ctx.variableId, op: "reset" } : null;
@@ -86,6 +86,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return { type: "sheet", title: "Title", message: "Message" };
     case "http":
       return { type: "http", method: "GET", url: { type: "value", value: "https://example.com/api" }, output: { name: "response" } };
+    case "endpoint":
+      return ctx.endpoint
+        ? { type: "endpoint", connectionId: ctx.endpoint.connectionId, endpointId: ctx.endpoint.endpointId, args: Object.fromEntries(ctx.endpoint.inputs.map((i) => [i.name, { type: "value", value: i.type === "number" ? 0 : i.type === "bool" ? false : "" } as const])), output: { name: "response" } }
+        : null;
     case "storage":
       return { type: "storage", op: "save", key: "key", value: { type: "value", value: "" }, secure: true };
     case "openUrl":

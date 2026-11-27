@@ -3,6 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import {
   defaultInitial,
+  type ConnectionDefinition,
   routeParams,
   type Condition,
   type FunctionDefinition,
@@ -18,6 +19,7 @@ import { SimpleSelect } from "@/components/ui/select";
 import { ConditionEditor, DraftInput, OperandEditor, VALUE_TYPE_OPTIONS, type OperandScope } from "./fields";
 
 export type FlowCtx = {
+  connections: ConnectionDefinition[];
   variables: StateVariable[];
   screens: { id: string; name: string; route?: string }[];
   functionNames: string[];
@@ -40,6 +42,7 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   dialog: "Show dialog",
   sheet: "Show bottom sheet",
   http: "HTTP request",
+  endpoint: "Call endpoint",
   storage: "Local storage",
   openUrl: "Open URL",
   copy: "Copy to clipboard",
@@ -101,6 +104,10 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return `"${body.title ?? body.message}"`;
     case "http":
       return `${body.method} ${opText(body.url, ctx)}${body.output ? ` → ${body.output.name}` : ""}`;
+    case "endpoint": {
+      const c = ctx.connections.find((x) => x.id === body.connectionId);
+      return `${c?.name ?? "?"}.${c?.endpoints.find((e) => e.id === body.endpointId)?.name ?? "?"}${body.output ? ` → ${body.output.name}` : ""}`;
+    }
     case "storage": {
       const target = body.op === "load" ? ` → ${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}` : body.op === "save" && body.value ? ` = ${opText(body.value, ctx)}` : "";
       return `${body.op} "${body.key}"${target}`;
@@ -375,6 +382,43 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <p className="text-[11px] text-[var(--studio-muted)]">Needs the <code>http</code> package (added to pubspec.yaml). Times out after 30 s. “error” runs on a network error or timeout.</p>
         </div>
       );
+    case "endpoint": {
+      const connection = ctx.connections.find((c) => c.id === body.connectionId);
+      const endpoint = connection?.endpoints.find((e) => e.id === body.endpointId);
+      const pick = (connectionId: string, endpointId: string): NodeBody => {
+        const e = ctx.connections.find((c) => c.id === connectionId)?.endpoints.find((x) => x.id === endpointId);
+        const { output, status } = body;
+        return { type: "endpoint", connectionId, endpointId, args: Object.fromEntries((e?.inputs ?? []).map((i) => [i.name, body.args[i.name] ?? ({ type: "value", value: i.type === "number" ? 0 : i.type === "bool" ? false : "" } as const)])), ...(output ? { output } : {}), ...(status ? { status } : {}) };
+      };
+      return (
+        <div className="grid gap-3">
+          <Field label="Connection">
+            <SimpleSelect label="Connection" value={connection?.id} placeholder="Choose a connection…" options={ctx.connections.filter((c) => c.endpoints.length > 0).map((c) => ({ value: c.id, label: c.name }))} onValueChange={(id) => onChange(pick(id, ctx.connections.find((c) => c.id === id)?.endpoints[0]?.id ?? ""))} />
+          </Field>
+          {connection && (
+            <Field label="Endpoint">
+              <SimpleSelect label="Endpoint" value={endpoint?.id} placeholder="Choose an endpoint…" options={connection.endpoints.map((e) => ({ value: e.id, label: `${e.method} ${e.path} · ${e.name}` }))} onValueChange={(id) => onChange(pick(connection.id, id))} />
+            </Field>
+          )}
+          {endpoint?.inputs.map((input) => (
+            <Field key={input.name} label={`${input.name} (${input.type === "bool" ? "yes/no" : input.type})`}>
+              <OperandEditor label={`Input ${input.name}`} value={body.args[input.name] ?? { type: "value", value: "" }} scope={scope} onChange={(next) => onChange({ ...body, args: { ...body.args, [input.name]: next } })} />
+            </Field>
+          ))}
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Save the response" checked={body.output !== undefined} onChange={(e) => onChange(e.target.checked ? { ...body, output: { name: "response" } } : (({ output: _o, ...rest }) => (void _o, rest))(body))} />
+            Save the response text as…
+          </label>
+          {body.output && <DraftInput label="Response name" value={body.output.name} mono onCommit={(name) => onChange({ ...body, output: { name } })} />}
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Save the status code" checked={body.status !== undefined} onChange={(e) => onChange(e.target.checked ? { ...body, status: { name: "statusCode" } } : (({ status: _s, ...rest }) => (void _s, rest))(body))} />
+            Save the status code as…
+          </label>
+          {body.status && <DraftInput label="Status code name" value={body.status.name} mono onCommit={(name) => onChange({ ...body, status: { name } })} />}
+          <p className="text-[11px] text-[var(--studio-muted)]">Connections and endpoints are defined in the Logic tab. Times out after 30 s. “error” runs on a network error or timeout.</p>
+        </div>
+      );
+    }
     case "storage":
       return (
         <div className="grid gap-3">

@@ -58,6 +58,9 @@ export type DialogSpec = { title: string; message?: string; confirmLabel?: strin
 /** An HTTP call. The response body and status code can be kept under a name for the steps that follow. */
 export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?: boolean; output?: { name: string }; status?: { name: string } };
 
+/** A call to a connection's named endpoint: one argument per endpoint input. The response is kept like an HTTP block's. */
+export type EndpointSpec = { connectionId: string; endpointId: string; args: Record<string, Operand>; output?: { name: string }; status?: { name: string } };
+
 /** Decodes JSON text into a `json` variable; a text that is not JSON takes the error port. */
 export type ParseJsonSpec = { source: Operand; variableId: string };
 
@@ -87,6 +90,13 @@ const httpShape = {
   json: z.boolean().optional(),
   output: z.strictObject({ name: functionNameSchema }).optional(),
   status: z.strictObject({ name: functionNameSchema }).optional(),
+};
+const endpointShape = {
+  connectionId: z.string().min(1),
+  endpointId: z.string().min(1),
+  args: z.record(z.string(), operandSchema),
+  output: httpShape.output,
+  status: httpShape.status,
 };
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
@@ -118,6 +128,7 @@ export type Step =
   /** Runs the screen's field validators; `then` = every field is valid, `else` = at least one is not. */
   | { type: "validateForm"; then: Step[]; else?: Step[] }
   | ({ type: "http" } & HttpSpec & { onError?: Step[] })
+  | ({ type: "endpoint" } & EndpointSpec & { onError?: Step[] })
   | ({ type: "parseJson" } & ParseJsonSpec & { onError?: Step[] })
   | LeafBlock;
 
@@ -144,6 +155,7 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("dialog"), ...dialogShape, then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("http"), ...httpShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("endpoint"), ...endpointShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape, onError: stepsArray().optional() }),
     ...leafSchemas,
   ]),
@@ -166,6 +178,7 @@ export type NodeBody =
   | ({ type: "dialog" } & DialogSpec)
   | { type: "validateForm" }
   | ({ type: "http" } & HttpSpec)
+  | ({ type: "endpoint" } & EndpointSpec)
   | ({ type: "parseJson" } & ParseJsonSpec)
   | LeafBlock;
 export type NodeKind = NodeBody["type"];
@@ -190,6 +203,7 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("dialog"), ...dialogShape }),
   z.strictObject({ type: z.literal("validateForm") }),
   z.strictObject({ type: z.literal("http"), ...httpShape }),
+  z.strictObject({ type: z.literal("endpoint"), ...endpointShape }),
   z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape }),
   ...leafSchemas,
 ]);
@@ -243,6 +257,7 @@ export function portsOf(body: NodeBody): FlowPort[] {
     case "call":
       return body.await ? ["next", "error"] : ["next"];
     case "http":
+    case "endpoint":
     case "parseJson":
       return ["next", "error"];
     default:
@@ -284,6 +299,7 @@ const withBranches = (body: NodeBody, branch: (port: FlowPort) => Step[] | undef
       return { ...body, then: branch("then") ?? [], ...(els ? { else: els } : {}) };
     }
     case "http":
+    case "endpoint":
     case "parseJson": {
       const onError = branch("error");
       return { ...body, ...(onError ? { onError } : {}) };
@@ -355,6 +371,7 @@ const bodyOf = (step: Step): NodeBody => {
       return { type: "while", condition: step.condition };
     case "call":
     case "http":
+    case "endpoint":
     case "parseJson": {
       const { onError: _drop, ...rest } = step;
       void _drop;
@@ -388,7 +405,7 @@ export function stepsToFlow(steps: readonly Step[]): FlowAction {
       edges.push({ from: parent, port: parentPort, to: id });
       cursor += ROW_H;
       const branches: [FlowPort, readonly Step[] | undefined][] =
-        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "parseJson" ? [["error", step.onError]] : [];
+        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "parseJson" ? [["error", step.onError]] : [];
       // Branches go to the right of the chain (first free column), so the straight link down to the continuation stays clear.
       let next = col + 1;
       let bottom = cursor;

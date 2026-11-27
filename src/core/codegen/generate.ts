@@ -25,6 +25,12 @@ import {
   type CustomWidgetDefinition,
   type CustomWidgetProp,
   dependenciesOf,
+  connectionsOf,
+  getEndpoint,
+  getConnection,
+  secretHeaders,
+  pathParams,
+  type ConnectionDefinition,
   functionsOf,
   variableDartType,
   variablesOf,
@@ -621,6 +627,51 @@ function requireJsonUtil(ctx: Ctx): void {
   ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, JSON_UTIL_PATH)}';`);
 }
 
+const API_PATH = "lib/api.dart";
+const ENV_PATH = "lib/env.dart";
+const DART_INPUT_TYPE = { string: "String", number: "num", bool: "bool" } as const;
+const connectionClass = (c: ConnectionDefinition): string => `${toPascalCase(c.name, "Api")}Client`;
+
+/** `lib/api.dart` (one client class per connection, one static method per endpoint) and `lib/env.dart` (secret header values, read from `--dart-define`). */
+function generateApiFiles(doc: ProjectDocument): ExportFile[] {
+  const secrets = secretHeaders(doc);
+  const lines = ["import 'dart:convert';", "", "import 'package:http/http.dart' as http;", ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
+  for (const c of connectionsOf(doc)) {
+    lines.push(`/// REST connection "${c.name}": ${c.baseUrl.replace(/[\r\n]/g, " ")}`, `class ${connectionClass(c)} {`, `  const ${connectionClass(c)}._();`, "", `  static const String _baseUrl = ${printExpr(dartString(c.baseUrl), 0, 0)};`);
+    const headers = c.headers.map((h) => `${printExpr(dartString(h.name), 0, 0)}: ${h.secret ? `Env.${secrets.find((s) => s.connection === c.name && s.header === h.name)?.field ?? "unknown"}` : printExpr(dartString(h.value ?? ""), 0, 0)}`);
+    lines.push(`  static Map<String, String> get _headers => ${headers.length > 0 ? `{${headers.join(", ")}}` : "<String, String>{}"};`);
+    for (const e of c.endpoints) {
+      const hasBody = e.method !== "GET" && e.method !== "DELETE";
+      const inPath = new Set(pathParams(e.path));
+      const rest = e.inputs.filter((i) => !inPath.has(i.name));
+      const path = e.path.replace(/\{([^{}]*)\}/g, (_m, name: string) => `\${Uri.encodeComponent(${name}.toString())}`);
+      const map = (items: typeof rest, text: boolean) => `{${items.map((i) => `${printExpr(dartString(i.name), 0, 0)}: ${text && i.type !== "string" ? `${i.name}.toString()` : i.name}`).join(", ")}}`;
+      const uri = `Uri.parse('$_baseUrl${path}')${!hasBody && rest.length > 0 ? `.replace(queryParameters: ${map(rest, true)})` : ""}`;
+      const params = e.inputs.length > 0 ? `{${e.inputs.map((i) => `required ${DART_INPUT_TYPE[i.type]} ${i.name}`).join(", ")}}` : "";
+      const sendsBody = hasBody && rest.length > 0;
+      const headerArg = sendsBody ? "{..._headers, 'Content-Type': 'application/json'}" : "_headers";
+      lines.push("", `  static Future<http.Response> ${e.name}(${params}) {`, `    return http.${e.method.toLowerCase()}(`, `      ${uri},`, `      headers: ${headerArg},`, ...(sendsBody ? [`      body: jsonEncode(${map(rest, false)}),`] : []), "    ).timeout(const Duration(seconds: 30));", "  }");
+    }
+    lines.push("}", "");
+  }
+  const files: ExportFile[] = [{ path: API_PATH, content: `${lines.join("\n")}` }];
+  if (secrets.length > 0) {
+    files.push({
+      path: ENV_PATH,
+      content: [
+        "/// Secret values of the connections. None is stored in the project: pass them when you run or build the app, e.g.",
+        ...secrets.map((s) => `///   --dart-define=${s.key}=...`),
+        "class Env {",
+        "  const Env._();",
+        ...secrets.map((s) => `  static const String ${s.field} = String.fromEnvironment('${s.key}');`),
+        "}",
+        "",
+      ].join("\n"),
+    });
+  }
+  return files;
+}
+
 /** `lib/shared/utils/json_path.dart`: reading values out of decoded JSON by path (`data.items[0].name`). */
 function jsonUtilFile(): ExportFile {
   return {
@@ -927,16 +978,34 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         guard = true;
         break;
       }
+      case "endpoint":
       case "http": {
         requirePackage(g, "http");
-        const url = asText(flowOperand(g, step.url, scope));
         const n = ++g.seq;
-        const uri = `Uri.parse(${url})`;
-        const call =
-          step.method === "GET"
-            ? `http.get(${uri})`
-            : `http.${step.method.toLowerCase()}(${uri}${step.json ? ", headers: const {'Content-Type': 'application/json'}" : ""}${step.body ? `, body: ${asText(flowOperand(g, step.body, scope))}` : ""})`;
-        const request = `await ${call}.timeout(const Duration(seconds: 30))`;
+        let request: string;
+        if (step.type === "endpoint") {
+          const connection = getConnection(g.ctx.doc, step.connectionId);
+          const endpoint = getEndpoint(g.ctx.doc, step.connectionId, step.endpointId);
+          if (!connection || !endpoint) {
+            diagnose(g.ctx, "error", "codegen/endpoint-missing", "An endpoint block points at a connection or endpoint that no longer exists; it was skipped.", g.nodeId);
+            break;
+          }
+          g.ctx.flowImports.add(`import '${relativeImport(g.ctx.currentPath, API_PATH)}';`);
+          const args = endpoint.inputs.map((input) => {
+            const arg = step.args[input.name];
+            const value = arg ? flowOperand(g, arg, scope) : { expr: input.type === "string" ? "''" : input.type === "bool" ? "false" : "0", type: (input.type === "string" ? "string" : input.type === "bool" ? "bool" : "int") as FlowType };
+            return `${input.name}: ${input.type === "string" ? asText(value) : value.expr}`;
+          });
+          request = `await ${connectionClass(connection)}.${endpoint.name}(${args.join(", ")})`;
+        } else {
+          const url = asText(flowOperand(g, step.url, scope));
+          const uri = `Uri.parse(${url})`;
+          const call =
+            step.method === "GET"
+              ? `http.get(${uri})`
+              : `http.${step.method.toLowerCase()}(${uri}${step.json ? ", headers: const {'Content-Type': 'application/json'}" : ""}${step.body ? `, body: ${asText(flowOperand(g, step.body, scope))}` : ""})`;
+          request = `await ${call}.timeout(const Duration(seconds: 30))`;
+        }
         const keeps = [
           step.output && g.used.has(step.output.name) ? { name: step.output.name, type: "string" as const, read: "body" } : null,
           step.status && g.used.has(step.status.name) ? { name: step.status.name, type: "int" as const, read: "statusCode" } : null,
@@ -2705,6 +2774,10 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const hasState = stateFiles.length > 0 || actionFiles.length > 0 || guardsOf(doc).length > 0; // guards live in a provider
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
   if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
+  if (connectionsOf(doc).length > 0) {
+    ctx.flowPackages.add("http");
+    files.push(...generateApiFiles(doc));
+  }
   if (ctx.usesJson) files.push(jsonUtilFile());
   if (ctx.usesSyncedText) files.push(syncedTextFile());
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
@@ -2778,6 +2851,7 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     hasAssets ? (project ? "Images are in `assets/images/` and registered in `pubspec.yaml`." : "Images use `assets/images/` (copy that folder and register it in `pubspec.yaml`: `flutter:` → `assets:` → `- assets/images/`).") : "",
     hasState ? "State variables are Riverpod providers in `lib/shared/state/app_state.dart` (and `features/<screen>/application/<screen>_state.dart` for screen-scope ones); wrap your app in `ProviderScope` (`App` in `lib/app.dart` already does)." : "",
     "Functions called by actions are in `features/<screen>/application/<screen>_actions.dart` (or `lib/shared/actions/shared_actions.dart` when several screens or components call them). Their bodies are written in the studio; functions without one are `// TODO` stubs.",
+    connectionsOf(doc).length > 0 ? `REST connections are in \`lib/api.dart\` (${connectionsOf(doc).map((c) => `\`${connectionClass(c)}\``).join(", ")}).${secretHeaders(doc).length > 0 ? ` Secret header values are read from \`--dart-define\` (\`lib/env.dart\`), never stored in the project: run with ${secretHeaders(doc).map((s) => `\`--dart-define=${s.key}=...\``).join(" ")}.` : ""}` : "",
     "",
   ].join("\n");
 }

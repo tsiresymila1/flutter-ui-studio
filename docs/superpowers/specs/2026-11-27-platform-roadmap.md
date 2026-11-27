@@ -36,10 +36,10 @@ Goal: sign in with GitHub, choose a repository and **branch**, press **Push** to
 - Server pieces: `/api/auth/github` (OAuth callback), `/api/github/*` (repos, branches, push). Env: client id/secret, cookie secret (`.env.example` updated). A GitHub **App** (fine-grained, per-repo install) is the better long-term option than an OAuth app with the broad `repo` scope.
 - Size: 3 to 4 days, plus creating the GitHub app. Needs hosting with a persistent Node process or serverless routes (both fine).
 
-## Phase D: backends, as "connections"
+## Phase D: backends, as "connections" — *D1 REST done*
 A **Connection** is a named backend in the project (type + settings). It contributes: blocks in the flow editor, `pubspec` packages, initialisation in `main.dart`, and a settings form. **Secrets never go in the project or the repo**: settings are placeholders read from `--dart-define` / a generated, git-ignored `lib/env.dart`; Run reads them from a local settings file the runner keeps.
 Order, from most to least certain:
-1. **REST connection** (extends the HTTP block): base URL, default headers, bearer token from secure storage, named endpoints with typed inputs, JSON response → variables. Optional OpenAPI import. Nothing new to depend on: lowest risk, highest reuse.
+1. *(done)* **REST connection** (extends the HTTP block): base URL, default headers, bearer token from secure storage, named endpoints with typed inputs, JSON response → variables. Optional OpenAPI import. *Built:* connections (base URL, headers, secret headers via `--dart-define`), named endpoints with typed inputs, the "Call endpoint" block; *not built:* OpenAPI import, bearer token from secure storage on the device, typed JSON responses. Nothing new to depend on: lowest risk, highest reuse.
 2. **Supabase** (`supabase_flutter`): init, sign up / in / out / session, table select / insert / update / delete with filters, realtime later, storage later. Mature official SDK.
 3. **Firebase** (`firebase_core`, auth, `cloud_firestore`): needs `flutterfire configure` on the developer's machine, so the studio generates `firebase_options.dart` placeholders and a README step; Run on web works after configuration. Heavier: do after Supabase.
 4. **Convex**: no official Dart SDK; community packages exist (`dartvex`, `convex_dart`, `convex_flutter` via Rust FFI) with different trade-offs. Start from Convex's HTTP API through the REST connection, and revisit a package once one is clearly maintained.

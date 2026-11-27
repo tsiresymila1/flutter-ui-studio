@@ -139,6 +139,7 @@ describe("flow editor", () => {
 
 describe("node form (Radix selects)", () => {
   const ctx = (event: FlowCtx["event"] = null): FlowCtx => ({
+    connections: [],
     variables: variablesOf(doc()),
     screens: [{ id: "scr_details", name: "Details" }],
     functionNames: ["load"],

@@ -26,6 +26,7 @@ import {
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
 import { dependenciesOf } from "./dependencies";
+import { connectionProblems } from "./connections";
 import { customWidgetDefinitionProblems, customWidgetNodeProblems, customWidgetsOf } from "./custom-widgets";
 import { nodeFlowError, scaffoldFlowError } from "./flows";
 import { routingProblems } from "./routing";
@@ -161,6 +162,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
   });
   customWidgetsOf(doc).forEach((w, i) => claim(w.id, `customWidgets[${i}].id`));
   issues.push(...customWidgetDefinitionProblems(doc));
+  issues.push(...connectionProblems(doc));
   const packageNames = new Set<string>();
   dependenciesOf(doc).forEach((d, i) => {
     if (packageNames.has(d.name)) issues.push({ path: `dependencies[${i}].name`, message: `package "${d.name}" is listed twice` });

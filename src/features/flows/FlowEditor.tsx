@@ -31,6 +31,8 @@ import {
   portsOf,
   removeNode,
   updateBody,
+  connectionsOf,
+  type ProjectDocument,
   type FlowAction,
   type FlowPort,
   type FlowValueType,
@@ -62,7 +64,7 @@ function outputsBefore(flow: FlowAction, target: string): OperandScope["outputs"
     if (from && edge.port === "next") {
       const b = from.body;
       if (b.type === "call" && b.output) found.unshift({ name: b.output.name, type: b.output.type });
-      if (b.type === "http") {
+      if (b.type === "http" || b.type === "endpoint") {
         if (b.status) found.unshift({ name: b.status.name, type: "int" });
         if (b.output) found.unshift({ name: b.output.name, type: "string" });
       }
@@ -71,6 +73,12 @@ function outputsBefore(flow: FlowAction, target: string): OperandScope["outputs"
   }
   return found;
 }
+
+/** The first endpoint of the project, for a new endpoint block. */
+const firstEndpoint = (doc: ProjectDocument) => {
+  for (const c of connectionsOf(doc)) if (c.endpoints[0]) return { connectionId: c.id, endpointId: c.endpoints[0].id, inputs: c.endpoints[0].inputs };
+  return undefined;
+};
 
 function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flow: FlowAction; event: FlowValueType | null; eventLabel: string; title: string; onChange: (next: FlowAction) => string | null; onClose: () => void }) {
   const doc = useEditorStore(selectDoc);
@@ -84,7 +92,7 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
 
   const functionNames = useMemo(() => [...new Set([...functionsOf(doc).map((f) => f.name), ...callCounts(doc).keys()])].sort(), [doc]);
   const declared = useMemo(() => Object.fromEntries(functionsOf(doc).filter((f) => f.params).map((f) => [f.name, f])), [doc]);
-  const ctx: FlowCtx = useMemo(() => ({ variables, screens: doc.screens.map((s) => ({ id: s.id, name: s.name, route: s.route })), functionNames, declared, event }), [variables, doc.screens, functionNames, declared, event]);
+  const ctx: FlowCtx = useMemo(() => ({ variables, screens: doc.screens.map((s) => ({ id: s.id, name: s.name, route: s.route })), functionNames, declared, event, connections: connectionsOf(doc) }), [variables, doc, functionNames, declared, event]);
 
   const apply = useCallback(
     (result: { flow: FlowAction; error?: undefined } | { error: string } | FlowAction) => {
@@ -105,12 +113,12 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
       ALL_KINDS.map((kind) => ({
         kind,
         disabled:
-          (kind === "parseJson" || kind === "jsonGet") && !variables.some((v) => v.type === "json") ? "Create a JSON variable in the Logic tab first" : kind === "jsonGet" && !variables.some((v) => v.type !== "json") ? "Create a text, number or yes/no variable to fill first" : kind === "update" && variables.filter((v) => v.type !== "json").length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : undefined,
+          (kind === "parseJson" || kind === "jsonGet") && !variables.some((v) => v.type === "json") ? "Create a JSON variable in the Logic tab first" : kind === "jsonGet" && !variables.some((v) => v.type !== "json") ? "Create a text, number or yes/no variable to fill first" : kind === "update" && variables.filter((v) => v.type !== "json").length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : kind === "endpoint" && !firstEndpoint(doc) ? "Add a connection with an endpoint in the Logic tab first" : undefined,
       })),
-    [variables, doc.screens.length],
+    [variables, doc],
   );
 
-  const bodyFor = useCallback((kind: NodeKind): NodeBody | null => defaultBody(kind, { variableId: variables.find((v) => v.type !== "json")?.id, screenId: doc.screens[0]?.id, jsonVariableId: variables.find((v) => v.type === "json")?.id, scalarVariableId: variables.find((v) => v.type !== "json")?.id }), [variables, doc.screens]);
+  const bodyFor = useCallback((kind: NodeKind): NodeBody | null => defaultBody(kind, { variableId: variables.find((v) => v.type !== "json")?.id, screenId: doc.screens[0]?.id, jsonVariableId: variables.find((v) => v.type === "json")?.id, scalarVariableId: variables.find((v) => v.type !== "json")?.id, endpoint: firstEndpoint(doc) }), [variables, doc]);
 
   const free = (id: string, ports: FlowPort[]) => ports.filter((p) => !flow.edges.some((e) => e.from === id && e.port === p));
 

@@ -1,5 +1,6 @@
 import { getVariable, type ScalarType, type StateVariableType, type UseOwner } from "./state";
 
+import { getConnection, getEndpoint, type EndpointInputType } from "./connections";
 import { flowStructure, type AnyFlow } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
@@ -48,13 +49,13 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
-    if (step.type === "call" || step.type === "http" || step.type === "parseJson") walkSteps(step.onError ?? [], visit);
+    if (step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "parseJson") walkSteps(step.onError ?? [], visit);
     if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
   }
 }
 
 /** Blocks that always await (the widget may be gone afterwards). */
-const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "storage", "openUrl", "copy", "share"]);
+const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "storage", "openUrl", "copy", "share"]);
 export const isAsyncBlock = (type: string): boolean => ASYNC_BLOCKS.has(type);
 
 /** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */
@@ -175,6 +176,36 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (step.body) {
           operandType(doc, step.body, scope, ctx, errors);
           if (step.method === "GET") fail("a GET request has no body");
+        }
+        const names = [step.output?.name, step.status?.name].filter((n): n is string => n !== undefined);
+        names.forEach((name, i) => {
+          const bad = functionNameError(name);
+          if (bad) fail(`output name "${name}": ${bad}`);
+          else if (RESERVED_OUTPUT_NAMES.has(name)) fail(`"${name}" is reserved in generated flows`);
+          else if (scope.outputs.has(name) || names.indexOf(name) !== i) fail(`output "${name}" is already defined`);
+        });
+        if (step.onError) sub(step.onError);
+        if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, "string");
+        if (step.status && !functionNameError(step.status.name)) scope.outputs.set(step.status.name, "int");
+        break;
+      }
+      case "endpoint": {
+        const connection = getConnection(doc, step.connectionId);
+        const endpoint = getEndpoint(doc, step.connectionId, step.endpointId);
+        if (!connection) fail("the connection does not exist");
+        else if (!endpoint) fail(`the connection "${connection.name}" has no such endpoint`);
+        else {
+          for (const input of endpoint.inputs) {
+            const arg = step.args[input.name];
+            if (!arg) {
+              fail(`"${input.name}" needs a value`);
+              continue;
+            }
+            const t = operandType(doc, arg, scope, ctx, errors);
+            const wants: Record<EndpointInputType, (t: StateVariableType) => boolean> = { string: () => true, number: numeric, bool: (x) => x === "bool" };
+            if (t && !wants[input.type](t)) fail(`"${input.name}" must be ${input.type === "bool" ? "yes/no" : input.type}, but it is a ${t}`);
+          }
+          for (const name of Object.keys(step.args)) if (!endpoint.inputs.some((i) => i.name === name)) fail(`"${name}" is not an input of ${endpoint.name}`);
         }
         const names = [step.output?.name, step.status?.name].filter((n): n is string => n !== undefined);
         names.forEach((name, i) => {

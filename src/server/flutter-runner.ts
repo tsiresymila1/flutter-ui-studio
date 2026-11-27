@@ -14,6 +14,22 @@ import path from "node:path";
 export type RunStatus = "idle" | "setting-up" | "starting" | "ready" | "restarting" | "error";
 export type RunState = { status: RunStatus; url: string | null; log: string[]; error: string | null; flutter: string | null };
 export type RunFile = { path: string; content?: string; base64?: string };
+/** Values for `--dart-define` (secret headers of the connections). Held in memory only. */
+export type RunEnv = Record<string, string>;
+const ENV_KEY = /^[A-Z][A-Z0-9_]{0,79}$/;
+/** The env of a request, or `null` when it is malformed. */
+export function parseEnv(value: unknown): RunEnv | null {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > 40) return null;
+  const out: RunEnv = {};
+  for (const [k, v] of entries) {
+    if (!ENV_KEY.test(k) || typeof v !== "string" || v.length > 2000 || /[\0\r\n]/.test(v)) return null;
+    out[k] = v;
+  }
+  return out;
+}
 
 const MAX_FILES = 400;
 const MAX_BYTES = 40 * 1024 * 1024;
@@ -25,6 +41,8 @@ type Runner = {
   proc: ChildProcessWithoutNullStreams | null;
   dir: string | null;
   pubspecHash: string;
+  /** Hash of the `--dart-define` values the app was started with: a change needs a full restart (they are compile-time constants). */
+  envHash: string;
   busy: Promise<void>;
 };
 const runner: Runner = ((globalThis as { __flutterRunner?: Runner }).__flutterRunner ??= {
@@ -32,6 +50,7 @@ const runner: Runner = ((globalThis as { __flutterRunner?: Runner }).__flutterRu
   proc: null,
   dir: null,
   pubspecHash: "",
+  envHash: "",
   busy: Promise.resolve(),
 });
 
@@ -174,15 +193,15 @@ function attach(proc: ChildProcessWithoutNullStreams, port: number): void {
   });
 }
 
-async function start(dir: string): Promise<void> {
+async function start(dir: string, env: RunEnv): Promise<void> {
   const port = await freePort();
   runner.state = { ...runner.state, status: "starting", url: null, error: null };
-  const proc = spawn(flutterBin(), ["run", "-d", "web-server", "--web-hostname", "localhost", "--web-port", String(port), "--no-pub"], { cwd: dir, env: process.env });
+  const proc = spawn(flutterBin(), ["run", "-d", "web-server", "--web-hostname", "localhost", "--web-port", String(port), "--no-pub", ...Object.entries(env).map(([k, v]) => `--dart-define=${k}=${v}`)], { cwd: dir, env: process.env });
   runner.proc = proc;
   attach(proc, port);
 }
 
-async function runExclusive(files: RunFile[], projectKey: string): Promise<void> {
+async function runExclusive(files: RunFile[], projectKey: string, env: RunEnv): Promise<void> {
   if (files.length > MAX_FILES) throw new Error("Too many files");
   let total = 0;
   for (const f of files) total += (f.content?.length ?? 0) + (f.base64?.length ?? 0);
@@ -195,8 +214,9 @@ async function runExclusive(files: RunFile[], projectKey: string): Promise<void>
   const changed = await writeProject(dir, files);
   const pubspec = files.find((f) => f.path === "pubspec.yaml")?.content ?? "";
   const pubHash = createHash("sha1").update(pubspec).digest("hex");
+  const envHash = createHash("sha1").update(JSON.stringify(Object.entries(env).sort())).digest("hex");
 
-  if (runner.proc && sameProject && pubHash === runner.pubspecHash) {
+  if (runner.proc && sameProject && pubHash === runner.pubspecHash && envHash === runner.envHash) {
     // Same dependencies: hot restart the running app (a restart, not a reload: state classes and routes may have changed).
     if (changed.length === 0) return; // identical project: nothing to apply
     runner.state = { ...runner.state, status: "restarting", error: null };
@@ -222,12 +242,13 @@ async function runExclusive(files: RunFile[], projectKey: string): Promise<void>
     return;
   }
   runner.pubspecHash = pubHash;
-  await start(dir);
+  runner.envHash = envHash;
+  await start(dir, env);
 }
 
 /** Writes the project and (re)starts or hot-restarts the app. Calls are queued so two saves never overlap. */
-export function run(files: RunFile[], projectKey: string): Promise<void> {
-  runner.busy = runner.busy.then(() => runExclusive(files, projectKey)).catch((e: unknown) => {
+export function run(files: RunFile[], projectKey: string, env: RunEnv = {}): Promise<void> {
+  runner.busy = runner.busy.then(() => runExclusive(files, projectKey, env)).catch((e: unknown) => {
     runner.state = { ...runner.state, status: "error", error: e instanceof Error ? e.message : String(e) };
   });
   return runner.busy;

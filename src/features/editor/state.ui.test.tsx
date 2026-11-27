@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addFunction, addVariable, setNodeProp } from "@/core/commands";
 import { createSampleProject, functionsOf, locateNodeInProject, variablesOf } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
@@ -220,5 +220,43 @@ describe("Function signature editor", () => {
 
     fireEvent.click(screen.getByLabelText("Infer parameters from calls"));
     expect(functionsOf(doc())[0].params).toBeUndefined();
+  });
+});
+
+describe("Connections section", () => {
+  beforeEach(() => {
+    act(() => store().loadProject(createShowcaseProject()));
+    const memory = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v), removeItem: (k: string) => void memory.delete(k) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("adds a connection, a secret header (value kept in the browser only) and an endpoint with an input", () => {
+    render(<StatePanel />);
+    fireEvent.change(screen.getByLabelText("Connection name"), { target: { value: "api" } });
+    fireEvent.change(screen.getByLabelText("Base URL"), { target: { value: "https://api.test/v1" } });
+    fireEvent.click(screen.getByLabelText("Add connection"));
+    expect(doc().connections?.[0]).toMatchObject({ name: "api", baseUrl: "https://api.test/v1" });
+
+    fireEvent.change(screen.getByLabelText("New header of api"), { target: { value: "Authorization" } });
+    fireEvent.click(screen.getByLabelText("Add header to api"));
+    fireEvent.click(screen.getByLabelText("Authorization is secret"));
+    expect(doc().connections?.[0].headers).toEqual([{ name: "Authorization", secret: true }]);
+    fireEvent.change(screen.getByLabelText("Secret value of Authorization"), { target: { value: "Bearer abc" } });
+    expect(JSON.stringify(doc())).not.toContain("Bearer abc");
+    expect(localStorage.getItem(`studio.secrets.${doc().id}`)).toContain("API_AUTHORIZATION");
+
+    fireEvent.change(screen.getByLabelText("New endpoint of api"), { target: { value: "getUser" } });
+    fireEvent.change(screen.getByLabelText("Path of the new endpoint of api"), { target: { value: "/users/{id}" } });
+    fireEvent.click(screen.getByLabelText("Add endpoint to api"));
+    expect(screen.getByRole("alert").textContent).toMatch(/no input/);
+    fireEvent.change(screen.getByLabelText("Path of the new endpoint of api"), { target: { value: "/users" } });
+    fireEvent.click(screen.getByLabelText("Add endpoint to api"));
+    fireEvent.change(screen.getByLabelText("New input of getUser"), { target: { value: "limit" } });
+    fireEvent.click(screen.getByLabelText("Add input to getUser"));
+    expect(doc().connections?.[0].endpoints[0]).toMatchObject({ name: "getUser", method: "GET", path: "/users", inputs: [{ name: "limit", type: "string" }] });
+
+    fireEvent.click(screen.getByLabelText("Remove connection api"));
+    expect(doc().connections).toBeUndefined();
   });
 });
