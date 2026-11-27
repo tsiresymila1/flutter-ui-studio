@@ -10,6 +10,7 @@ export const ID_PREFIXES = {
   variable: "var",
   function: "fn",
   guard: "grd",
+  customWidget: "cwd",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

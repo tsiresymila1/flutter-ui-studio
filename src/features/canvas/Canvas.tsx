@@ -150,6 +150,7 @@ export function Canvas() {
           assets: doc.assets,
           item: routeItem,
           variables: doc.state?.variables,
+          customWidgets: doc.customWidgets,
         },
       ),
     [
@@ -162,6 +163,7 @@ export function Canvas() {
       doc.assets,
       routeItem,
       doc.state?.variables,
+      doc.customWidgets,
     ],
   );
 

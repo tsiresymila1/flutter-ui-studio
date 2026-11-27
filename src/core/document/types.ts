@@ -2,6 +2,7 @@ import type { PropsMap, WidgetType } from "./props";
 import type { ScaffoldConfig } from "./scaffold";
 import type { FunctionDefinition } from "./functions";
 import type { DependencyDefinition } from "./dependencies";
+import type { CustomWidgetDefinition } from "./custom-widgets";
 import type { StateDefinition } from "./state";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
@@ -111,6 +112,8 @@ export type ProjectDocument = {
   state?: StateDefinition;
   /** Functions that `call` actions can run, with Dart bodies (exported per feature). */
   functions?: FunctionDefinition[];
+  /** Widgets written in Dart with typed props, placed like built-in ones (exported to `lib/shared/widgets/custom/`). */
+  customWidgets?: CustomWidgetDefinition[];
   /** pub.dev packages with version constraints, written into `pubspec.yaml` (and installed by Run). */
   dependencies?: DependencyDefinition[];
   /** Route guards, 404 and error screens (exported into the router). */

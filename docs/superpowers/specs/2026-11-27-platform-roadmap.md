@@ -22,8 +22,9 @@ Typing `#` in any text field that accepts values (Text content, button label, sn
 ## Phase B: code you write once and reuse (no backend)
 Today: functions with Dart bodies (per feature, imports allowed). Next:
 1. *(done)* **Dependencies panel** (Logic tab, "Packages"): the project's pub packages with version constraints (`http: ^1.2.0`), shown in `pubspec.yaml`, used by Run (a change triggers `pub get` and a full restart, already how the runners behave). Validation: package name syntax; optional lookup against pub.dev later.
-2. **Custom functions library**: typed parameters and return type, doc comment, imports; listed once, callable from any flow (*Call function* picks from the list, arguments typed), shared across features (`lib/shared/functions/`). Existing functions migrate unchanged.
-3. **Custom widgets**: a Dart `build` body and typed props (string/int/double/bool/color/widget slot), imports, and packages. The canvas shows a named placeholder box with the props you set; export writes `lib/shared/widgets/custom/<name>.dart` and the used packages. Widgets in this library can be placed like built-in ones and take actions as parameters.
+2. *(done)* **Custom functions library**: typed parameters and return type, doc comment, imports; listed once, callable from any flow (*Call function* picks from the list, arguments typed), shared across features (`lib/shared/functions/`). Existing functions migrate unchanged.
+3. *(done)* **Custom widgets**: a Dart `build` body and typed props (string/int/double/bool/color/widget slot), imports, and packages. The canvas shows a named placeholder box with the props you set; export writes `lib/shared/widgets/custom/<name>.dart` and the used packages. Widgets in this library can be placed like built-in ones and take actions as parameters.
+- **Built (B2, B3):** see `docs/USER_GUIDE.md` and `docs/DART_CODEGEN.md`. Not built yet: custom-widget props that take an **action**, and moving functions to `lib/shared/functions/` (they still export per feature, or to the shared actions file when several screens call them).
 - Risk: arbitrary Dart can break the build; diagnostics come from `flutter analyze` through Run (surface compile errors in the panel, see Phase E).
 - Size: 3 to 4 days.
 

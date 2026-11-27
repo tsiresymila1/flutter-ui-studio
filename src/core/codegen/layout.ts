@@ -22,6 +22,8 @@ export function featureNames(screens: ReadonlyMap<string, string>): Map<string, 
 
 export const screenPath = (feature: string, className: string): string => `lib/features/${feature}/presentation/${toSnakeCase(className)}.dart`;
 export const componentPath = (className: string): string => `lib/shared/widgets/${toSnakeCase(className)}.dart`;
+/** `lib/shared/widgets/custom/<name>.dart`: one custom widget (written in the studio). */
+export const customWidgetPath = (className: string): string => `lib/shared/widgets/custom/${toSnakeCase(className)}.dart`;
 export const featureStatePath = (feature: string): string => `lib/features/${feature}/application/${feature}_state.dart`;
 export const featureActionsPath = (feature: string): string => `lib/features/${feature}/application/${feature}_actions.dart`;
 

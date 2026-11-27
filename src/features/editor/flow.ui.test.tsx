@@ -142,6 +142,7 @@ describe("node form (Radix selects)", () => {
     variables: variablesOf(doc()),
     screens: [{ id: "scr_details", name: "Details" }],
     functionNames: ["load"],
+    declared: {},
     event,
   });
   const form = (body: NodeBody, onChange: (b: NodeBody) => void, event: FlowCtx["event"] = null, outputs: { name: string; type: "int" }[] = []) =>

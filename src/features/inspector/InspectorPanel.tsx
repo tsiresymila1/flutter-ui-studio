@@ -37,6 +37,7 @@ import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { SimpleSelect } from "@/components/ui/select";
+import { CustomWidgetInspector } from "@/features/custom-widgets/CustomWidgetInspector";
 import { NothingSelected, ScreenInspector } from "./ScreenInspector";
 import { InstanceContent } from "./InstanceContent";
 import { SlotMenu } from "./SlotMenu";
@@ -177,6 +178,10 @@ export function InspectorPanel() {
         </EmptyState>
       </div>
     );
+  }
+
+  if (node.type === "CustomWidget") {
+    return <CustomWidgetInspector key={node.id} doc={doc} node={node} />;
   }
 
   if (node.type === "ComponentInstance") {

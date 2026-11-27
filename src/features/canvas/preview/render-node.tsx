@@ -16,6 +16,9 @@ import {
   type Radius,
   type TextStyleProps,
   type StateVariable,
+  type CustomWidgetDefinition,
+  customSlotBlocks,
+  customNodeValue,
   type ThemeDefinition,
   type WidgetNode,
 } from "@/core/document";
@@ -34,6 +37,8 @@ export type RenderContext = {
   item?: Readonly<Record<string, string>>;
   /** State variables: bound widgets show their initial value and `{{state.x}}` is filled in. */
   variables?: readonly StateVariable[];
+  /** Custom widget definitions: an instance is drawn as a named box with its props. */
+  customWidgets?: readonly CustomWidgetDefinition[];
 };
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
@@ -921,6 +926,50 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
               {renderNode(child, childConstraints(node, child, c), p.data && i >= 0 ? { ...ctx, item: dataRow(p.data, i) } : ctx)}
             </div>
           ))}
+        </div>
+      );
+    }
+
+    case "CustomWidget": {
+      const def = ctx.customWidgets?.find((w) => w.id === node.props.widgetId);
+      if (!def) {
+        return (
+          <div key={node.id} {...attrs} title="Missing custom widget definition" style={{ ...BASE, ...hidden, padding: "6px 8px", border: "1px dashed #e5484d", color: "#e5484d", background: "rgba(229,72,77,.08)", fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
+            Missing custom widget
+          </div>
+        );
+      }
+      const accent = "#7c6cf0";
+      const values = def.props.filter((p) => p.type !== "widget");
+      const slots = def.props.filter((p) => p.type === "widget");
+      return (
+        <div
+          key={node.id}
+          {...attrs}
+          title={`Custom widget ${def.name}`}
+          style={{ ...BASE, ...hidden, display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 96, border: `1px dashed ${accent}`, borderRadius: 6, background: "rgba(124,108,240,.08)", color: ctx.scheme.onSurface, fontFamily: "ui-monospace, monospace", fontSize: 11, width: c.tightW ? "100%" : "fit-content" }}
+        >
+          <div style={{ color: accent, fontWeight: 600 }}>{def.name}</div>
+          {values.map((p) => {
+            const value = customNodeValue(node, p);
+            return (
+              <div key={p.key} style={{ display: "flex", alignItems: "center", gap: 4, opacity: 0.85 }}>
+                <span>{p.label ?? p.key}:</span>
+                {p.type === "color" && <span style={{ width: 10, height: 10, borderRadius: 2, background: String(value), border: "1px solid rgba(0,0,0,.25)" }} />}
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 160 }}>{String(value)}</span>
+              </div>
+            );
+          })}
+          {slots.map((p) => {
+            const block = customSlotBlocks(node).find((b) => b.props.slot === p.key);
+            const child = block?.children[0];
+            return (
+              <div key={p.key} {...(block ? common(block) : {})} style={{ display: "flex", flexDirection: "column", gap: 2, padding: 4, border: "1px dashed rgba(124,108,240,.55)", borderRadius: 4, minHeight: 24 }}>
+                <span style={{ color: accent, opacity: 0.8 }}>{p.label ?? p.key}</span>
+                {child ? renderNode(child, { boundedW: false, boundedH: false }, ctx) : <span style={{ opacity: 0.55 }}>empty · drop a widget here</span>}
+              </div>
+            );
+          })}
         </div>
       );
     }

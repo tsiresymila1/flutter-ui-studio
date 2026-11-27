@@ -26,6 +26,7 @@ import {
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
 import { dependenciesOf } from "./dependencies";
+import { customWidgetDefinitionProblems, customWidgetNodeProblems, customWidgetsOf } from "./custom-widgets";
 import { nodeFlowError, scaffoldFlowError } from "./flows";
 import { routingProblems } from "./routing";
 import { actionVariableUses, getVariable, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
@@ -158,6 +159,8 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     const bodyError = functionBodyError(f.body);
     if (bodyError) issues.push({ path: `functions[${i}].body`, message: `function "${f.name}": ${bodyError}` });
   });
+  customWidgetsOf(doc).forEach((w, i) => claim(w.id, `customWidgets[${i}].id`));
+  issues.push(...customWidgetDefinitionProblems(doc));
   const packageNames = new Set<string>();
   dependenciesOf(doc).forEach((d, i) => {
     if (packageNames.has(d.name)) issues.push({ path: `dependencies[${i}].name`, message: `package "${d.name}" is listed twice` });
@@ -259,6 +262,9 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         }
         if (node.type === "ComponentInstance") {
           validateInstance(doc, node, where, issues);
+        }
+        if (node.type === "CustomWidget") {
+          for (const message of customWidgetNodeProblems(doc, node)) issues.push({ path: where, message });
         }
         const refs = nodeReferences(node);
         refs.colorTokenIds.forEach((id) => {

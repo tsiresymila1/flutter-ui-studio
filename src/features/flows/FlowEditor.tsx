@@ -83,7 +83,8 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
   const linked = useMemo(() => new Set(flow.nodes.map((n) => n.id).filter((id) => !structure.orphans.includes(id))), [flow, structure]);
 
   const functionNames = useMemo(() => [...new Set([...functionsOf(doc).map((f) => f.name), ...callCounts(doc).keys()])].sort(), [doc]);
-  const ctx: FlowCtx = useMemo(() => ({ variables, screens: doc.screens.map((s) => ({ id: s.id, name: s.name, route: s.route })), functionNames, event }), [variables, doc.screens, functionNames, event]);
+  const declared = useMemo(() => Object.fromEntries(functionsOf(doc).filter((f) => f.params).map((f) => [f.name, f])), [doc]);
+  const ctx: FlowCtx = useMemo(() => ({ variables, screens: doc.screens.map((s) => ({ id: s.id, name: s.name, route: s.route })), functionNames, declared, event }), [variables, doc.screens, functionNames, declared, event]);
 
   const apply = useCallback(
     (result: { flow: FlowAction; error?: undefined } | { error: string } | FlowAction) => {

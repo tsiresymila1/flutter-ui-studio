@@ -330,6 +330,11 @@ export const gridViewPropsSchema = z.strictObject({
 export const jsonValueSchema = z.json() as unknown as z.ZodType<unknown>;
 /** Direct child of a component instance: the widgets it contains go into the component's named slot `slot`. */
 export const slotContentPropsSchema = z.strictObject({ slot: z.string().min(1) });
+/** An instance of a custom widget: `values` are its non-widget props; widget props are `SlotContent` children. */
+export const customWidgetPropsSchema = z.strictObject({
+  widgetId: z.string().min(1),
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+});
 export const componentInstancePropsSchema = z.strictObject({
   componentId: z.string().min(1),
   /** Keyed by `ComponentDefinition.exposedProps[].key`. Validated against the target prop at layer 3. */
@@ -376,6 +381,7 @@ export const propsSchemas = {
   GridView: gridViewPropsSchema,
   ComponentInstance: componentInstancePropsSchema,
   SlotContent: slotContentPropsSchema,
+  CustomWidget: customWidgetPropsSchema,
 } as const;
 
 export type WidgetType = keyof typeof propsSchemas;

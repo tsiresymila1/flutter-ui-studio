@@ -20,6 +20,8 @@ import {
   defaultSlotChildren,
   slotCandidateError,
   slotContents,
+  customSlotBlocks,
+  getCustomWidget,
   slotKeyError,
   slotNodeIds,
   walkNodes,
@@ -480,6 +482,13 @@ export function removeComponentSlot(doc: ProjectDocument, componentId: string, k
 /** Creates the (empty) content block of a named slot inside an instance, ready to receive widgets. */
 export function addSlotContent(doc: ProjectDocument, instanceId: string, slotKey: string): CommandResult {
   const loc = locateNodeInProject(doc, instanceId);
+  if (loc?.node.type === "CustomWidget") {
+    const def = getCustomWidget(doc, loc.node.props.widgetId);
+    if (!def?.props.some((p) => p.type === "widget" && p.key === slotKey)) return fail("not-found", `"${def?.name ?? "This widget"}" has no widget prop "${slotKey}"`);
+    if (customSlotBlocks(loc.node).some((c) => c.props.slot === slotKey)) return fail("invalid-props", `"${slotKey}" already has a content block`);
+    const custom: WidgetNode = { id: createId("node"), type: "SlotContent", props: { slot: slotKey }, children: [] };
+    return succeed(produce(doc, (d) => void locateNodeInProject(d, instanceId)?.node.children.push(custom)), { label: `Add ${slotKey} content`, selectNodeId: custom.id });
+  }
   if (!loc || loc.node.type !== "ComponentInstance") return fail("not-found", `Instance ${instanceId} not found`);
   const component = getComponent(doc, loc.node.props.componentId);
   if (!component?.slots?.some((s) => s.key === slotKey)) return fail("not-found", `"${component?.name ?? "This component"}" has no slot "${slotKey}"`);

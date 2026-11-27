@@ -2,6 +2,7 @@ import { z } from "zod";
 import { scaffoldSchema } from "./scaffold";
 import { functionsSchema } from "./functions";
 import { dependenciesSchema } from "./dependencies";
+import { customWidgetsSchema } from "./custom-widgets";
 import { routingSchema } from "./routing";
 import { stateSchema } from "./state";
 import { CURRENT_SCHEMA_VERSION } from "./types";
@@ -46,6 +47,7 @@ export const projectStructureSchema = z.strictObject({
   state: stateSchema.optional(),
   functions: functionsSchema.optional(),
   dependencies: dependenciesSchema.optional(),
+  customWidgets: customWidgetsSchema.optional(),
   routing: routingSchema.optional(),
   screens: z.array(
     z.strictObject({

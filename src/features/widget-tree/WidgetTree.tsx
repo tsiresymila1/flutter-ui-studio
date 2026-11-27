@@ -12,6 +12,7 @@ import { describeNode, flattenVisible, navigateTree, nodeHint } from "./tree-uti
 export function WidgetTree() {
   const screen = useActiveRoot();
   const components = useEditorStore(selectDoc).components;
+  const customWidgets = useEditorStore(selectDoc).customWidgets;
   const selectedId = useEditorStore((s) => s.selectedNodeId);
   const hoveredId = useEditorStore((s) => s.hoveredNodeId);
   const select = useEditorStore((s) => s.select);
@@ -137,7 +138,7 @@ export function WidgetTree() {
           depth={depth}
           hasChildren={hasChildren}
           expanded={expanded}
-          name={describeNode(node, components)}
+          name={describeNode(node, components, customWidgets)}
           slotLabel={node.id === screen.slotNodeId ? "slot" : (screen.slots?.find((s) => s.nodeId === node.id)?.key ?? null)}
           selected={node.id === selectedId}
           hovered={node.id === hoveredId}

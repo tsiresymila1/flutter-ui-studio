@@ -1,6 +1,6 @@
-import { createInstanceNode, insertNode, type Command, type CommandResult } from "@/core/commands";
+import { createCustomWidgetNode, createInstanceNode, insertNode, type Command, type CommandResult } from "@/core/commands";
 import { dropCommand, type DragSubject } from "@/features/widget-library/drop";
-import { createWidgetNode, type WidgetType } from "@/core/document";
+import { createWidgetNode, getCustomWidget, type WidgetType } from "@/core/document";
 import { resolveInsertion } from "@/features/widget-library/insertion";
 import { activeRootNodeId, useEditorStore } from "./store";
 
@@ -21,6 +21,12 @@ export function addImage(assetId: string, targetNodeId?: string | null): Command
 /** Inserts an instance of a component with the same placement rules as widgets. */
 export function addInstance(componentId: string, targetNodeId?: string | null): CommandResult | null {
   return addNode("ComponentInstance", () => createInstanceNode(componentId), targetNodeId, true);
+}
+
+/** Inserts an instance of a custom widget with the same placement rules as widgets. */
+export function addCustomWidgetInstance(widgetId: string, targetNodeId?: string | null): CommandResult | null {
+  const def = getCustomWidget(useEditorStore.getState().history.present, widgetId);
+  return def ? addNode("CustomWidget", () => createCustomWidgetNode(def), targetNodeId, true) : null;
 }
 
 function addNode(

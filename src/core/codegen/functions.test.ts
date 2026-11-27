@@ -102,3 +102,40 @@ describe("function bodies", () => {
     expect(flat(file(doc, "lib/features/home/presentation/home_screen.dart"))).toContain("onChanged: (value) => typed(ref, value, ref.read(emailProvider), 2)");
   });
 });
+
+describe("declared signatures", () => {
+  const declare = (doc: ProjectDocument, name: string, patch: Parameters<typeof updateFunction>[2]) => ok(updateFunction(doc, doc.functions?.find((f) => f.name === name)?.id ?? "", patch));
+  const actions = (doc: ProjectDocument) => file(doc, "lib/features/home/application/home_actions.dart");
+  const errors = (doc: ProjectDocument) => generateDart(doc).diagnostics.filter((d) => d.severity === "error").map((d) => d.code);
+
+  it("exports declared parameter names, return type and a doc comment, even for a function nobody calls", () => {
+    let doc = ok(addFunction(createProject("F"), { name: "score" }));
+    doc = declare(doc, "score", { params: [{ name: "points", type: "int" }, { name: "label", type: "string" }], returns: "double", doc: "Computes a score.\nSecond line." });
+    const out = file(doc, "lib/shared/actions/shared_actions.dart") || generateDart(doc).files.map((f) => f.content).join("\n");
+    expect(flat(out)).toContain("/// Computes a score. /// Second line. double score(WidgetRef ref, int points, String label) {");
+    expect(out).toContain("return 0.0;");
+  });
+
+  it("checks a call against the declaration: count and types (an int widens to double)", () => {
+    let doc = ok(addFunction(createProject("F"), { name: "onSave" }));
+    doc = declare(doc, "onSave", { params: [{ name: "amount", type: "double" }], returns: "void" });
+    const call = (args: unknown[]) => put(doc, { ...(createWidgetNode("Button") as WidgetNode), props: { ...(createWidgetNode("Button") as { props: object }).props, onPressed: { type: "call", name: "onSave", args } } } as WidgetNode);
+    const good = call([{ type: "number", value: 5 }]);
+    expect(errors(good)).toEqual([]);
+    expect(flat(actions(good))).toContain("void onSave(WidgetRef ref, double amount)");
+    expect(errors(call([]))).toContain("codegen/call-arguments");
+    expect(errors(call([{ type: "string", value: "x" }]))).toContain("codegen/call-arguments");
+  });
+
+  it("refuses bad parameter lists and goes back to inference with null", () => {
+    const doc = ok(addFunction(createProject("F"), { name: "f" }));
+    const id = doc.functions?.[0].id ?? "";
+    for (const params of [[{ name: "ref", type: "int" }], [{ name: "a", type: "int" }, { name: "a", type: "bool" }], [{ name: "Bad", type: "int" }], [{ name: "class", type: "int" }]] as const) {
+      expect(updateFunction(doc, id, { params: [...params] }).ok).toBe(false);
+    }
+    const declared = declare(doc, "f", { params: [], returns: "void" });
+    expect(declared.functions?.[0]).toMatchObject({ params: [], returns: "void" });
+    const inferred = declare(declared, "f", { params: null, returns: null });
+    expect(inferred.functions?.[0].params).toBeUndefined();
+  });
+});

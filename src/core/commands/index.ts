@@ -8,5 +8,6 @@ export * from "./asset-commands";
 export * from "./state-commands";
 export * from "./function-commands";
 export * from "./dependency-commands";
+export * from "./custom-widget-commands";
 export * from "./body-commands";
 export * from "./routing-commands";

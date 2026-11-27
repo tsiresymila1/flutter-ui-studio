@@ -3,7 +3,40 @@ import { functionNameError } from "./values";
 import type { ProjectDocument } from "./types";
 
 /** A function an action can call, with a Dart body written in the studio. Matched to `call` actions by `name`. */
-export type FunctionDefinition = { id: string; name: string; body: string; imports?: string[] };
+export type FunctionDefinition = {
+  id: string;
+  name: string;
+  body: string;
+  imports?: string[];
+  /** Declared parameters (after `WidgetRef ref`). Absent = the signature is inferred from the call sites. */
+  params?: FunctionParam[];
+  /** Declared return type. Absent = inferred from the call sites (`void` when nothing uses a result). */
+  returns?: FunctionValueType | "void";
+  /** Doc comment written above the function in the export. */
+  doc?: string;
+};
+export const FUNCTION_VALUE_TYPES = ["string", "int", "double", "bool"] as const;
+export type FunctionValueType = (typeof FUNCTION_VALUE_TYPES)[number];
+export type FunctionParam = { name: string; type: FunctionValueType };
+export const FUNCTION_PARAM_LIMIT = 6;
+export const FUNCTION_DOC_LIMIT = 500;
+export const FUNCTION_DART_TYPES: Record<FunctionValueType, string> = { string: "String", int: "int", double: "double", bool: "bool" };
+
+const PARAM_RESERVED = new Set(["ref", "value", "context"]);
+
+/** Why `params` cannot be a parameter list, or `null`. Names are Dart identifiers, unique, and not `ref`/`value`/`context`. */
+export function functionParamsError(params: readonly FunctionParam[]): string | null {
+  if (params.length > FUNCTION_PARAM_LIMIT) return `At most ${FUNCTION_PARAM_LIMIT} parameters`;
+  const seen = new Set<string>();
+  for (const p of params) {
+    const bad = functionNameError(p.name);
+    if (bad) return `Parameter "${p.name}": ${bad}`;
+    if (PARAM_RESERVED.has(p.name)) return `Parameter "${p.name}": "${p.name}" is used by the generated code`;
+    if (seen.has(p.name)) return `Parameter "${p.name}" is listed twice`;
+    seen.add(p.name);
+  }
+  return null;
+}
 
 export const FUNCTION_BODY_LIMIT = 20_000;
 export const FUNCTION_IMPORT_LIMIT = 10;
@@ -23,6 +56,15 @@ export const functionDefinitionSchema = z.strictObject({
   id: z.string().min(1),
   name: nameSchema,
   body: z.string(),
+  params: z
+    .array(z.strictObject({ name: z.string(), type: z.enum(FUNCTION_VALUE_TYPES) }))
+    .superRefine((params, ctx) => {
+      const error = functionParamsError(params);
+      if (error) ctx.addIssue({ code: "custom", message: error });
+    })
+    .optional(),
+  returns: z.enum([...FUNCTION_VALUE_TYPES, "void"]).optional(),
+  doc: z.string().max(FUNCTION_DOC_LIMIT).optional(),
   imports: z
     .array(
       z.string().superRefine((uri, ctx) => {

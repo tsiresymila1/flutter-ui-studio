@@ -839,9 +839,22 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     propsSchema: propsSchemas.SlotContent,
     defaultProps: () => ({ slot: "" }),
     childRule: "multi",
-    allowedParents: ["ComponentInstance"],
+    allowedParents: ["ComponentInstance", "CustomWidget"],
     properties: [],
     codegenKey: "SlotContent",
+  },
+  CustomWidget: {
+    type: "CustomWidget",
+    displayName: "Custom widget",
+    category: "component",
+    description: "A widget written in Dart. Its props are edited from the inspector; widget props are filled from the layers.",
+    icon: "Code",
+    propsSchema: propsSchemas.CustomWidget,
+    defaultProps: () => ({ widgetId: "", values: {} }),
+    // Children are `SlotContent` blocks, one per widget prop (see `customWidgetNodeProblems`).
+    childRule: "multi",
+    properties: [],
+    codegenKey: "CustomWidget",
   },
   ComponentInstance: {
     type: "ComponentInstance",

@@ -5,6 +5,7 @@ import {
   defaultInitial,
   routeParams,
   type Condition,
+  type FunctionDefinition,
   type FlowValueType,
   type NodeBody,
   type Operand,
@@ -20,6 +21,8 @@ export type FlowCtx = {
   variables: StateVariable[];
   screens: { id: string; name: string; route?: string }[];
   functionNames: string[];
+  /** Functions with a declared signature, by name. */
+  declared: Record<string, FunctionDefinition>;
   event: FlowValueType | null;
 };
 
@@ -191,7 +194,12 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <Field label="Function name">
             <DraftInput label="Function name" value={body.name} mono onCommit={(name) => onChange({ ...body, name })} />
             {ctx.functionNames.length > 0 && (
-              <SimpleSelect label="Use an existing function" value="" placeholder="Use an existing function…" options={ctx.functionNames.map((n) => ({ value: n, label: n }))} onValueChange={(name) => name && onChange({ ...body, name })} />
+              <SimpleSelect label="Use an existing function" value="" placeholder="Use an existing function…" options={ctx.functionNames.map((n) => ({ value: n, label: n }))} onValueChange={(name) => name && onChange(pickFunction(body, name, ctx.declared[name]))} />
+            )}
+            {ctx.declared[body.name] && (
+              <p className="font-mono text-[11px] text-[var(--studio-muted)]">
+                ({ctx.declared[body.name].params?.map((q) => `${q.type} ${q.name}`).join(", ")}){ctx.declared[body.name].returns && ctx.declared[body.name].returns !== "void" ? ` → ${ctx.declared[body.name].returns}` : ""}
+              </p>
             )}
           </Field>
           <Field label="Arguments">
@@ -461,4 +469,10 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
     case "terminate":
       return <p className="text-xs text-[var(--studio-muted)]">Nothing after this node runs.</p>;
   }
+}
+
+/** Picks an existing function; one with declared parameters gets an empty argument of each type, ready to fill. */
+function pickFunction(body: Extract<NodeBody, { type: "call" }>, name: string, def: FunctionDefinition | undefined): NodeBody {
+  const args = def?.params?.map((p): Operand => ({ type: "value", value: p.type === "bool" ? false : p.type === "string" ? "" : 0 }));
+  return { ...body, name, ...(args ? { args } : {}) };
 }

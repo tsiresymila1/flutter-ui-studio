@@ -1,6 +1,7 @@
 import { produce } from "immer";
 import {
   collectNodeIds,
+  customWidgetNodeProblems,
   findComponentCycle,
   getComponent,
   getPathValue,
@@ -50,6 +51,10 @@ function allIds(doc: ProjectDocument): Set<string> {
 
 /** Checks that every token/asset referenced by `node` exists in `doc`. */
 export function referenceError(doc: ProjectDocument, node: WidgetNode): string | null {
+  if (node.type === "CustomWidget") {
+    const problem = customWidgetNodeProblems(doc, node)[0];
+    if (problem) return problem;
+  }
   if (node.type === "ComponentInstance") {
     const issues: { path: string; message: string }[] = [];
     validateInstance(doc, node, "node", issues);
@@ -105,7 +110,7 @@ function pruneExposures(draft: ProjectDocument, componentId: string, removedNode
 
 /** Children of an instance fill its component's content slot; whether one more fits depends on that component. */
 function instanceSlotError(doc: ProjectDocument, parent: WidgetNode, childType: string, existing: number): string | null {
-  return parent.type === "ComponentInstance" || parent.type === "SlotContent" ? placementErrorInProject(doc, parent, childType, existing) : null;
+  return parent.type === "ComponentInstance" || parent.type === "SlotContent" || parent.type === "CustomWidget" ? placementErrorInProject(doc, parent, childType, existing) : null;
 }
 
 /** Instances that hold widgets in the given slot nodes of `component` (these widgets would be orphaned if the slot went away). */

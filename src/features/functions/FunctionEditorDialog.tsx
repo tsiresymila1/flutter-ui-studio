@@ -1,17 +1,29 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { addFunction, updateFunction } from "@/core/commands";
-import { FUNCTION_IMPORT_LIMIT, functionBodyError, functionImportError, functionsOf } from "@/core/document";
+import { SimpleSelect } from "@/components/ui/select";
+import {
+  FUNCTION_IMPORT_LIMIT,
+  FUNCTION_PARAM_LIMIT,
+  FUNCTION_VALUE_TYPES,
+  functionBodyError,
+  functionImportError,
+  functionParamsError,
+  functionsOf,
+  type FunctionDefinition,
+  type FunctionParam,
+  type FunctionValueType,
+} from "@/core/document";
 import { selectDoc, useEditorStore, type EditorState } from "@/features/editor/store";
 import { useFunctionSignature } from "./useFunctionSignature";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
 
 /** Dart body editor: Monaco when it loads (CDN), a plain textarea otherwise. */
-function BodyEditor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+export function BodyEditor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   const [failed, setFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -75,7 +87,7 @@ export function FunctionEditorDialog({ name, open, onClose }: { name: string; op
               <X size={15} aria-hidden />
             </button>
           </div>
-          {def ? <Body key={def.id} id={def.id} body={def.body} imports={def.imports ?? []} run={run} onClose={onClose} /> : <Missing name={name} run={run} />}
+          {def ? <Body key={def.id} def={def} run={run} onClose={onClose} /> : <Missing name={name} run={run} />}
         </div>
       )}
     </dialog>
@@ -95,7 +107,9 @@ function Missing({ name, run }: { name: string; run: EditorState["run"] }) {
   );
 }
 
-function Body({ id, body, imports, run, onClose }: { id: string; body: string; imports: string[]; run: EditorState["run"]; onClose: () => void }) {
+function Body({ def, run, onClose }: { def: FunctionDefinition; run: EditorState["run"]; onClose: () => void }) {
+  const { id, body } = def;
+  const imports = def.imports ?? [];
   const [draft, setDraft] = useState(body);
   const [importsDraft, setImportsDraft] = useState(imports.join("\n"));
   const bodyError = functionBodyError(draft);
@@ -115,6 +129,7 @@ function Body({ id, body, imports, run, onClose }: { id: string; body: string; i
 
   return (
     <>
+      <SignatureEditor def={def} run={run} />
       <div className="min-h-0 flex-1 border-b border-[var(--studio-border)]">
         <BodyEditor value={draft} onChange={editBody} label="Function body (Dart)" />
       </div>
@@ -141,5 +156,97 @@ function Body({ id, body, imports, run, onClose }: { id: string; body: string; i
         )}
       </div>
     </>
+  );
+}
+
+const TYPE_OPTIONS = FUNCTION_VALUE_TYPES.map((t) => ({ value: t, label: t }));
+const RETURN_OPTIONS = [{ value: "", label: "Inferred" }, { value: "void", label: "void" }, ...TYPE_OPTIONS];
+
+/**
+ * Declared parameters, return type and description. Without a declaration the signature is inferred from the call sites
+ * (the line above the editor shows the result); declaring it fixes the signature and checks every call against it.
+ */
+function SignatureEditor({ def, run }: { def: FunctionDefinition; run: EditorState["run"] }) {
+  const params = def.params;
+  const [error, setError] = useState<string | null>(null);
+  const save = (patch: Parameters<typeof updateFunction>[2]) => {
+    const result = run((d) => updateFunction(d, def.id, patch));
+    setError(result.ok ? null : result.error.message);
+  };
+  const setParams = (next: FunctionParam[]) => save({ params: next });
+  const nextName = () => {
+    const taken = new Set((params ?? []).map((p) => p.name));
+    for (let i = 1; ; i += 1) if (!taken.has(`arg${i}`)) return `arg${i}`;
+  };
+  return (
+    <details className="border-b border-[var(--studio-border)] px-4 py-2 text-xs" open={params !== undefined || def.returns !== undefined || undefined}>
+      <summary className="cursor-pointer select-none text-[var(--studio-muted)]">Signature and description{params ? ` · ${params.length} parameter${params.length === 1 ? "" : "s"}` : " · inferred"}</summary>
+      <div className="mt-2 grid gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {params === undefined ? (
+            <button type="button" className="studio-btn studio-btn-border" aria-label="Declare parameters" onClick={() => setParams([])}>
+              Declare parameters
+            </button>
+          ) : (
+            <button type="button" className="studio-btn studio-btn-border" aria-label="Infer parameters from calls" onClick={() => save({ params: null, returns: null })}>
+              Infer from calls
+            </button>
+          )}
+          {params !== undefined && (
+            <div className="w-32">
+              <SimpleSelect label="Return type" value={def.returns ?? ""} options={RETURN_OPTIONS} onValueChange={(v) => save({ returns: v === "" ? null : (v as FunctionValueType | "void") })} />
+            </div>
+          )}
+        </div>
+        {params?.map((p, i) => (
+          <div key={i} className="flex items-center gap-1.5">
+            <ParamName value={p.name} label={`Parameter ${i + 1} name`} onCommit={(name) => setParams(params.map((q, j) => (j === i ? { ...q, name } : q)))} />
+            <div className="w-28 shrink-0">
+              <SimpleSelect label={`Parameter ${i + 1} type`} value={p.type} options={TYPE_OPTIONS} onValueChange={(type) => setParams(params.map((q, j) => (j === i ? { ...q, type: type as FunctionValueType } : q)))} />
+            </div>
+            <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove parameter ${i + 1}`} onClick={() => setParams(params.filter((_, j) => j !== i))}>
+              <Trash2 size={12} aria-hidden />
+            </button>
+          </div>
+        ))}
+        {params !== undefined && params.length < FUNCTION_PARAM_LIMIT && (
+          <button type="button" className="studio-btn studio-btn-border justify-self-start" aria-label="Add parameter" onClick={() => setParams([...params, { name: nextName(), type: "string" }])}>
+            <Plus size={12} aria-hidden /> Add parameter
+          </button>
+        )}
+        <label className="grid gap-1">
+          <span className="text-[var(--studio-muted)]">Description (exported as a doc comment)</span>
+          <textarea rows={2} className="studio-input text-xs" value={def.doc ?? ""} onChange={(e) => save({ doc: e.target.value })} />
+        </label>
+        {error && (
+          <p role="alert" style={{ color: "var(--studio-danger)" }}>
+            {error}
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Commits on blur/Enter: a half-typed name is not a valid identifier yet. */
+function ParamName({ value, label, onCommit }: { value: string; label: string; onCommit: (name: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const finish = () => {
+    if (draft !== null && draft !== value) onCommit(draft);
+    setDraft(null);
+  };
+  return (
+    <input
+      className="studio-input min-w-0 flex-1 font-mono"
+      aria-label={label}
+      aria-invalid={draft !== null && functionParamsError([{ name: draft, type: "string" }]) !== null ? true : undefined}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={finish}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setDraft(null);
+      }}
+    />
   );
 }

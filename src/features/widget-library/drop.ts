@@ -1,11 +1,12 @@
-import { createInstanceNode, insertNode, moveNode, type CommandResult } from "@/core/commands";
-import { createWidgetNode, locateNodeInProject, type ProjectDocument, type WidgetType } from "@/core/document";
+import { createCustomWidgetNode, createInstanceNode, insertNode, moveNode, type CommandResult } from "@/core/commands";
+import { createWidgetNode, getCustomWidget, locateNodeInProject, type ProjectDocument, type WidgetType } from "@/core/document";
 
 /** What is being dragged: a new widget, a new component instance, or an existing node. */
 export type DragSubject =
   /** `props` are merged over the widget's defaults (e.g. an Image created from an asset). */
   | { kind: "widget"; type: WidgetType; props?: Record<string, unknown> }
   | { kind: "component"; componentId: string }
+  | { kind: "customWidget"; widgetId: string }
   | { kind: "node"; nodeId: string };
 
 /** Where the pointer is relative to the drop target: its top/left edge, its body, or its bottom/right edge. */
@@ -23,6 +24,10 @@ type Candidate = { parentId: string; index: number; placement: DropPlacement };
 export function dropCommand(subject: DragSubject, parentId: string, index: number): (doc: ProjectDocument) => CommandResult {
   return (doc) => {
     if (subject.kind === "node") return moveNode(doc, { nodeId: subject.nodeId, newParentId: parentId, index });
+    if (subject.kind === "customWidget") {
+      const def = getCustomWidget(doc, subject.widgetId);
+      return def ? insertNode(doc, { parentId, node: createCustomWidgetNode(def), index }) : { ok: false, error: { code: "not-found", message: "Custom widget not found" } };
+    }
     const created = subject.kind === "widget" ? createWidgetNode(subject.type) : createInstanceNode(subject.componentId);
     const node = subject.kind === "widget" && subject.props && created.type !== "Unsupported" ? ({ ...created, props: { ...created.props, ...subject.props } } as typeof created) : created;
     return insertNode(doc, { parentId, node, index });

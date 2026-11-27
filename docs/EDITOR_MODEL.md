@@ -212,6 +212,8 @@ New widgets `ListTile` and `Slider` (Slider refinements mirror Flutter's asserts
 ## Content slots and variants
 `ComponentDefinition.slotNodeId` (a container node of the component) and `variants: [{ key, name, values }]` are optional and additive; `ComponentInstanceProps.variant` selects one. An instance may have `children`: they fill the slot (`expandInstances`/`materializeInstance`), checked with the slot node's own placement rules (`placementErrorInProject`). Value precedence: definition < variant < instance override. Variant `key` is lowerCamelCase (Dart named constructor); values are validated like overrides and cannot be color roles.
 
+`CustomWidget` (custom widgets, see `custom-widgets.ts`): `props: { widgetId, values: Record<string, string | number | boolean> }`, children are `SlotContent` blocks only, one per `widget`-type prop of the definition (`customWidgetNodeProblems`). Commands: `addCustomWidget`, `updateCustomWidget` (props edits migrate instances: stale values and slots are dropped, new slots added), `renameCustomWidget`, `deleteCustomWidget` (refused while used), `createCustomWidgetNode`, `setCustomWidgetValue`, and `addSlotContent` for a custom instance.
+
 ## Color roles and assets
 `ColorValue` is `{ hex } | { tokenId } | { role }`; `role` is one of `COLOR_ROLES` (Material 3 `ColorScheme` fields) and resolves through the canvas scheme (`resolveColorHex(color, theme, scheme)`). Assets are metadata in `document.assets` (`addAsset`/`renameAsset`/`deleteAsset`); bytes live in the `AssetStore` (IndexedDB database `flutter-ui-studio-assets`, key `projectId/assetId`). `Image` props: `asset` xor `url`, `fit`, `width`, `height`, `borderRadius`, `semanticLabel`; `asset` is a reference checked like tokens.
 

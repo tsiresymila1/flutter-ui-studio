@@ -28,6 +28,7 @@ import { ClearButton, TextControl } from "@/features/inspector/controls";
 import { ControlField } from "@/features/inspector/control-field";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { EmptyState, PanelHeader } from "@/shared/ui";
+import { CustomWidgetsSection } from "@/features/custom-widgets/CustomWidgetsSection";
 
 /** Why the current selection cannot become a component, or `null` when it can. */
 export function createComponentBlocker(doc: ProjectDocument, selectedId: string | null): string | null {
@@ -74,9 +75,11 @@ export function ComponentsPanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {doc.components.length === 0 ? (
-          <EmptyState icon={Component} title="No components yet">
-            Select a widget, then choose “From selection” to make it reusable. Expose properties to make it configurable.
-          </EmptyState>
+          <div className="h-44">
+            <EmptyState icon={Component} title="No components yet">
+              Select a widget, then choose “From selection” to make it reusable. Expose properties to make it configurable.
+            </EmptyState>
+          </div>
         ) : (
           <ul {...drag} aria-label="Components" className="grid gap-1" style={{ touchAction: "none" }}>
             {doc.components.map((c) => {
@@ -134,6 +137,7 @@ export function ComponentsPanel() {
 
         {active && <ParametersSection component={active} />}
         {active && <VariantsSection component={active} />}
+        <CustomWidgetsSection />
       </div>
     </div>
   );

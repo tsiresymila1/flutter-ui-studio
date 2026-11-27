@@ -1,6 +1,10 @@
 import { produce } from "immer";
 import {
+  FUNCTION_DOC_LIMIT,
   FUNCTION_IMPORT_LIMIT,
+  functionParamsError,
+  type FunctionParam,
+  type FunctionValueType,
   createId,
   defaultFunctionBody,
   functionBodyError,
@@ -44,8 +48,15 @@ export function addFunction(doc: ProjectDocument, args: { name: string; body?: s
   return succeed(produce(doc, (d) => void (d.functions = [...(d.functions ?? []), definition])), { label: "Add function" });
 }
 
-/** The body and imports are edited together or alone; a body that would break the generated file is refused. */
-export function updateFunction(doc: ProjectDocument, id: string, patch: { body?: string; imports?: string[] }): CommandResult {
+/**
+ * The body, imports and signature are edited together or alone; a body that would break the generated file is refused.
+ * `params: []` declares "no parameters"; `null` for `params`/`returns` goes back to inferring them from the call sites.
+ */
+export function updateFunction(
+  doc: ProjectDocument,
+  id: string,
+  patch: { body?: string; imports?: string[]; params?: FunctionParam[] | null; returns?: FunctionValueType | "void" | null; doc?: string },
+): CommandResult {
   if (!getFunction(doc, id)) return fail("not-found", "Function not found");
   if (patch.body !== undefined) {
     const bad = functionBodyError(patch.body);
@@ -55,9 +66,22 @@ export function updateFunction(doc: ProjectDocument, id: string, patch: { body?:
     const bad = importsError(patch.imports);
     if (bad) return fail("invalid-props", bad);
   }
+  if (patch.params) {
+    const bad = functionParamsError(patch.params);
+    if (bad) return fail("invalid-props", bad);
+  }
+  if (patch.doc !== undefined && patch.doc.length > FUNCTION_DOC_LIMIT) return fail("invalid-props", `The description is longer than ${FUNCTION_DOC_LIMIT} characters`);
   const next = produce(doc, (d) => {
     const f = d.functions?.find((x) => x.id === id);
     if (!f) return;
+    if (patch.params === null) delete f.params;
+    else if (patch.params) f.params = patch.params;
+    if (patch.returns === null) delete f.returns;
+    else if (patch.returns) f.returns = patch.returns;
+    if (patch.doc !== undefined) {
+      if (patch.doc.trim()) f.doc = patch.doc;
+      else delete f.doc;
+    }
     if (patch.body !== undefined) f.body = patch.body;
     if (patch.imports !== undefined) {
       if (patch.imports.length > 0) f.imports = patch.imports;

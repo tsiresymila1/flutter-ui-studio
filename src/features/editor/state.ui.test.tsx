@@ -193,3 +193,32 @@ describe("Packages section", () => {
     expect(doc().dependencies).toBeUndefined();
   });
 });
+
+describe("Function signature editor", () => {
+  beforeEach(() => {
+    act(() => store().loadProject(createShowcaseProject()));
+  });
+
+  it("declares parameters, edits a name on blur, refuses a reserved one, and goes back to inference", () => {
+    act(() => void store().run((d) => addFunction(d, { name: "onLike" })));
+    render(<StatePanel />);
+    fireEvent.click(screen.getByLabelText("Edit body of onLike"));
+    fireEvent.click(screen.getByLabelText("Declare parameters", { selector: "button" }));
+    expect(functionsOf(doc())[0].params).toEqual([]);
+    fireEvent.click(screen.getByLabelText("Add parameter"));
+    expect(functionsOf(doc())[0].params).toEqual([{ name: "arg1", type: "string" }]);
+
+    const name = screen.getByLabelText("Parameter 1 name") as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "ref" } });
+    fireEvent.blur(name);
+    expect(screen.getByRole("alert").textContent).toMatch(/used by the generated code/);
+    expect(functionsOf(doc())[0].params?.[0].name).toBe("arg1");
+
+    fireEvent.change(screen.getByLabelText("Parameter 1 name"), { target: { value: "postId" } });
+    fireEvent.blur(screen.getByLabelText("Parameter 1 name"));
+    expect(functionsOf(doc())[0].params?.[0].name).toBe("postId");
+
+    fireEvent.click(screen.getByLabelText("Infer parameters from calls"));
+    expect(functionsOf(doc())[0].params).toBeUndefined();
+  });
+});

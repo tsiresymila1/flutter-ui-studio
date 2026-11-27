@@ -16,6 +16,14 @@ import {
   FLOW_WHILE_MAX,
   FLOW_REPEAT_MAX,
   functionHomes,
+  FUNCTION_DART_TYPES,
+  customPropInitial,
+  customSlotBlocks,
+  customWidgetsOf,
+  getCustomWidget,
+  type CustomPropValue,
+  type CustomWidgetDefinition,
+  type CustomWidgetProp,
   dependenciesOf,
   functionsOf,
   variableDartType,
@@ -49,7 +57,7 @@ import {
   type WidgetNode,
   type BoxDecoration,
 } from "@/core/document";
-import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
+import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, customWidgetPath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
 import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, providerRef, stateLiteral } from "./state";
 import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
 import {
@@ -460,12 +468,40 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
         if (a.type === "variable") return vars[i] ? readState(vars[i], "read") : "''";
         return a.type === "string" ? printExpr(dartString(a.value), 0, 0) : String(a.value);
       });
-      registerFunction(ctx, action.name, [signature, ...extra].filter(Boolean).join(", "), "void", nodeId);
-      return { call: `${action.name}(${["ref", ...(signature === "" ? [] : ["value"]), ...literals].join(", ")})` };
+      const declared = declaredCall(
+        ctx,
+        action.name,
+        args.map((a, i) => ({ dart: extra[i].split(" ")[0], expr: literals[i] })),
+        nodeId,
+      );
+      registerFunction(ctx, action.name, [signature, ...(declared ? [declared.params] : extra)].filter(Boolean).join(", "), declared?.returns ?? "void", nodeId);
+      return { call: `${action.name}(${["ref", ...(signature === "" ? [] : ["value"]), ...(declared ? declared.exprs : literals)].join(", ")})` };
     }
     case "flow":
       return genFlow(action, signature, ctx, nodeId);
   }
+}
+
+/**
+ * The declared signature of function `name` (when the project declares one), matched to the arguments a call passes:
+ * parameter text, argument expressions in order (an int widens to double) and the Dart return type. `null` = inferred.
+ */
+function declaredCall(ctx: Ctx, name: string, args: { dart: string; expr: string }[], nodeId: string): { params: string; exprs: string[]; returns?: string } | null {
+  const def = functionsOf(ctx.doc).find((f) => f.name === name);
+  if (!def?.params) return null;
+  if (def.params.length !== args.length) {
+    diagnose(ctx, "error", "codegen/call-arguments", `Function "${name}" takes ${def.params.length} argument${def.params.length === 1 ? "" : "s"}, but this call passes ${args.length}.`, nodeId);
+  }
+  const exprs = def.params.map((p, i) => {
+    const want = FUNCTION_DART_TYPES[p.type];
+    const given = args[i];
+    if (!given) return want === "String" ? "''" : want === "bool" ? "false" : want === "double" ? "0.0" : "0";
+    if (given.dart === want) return given.expr;
+    if (want === "double" && given.dart === "int") return `${given.expr}.toDouble()`;
+    diagnose(ctx, "error", "codegen/call-arguments", `Argument ${i + 1} of "${name}" (${p.name}) is ${want}, but this call passes ${given.dart}.`, nodeId);
+    return given.expr;
+  });
+  return { params: def.params.map((p) => `${FUNCTION_DART_TYPES[p.type]} ${p.name}`).join(", "), exprs, ...(def.returns ? { returns: def.returns === "void" ? "void" : FUNCTION_DART_TYPES[def.returns] } : {}) };
 }
 
 /**
@@ -749,10 +785,15 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
       }
       case "call": {
         const args = (step.args ?? []).map((a) => flowOperand(g, a, scope));
-        const params = args.map((a, i) => `${flowDartType(a.type)} arg${i + 1}`).join(", ");
-        const returns = step.output ? flowDartType(step.output.type) : "void";
+        const declared = declaredCall(g.ctx, step.name, args.map((a) => ({ dart: flowDartType(a.type), expr: a.expr })), g.nodeId);
+        const params = declared ? declared.params : args.map((a, i) => `${flowDartType(a.type)} arg${i + 1}`).join(", ");
+        const inferred = step.output ? flowDartType(step.output.type) : "void";
+        if (declared?.returns && step.output && declared.returns !== inferred) {
+          diagnose(g.ctx, "error", "codegen/call-result", `Function "${step.name}" returns ${declared.returns}, but its result is saved as ${inferred}.`, g.nodeId);
+        }
+        const returns = declared?.returns ?? inferred;
         registerFunction(g.ctx, step.name, params, step.await ? `Future<${returns}>` : returns, g.nodeId);
-        const invoke = `${step.await ? "await " : ""}${step.name}(${["ref", ...args.map((a) => a.expr)].join(", ")})`;
+        const invoke = `${step.await ? "await " : ""}${step.name}(${["ref", ...(declared ? declared.exprs : args.map((a) => a.expr))].join(", ")})`;
         const keep = step.output && g.used.has(step.output.name) ? step.output : undefined;
         if (step.onError) {
           // On failure run the error steps and stop: the flow never continues with a missing output.
@@ -1619,6 +1660,8 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "ComponentInstance":
       return genInstance(node, ctx);
+    case "CustomWidget":
+      return genCustomWidget(node, ctx);
     case "SlotContent":
       // Only meaningful as a direct child of an instance, where `genInstance` consumes it.
       diagnose(ctx, "warning", "codegen/stray-slot-content", "Slot content outside a component instance is not exported.", node.id);
@@ -1784,6 +1827,68 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
   return call(variant ? `${className}.${variant.key}` : className, args);
 }
 
+/** A constructor-argument / default expression for a custom widget prop value. */
+function customValueExpr(prop: CustomWidgetProp, value: CustomPropValue): DartExpr {
+  switch (prop.type) {
+    case "string": return dartString(String(value));
+    case "int":
+    case "double": return dartNumber(Number(value));
+    case "bool": return raw(value ? "true" : "false");
+    case "color": return dartColorLiteral(String(value));
+    case "widget": return raw("null");
+  }
+}
+
+function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ctx: Ctx): DartExpr {
+  const def = getCustomWidget(ctx.doc, node.props.widgetId);
+  const className = ctx.classNames.get(node.props.widgetId);
+  if (!def || !className) {
+    diagnose(ctx, "error", "codegen/missing-custom-widget", `Custom widget "${node.props.widgetId}" does not exist; exported as an empty SizedBox.shrink().`, node.id);
+    return call("SizedBox.shrink");
+  }
+  ctx.usedComponents.add(def.id);
+  const args: DartArg[] = [];
+  for (const prop of def.props) {
+    if (prop.type === "widget") {
+      const child = customSlotBlocks(node).find((b) => b.props.slot === prop.key)?.children[0];
+      if (child) args.push(named(prop.key, genNode(child, ctx)));
+    } else if (prop.key in node.props.values) args.push(named(prop.key, customValueExpr(prop, node.props.values[prop.key])));
+  }
+  return call(className, args);
+}
+
+/** `lib/shared/widgets/custom/<snake>.dart`: a `StatelessWidget` whose fields are the props and whose `build` is the written body. */
+function generateCustomWidgetFile(def: CustomWidgetDefinition, className: string, path: string): ExportFile {
+  const fields = def.props.map((p) => ({ prop: p, type: p.type === "widget" ? "Widget" : p.type === "string" ? "String" : p.type === "color" ? "Color" : p.type }));
+  const ctorArgs = fields.map(({ prop }) => {
+    if (prop.type === "widget") return `    this.${prop.key} = const SizedBox.shrink(),`;
+    const initial = customPropInitial(prop);
+    const printed = printExpr(customValueExpr(prop, initial ?? ""), 4, 4 + `this.${prop.key} = const `.length);
+    return `    this.${prop.key} = ${prop.type === "color" ? "const " : ""}${printed},`;
+  });
+  const imports = [...new Set([MATERIAL_IMPORT, ...(def.imports ?? [])])].sort().map((u) => `import '${u}';`);
+  const docLines = [def.doc, ...def.props.filter((p) => p.label).map((p) => `[${p.key}]: ${p.label}`)]
+    .flatMap((t) => (t ?? "").split("\n"))
+    .filter((l) => l.trim() !== "")
+    .map((l) => `/// ${l.trim()}`);
+  const lines = [
+    ...imports,
+    "",
+    ...docLines,
+    `class ${className} extends StatelessWidget {`,
+    ...(fields.length === 0 ? [`  const ${className}({super.key});`] : [`  const ${className}({`, "    super.key,", ...ctorArgs, "  });"]),
+    ...(fields.length ? ["", ...fields.map(({ prop, type }) => `  final ${type} ${prop.key};`)] : []),
+    "",
+    "  @override",
+    "  Widget build(BuildContext context) {",
+    ...indentBody(def.body).map((l) => (l === "" ? l : `  ${l}`)),
+    "  }",
+    "}",
+    "",
+  ];
+  return { path, content: lines.join("\n") };
+}
+
 /* ------------------------------------------------------------------- files */
 
 function uniqueClassNames(doc: ProjectDocument): { screens: Map<string, string>; components: Map<string, string> } {
@@ -1796,6 +1901,8 @@ function uniqueClassNames(doc: ProjectDocument): { screens: Map<string, string>;
     screens.set(s.id, uniqueName(base, taken));
   });
   doc.components.forEach((c, i) => components.set(c.id, uniqueName(toPascalCase(c.name, `Component${i + 1}`), taken)));
+  // Custom widgets share the map (ids never collide) so instances resolve their class and file the same way.
+  customWidgetsOf(doc).forEach((w) => components.set(w.id, uniqueName(w.name, taken)));
   return { screens, components };
 }
 
@@ -2435,7 +2542,7 @@ function indentBody(body: string): string[] {
 function importedPackages(doc: ProjectDocument): string[] {
   const own = dartPackageName(doc.name);
   const found = new Set<string>();
-  for (const f of functionsOf(doc)) {
+  for (const f of [...functionsOf(doc), ...customWidgetsOf(doc)]) {
     for (const uri of f.imports ?? []) {
       const m = /^package:([a-z][a-z0-9_]*)\//.exec(uri);
       if (m && !["flutter", "flutter_test", "flutter_riverpod", "go_router", own].includes(m[1])) found.add(m[1]);
@@ -2455,8 +2562,8 @@ function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
   for (const name of ctx.actionStubs.keys()) place(name, actionsPathOf(ctx.homes.get(name), ctx));
   for (const f of functionsOf(doc)) {
     if (ctx.actionStubs.has(f.name)) continue;
-    ctx.actionStubs.set(f.name, "");
-    ctx.actionReturns.set(f.name, "void");
+    ctx.actionStubs.set(f.name, (f.params ?? []).map((p) => `${FUNCTION_DART_TYPES[p.type]} ${p.name}`).join(", "));
+    ctx.actionReturns.set(f.name, !f.returns || f.returns === "void" ? "void" : FUNCTION_DART_TYPES[f.returns]);
     place(f.name, SHARED_ACTIONS_PATH);
     ctx.diagnostics.push({ severity: "info", code: "codegen/function-unused", message: `Function "${f.name}" is not called by any action; exported to ${SHARED_ACTIONS_PATH}.` });
   }
@@ -2475,8 +2582,11 @@ function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
       const returns = ctx.actionReturns.get(name) ?? "void";
       // A stub returns the type's default so the generated code compiles until the body is written.
       const inner = /^(?:Future<)?(String|int|double|bool)>?$/.exec(returns)?.[1] as keyof typeof DART_DEFAULT | undefined;
-      const body = def ? indentBody(def.body) : [`  // TODO: implement ${name}`, ...(inner ? [`  return ${DART_DEFAULT[inner]};`] : [])];
-      lines.push(`${returns} ${name}(${signature})${returns.startsWith("Future<") ? " async" : ""} {`, ...body, "}", "");
+      // A body that is only comments (the default one) gets the same default return, so a typed function compiles until it is written.
+      const commentsOnly = !def || def.body.split("\n").every((l) => l.trim() === "" || l.trim().startsWith("//"));
+      const body = [...(def ? indentBody(def.body) : [`  // TODO: implement ${name}`]), ...(commentsOnly && inner ? [`  return ${DART_DEFAULT[inner]};`] : [])];
+      const docLines = (def?.doc ?? "").split("\n").filter((l) => l.trim() !== "").map((l) => `/// ${l.trim()}`);
+      lines.push(...docLines, `${returns} ${name}(${signature})${returns.startsWith("Future<") ? " async" : ""} {`, ...body, "}", "");
     }
     files.push({ path, content: lines.join("\n") });
   }
@@ -2523,7 +2633,10 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const stubNames = callNames(doc);
   const features = featureNames(names.screens);
   const screenPaths = new Map(doc.screens.map((s) => [s.id, screenPath(features.get(s.id) ?? "screen", names.screens.get(s.id) ?? "Screen")]));
-  const componentPaths = new Map(doc.components.map((c) => [c.id, componentPath(names.components.get(c.id) ?? "Component")]));
+  const componentPaths = new Map([
+    ...doc.components.map((c): [string, string] => [c.id, componentPath(names.components.get(c.id) ?? "Component")]),
+    ...customWidgetsOf(doc).map((w): [string, string] => [w.id, customWidgetPath(names.components.get(w.id) ?? w.name)]),
+  ]);
   const componentStates = new Map(doc.components.map((c) => [c.id, componentStatePath(names.components.get(c.id) ?? "Component")]));
   const ctx: Ctx = {
     doc,
@@ -2580,6 +2693,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     generateComponentFile(c, names.components.get(c.id) ?? "Component", ctx.params.get(c.id) ?? [], ctx),
   );
   files.push(...componentFiles);
+  for (const w of customWidgetsOf(doc)) files.push(generateCustomWidgetFile(w, names.components.get(w.id) ?? w.name, componentPaths.get(w.id) ?? customWidgetPath(w.name)));
 
   const hasTokens = doc.theme.colors.length > 0 || doc.theme.textStyles.length > 0;
   if (hasTokens) files.push(generateTokensFile(doc, ctx));

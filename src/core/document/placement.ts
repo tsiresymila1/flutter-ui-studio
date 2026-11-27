@@ -11,6 +11,8 @@ export function getPlacementError(parent: WidgetNode, childType: string, existin
   if (parent.type === "Unsupported") return "Unsupported widgets cannot receive children";
   // An instance's children go into its component's slot; that needs the component, so commands check it (`slotChildError`).
   if (parent.type === "ComponentInstance") return null;
+  // A custom widget takes content only through its widget props, which are `SlotContent` blocks.
+  if (parent.type === "CustomWidget") return childType === "SlotContent" ? null : "Custom widgets take content through their widget props: use the slot rows in Layers";
   const parentDef = getWidgetDefinition(parent.type as WidgetType);
   if (parentDef.childRule === "none") return `${parent.type} cannot have children`;
   if (parentDef.childRule === "single" && existingChildren >= 1) return `${parent.type} already has a child`;
