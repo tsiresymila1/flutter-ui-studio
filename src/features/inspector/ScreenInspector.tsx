@@ -1,16 +1,17 @@
 "use client";
 
-import { LayoutPanelTop, Plus, Trash2 } from "lucide-react";
-import { useId, useState } from "react";
+import { GitBranch, LayoutPanelTop, Plus, Trash2 } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 import { FlowEditor } from "@/features/flows/FlowEditor";
 import { SCREEN_BODIES, bodyKindOf, setScaffoldPart, setScreenBody, type ScreenBody } from "@/core/commands";
 import { SimpleSelect } from "@/components/ui/select";
-import { SCAFFOLD_PARTS, SCREEN_EVENTS, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart } from "@/core/document";
+import { CONDITIONAL_PARTS, SCAFFOLD_PARTS, SCREEN_EVENTS, conditionCountOf, type ConditionalPart, type PartSlot, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart } from "@/core/document";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { ClearButton, ColorControl } from "./controls";
 import { ControlField } from "./control-field";
+import { ItemConditionScope, ScaffoldCondition } from "./scaffold-condition";
 
 const EVENT_HINTS: Record<ScreenEventPart, string> = {
   onLoad: "A flow that runs once when this screen opens, e.g. load data from an API or restore a saved session.",
@@ -71,6 +72,33 @@ function ScreenEventSection({ part, value, onCommit, screenName }: { part: Scree
       )}
       {value && <FlowEditor flow={value} event={null} eventLabel={EVENT_TITLES[part]} title={`${screenName} · ${label}`} open={open || requested} onClose={closeFlow} onChange={(next) => commit(next)} />}
     </section>
+  );
+}
+
+/** The pieces of a part (besides its list items) that can have their own condition. */
+const SLOT_ROWS: Partial<Record<ConditionalPart, { slot: PartSlot; label: string }[]>> = {
+  appBar: [
+    { slot: "title", label: "Title" },
+    { slot: "leading", label: "Back / menu button" },
+  ],
+  drawer: [{ slot: "header", label: "Header" }],
+  endDrawer: [{ slot: "header", label: "Header" }],
+};
+
+/** "Title  [branch]": one slot of a part with its own compact condition. */
+function SlotCondition({ screenId, part, slot, label }: { screenId: string; part: ConditionalPart; slot: PartSlot; label: string }) {
+  return (
+    <ScaffoldCondition screenId={screenId} target={{ part, slot }}>
+      {({ button, body }) => (
+        <div className="mb-1.5 grid gap-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-[var(--studio-muted)]">{label} shown only when…</span>
+            {button}
+          </div>
+          {body}
+        </div>
+      )}
+    </ScaffoldCondition>
   );
 }
 
@@ -138,10 +166,21 @@ export function ScreenInspector() {
 
         {SCAFFOLD_PARTS.map((part) => {
           const value = scaffold[part.key];
-          return (
-            <section key={part.key} aria-label={part.label} className="mb-4 border-t border-[var(--studio-border)] pt-3">
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <h3 className="studio-section-title">{part.label}</h3>
+          const conditional = (CONDITIONAL_PARTS as readonly string[]).includes(part.key) ? (part.key as ConditionalPart) : null;
+          const conditions = conditional ? conditionCountOf(scaffold, conditional) : 0;
+          const header = (cond: { button?: ReactNode } | null) => (
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h3 className="studio-section-title flex items-center gap-1">
+                {part.label}
+                {conditions > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[var(--studio-accent)]" role="img" aria-label={`${conditions} condition${conditions === 1 ? "" : "s"}`} title={`${conditions} visibility condition${conditions === 1 ? "" : "s"} on this part`} data-testid={`conditions-${part.key}`}>
+                    <GitBranch size={11} aria-hidden />
+                    <span className="text-[10px] normal-case tracking-normal">{conditions}</span>
+                  </span>
+                )}
+              </h3>
+              <span className="flex items-center gap-1">
+                {value && cond?.button}
                 {value ? (
                   <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label={`Remove ${part.label}`} title={`Remove ${part.label}`} onClick={() => commit(part.key, undefined)}>
                     <Trash2 size={12} aria-hidden />
@@ -151,17 +190,37 @@ export function ScreenInspector() {
                     <Plus size={13} aria-hidden /> Add
                   </button>
                 )}
-              </div>
+              </span>
+            </div>
+          );
+          const content = (cond: { body?: ReactNode } | null) => (
+            <>
               <p className="mb-2 text-[11px] leading-snug text-[var(--studio-muted)]">{part.hint}</p>
+              {value && cond?.body && <div className="mb-2">{cond.body}</div>}
+              {value && conditional && SLOT_ROWS[conditional]?.filter((slot) => !(slot.slot === "leading" && (value as { automaticallyImplyLeading?: boolean }).automaticallyImplyLeading === false)).map((slot) => <SlotCondition key={slot.slot} screenId={screen.id} part={conditional} slot={slot.slot} label={slot.label} />)}
               {value && (
-                <ControlField
-                  id={`scaffold-${part.key}`}
-                  label={part.label}
-                  control={{ kind: "object", fields: part.fields }}
-                  value={value}
-                  theme={doc.theme}
-                  onCommit={(v) => commit(part.key, v)}
-                />
+                <ItemConditionScope.Provider value={conditional ? { screenId: screen.id, part: conditional } : null}>
+                  <ControlField id={`scaffold-${part.key}`} label={part.label} control={{ kind: "object", fields: part.fields }} value={value} theme={doc.theme} onCommit={(v) => commit(part.key, v)} />
+                </ItemConditionScope.Provider>
+              )}
+            </>
+          );
+          return (
+            <section key={part.key} aria-label={part.label} className="mb-4 border-t border-[var(--studio-border)] pt-3">
+              {conditional ? (
+                <ScaffoldCondition screenId={screen.id} target={{ part: conditional }}>
+                  {(cond) => (
+                    <>
+                      {header(cond)}
+                      {content(cond)}
+                    </>
+                  )}
+                </ScaffoldCondition>
+              ) : (
+                <>
+                  {header(null)}
+                  {content(null)}
+                </>
               )}
             </section>
           );

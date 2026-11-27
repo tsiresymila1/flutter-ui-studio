@@ -1,107 +1,52 @@
 "use client";
 
 import { ArrowDown, ArrowUp, GitBranch, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   ELSE_MODES,
-  ELSE_MODE_LABEL,
   PROP_RULE_LIMIT,
   canKeepSpace,
   canHaveRules,
   visibilityNodeError,
-  type Condition,
-  type ElseMode,
   type PropertyDescriptor,
-  type StateVariable,
   type ThemeDefinition,
   type WidgetNode,
 } from "@/core/document";
 import { addPropRule, movePropRule, removePropRule, setNodeVisibility, setVisibilityElse, updatePropRule } from "@/core/commands";
-import { SimpleSelect } from "@/components/ui/select";
 import { runInline } from "@/features/editor/actions";
-import { ConditionEditor, type OperandScope } from "@/features/flows/fields";
+import { ConditionEditor } from "@/features/flows/fields";
 import { ControlField } from "./control-field";
 import { FieldError, useFieldId } from "./controls";
-import { useVisibleVariables } from "./variables";
-
-/** A comparison of the first variable that is true "now": a valid starting point the user then edits. */
-export function defaultCondition(variables: readonly StateVariable[]): Condition | null {
-  const v = variables.find((x) => x.type !== "json");
-  if (!v) return null;
-  const value = v.type === "bool" ? true : v.type === "string" ? "" : 0;
-  return { type: "compare", left: { type: "variable", variableId: v.id }, op: "eq", right: { type: "value", value } };
-}
-
-const literalFor = (type: StateVariable["type"]): string | number | boolean => (type === "bool" ? true : type === "string" ? "" : 0);
-
-/** When one side is a variable and the other a literal of another type (the variable was just changed), the literal takes the variable's type. */
-export function alignCondition(c: Condition, variables: readonly StateVariable[]): Condition {
-  if (c.type === "not") return { type: "not", item: alignCondition(c.item, variables) };
-  if (c.type === "and" || c.type === "or") return { ...c, items: c.items.map((i) => alignCondition(i, variables)) };
-  const typeOf = (o: Condition & { type: "compare" }, side: "left" | "right") => {
-    const op = o[side];
-    return op.type === "variable" ? variables.find((v) => v.id === op.variableId)?.type : undefined;
-  };
-  const kind = (v: string | number | boolean) => (typeof v === "string" ? "string" : typeof v === "boolean" ? "bool" : "number");
-  const fits = (type: StateVariable["type"], v: string | number | boolean) => kind(v) === (type === "int" || type === "double" ? "number" : type);
-  for (const [varSide, litSide] of [["left", "right"], ["right", "left"]] as const) {
-    const type = typeOf(c, varSide);
-    const lit = c[litSide];
-    if (type && lit.type === "value" && !fits(type, lit.value)) return { ...c, [litSide]: { type: "value", value: literalFor(type) } };
-  }
-  return c;
-}
-
-/** The variables a condition on the selected widget can use: everything visible here that holds a plain value. */
-function useConditionScope(): { scope: OperandScope; usable: StateVariable[] } {
-  const visible = useVisibleVariables();
-  return useMemo(() => {
-    const usable = visible.filter((v) => v.type !== "json");
-    return { scope: { variables: usable, outputs: [], event: null }, usable };
-  }, [visible]);
-}
-
-const NO_VARIABLES = "Add a variable in the State tab first: conditions compare variables.";
+import { ConditionPanel, NO_VARIABLES, alignCondition, defaultCondition, useConditionScope } from "./condition-panel";
 
 /** "Visibility": show the widget only while a condition holds; otherwise remove it or keep its space. */
 export function VisibilitySection({ node }: { node: WidgetNode }) {
-  const { scope, usable } = useConditionScope();
+  const { usable } = useConditionScope();
   const [error, setError] = useState<string | null>(null);
-  if (visibilityNodeError(node)) return null;
-  const vis = node.visibleWhen;
-  const start = defaultCondition(usable);
-  const elseOptions = ELSE_MODES.filter((m) => m === "remove" || canKeepSpace(node)).map((m) => ({ value: m, label: ELSE_MODE_LABEL[m] }));
-  const commit = (next: Parameters<typeof setNodeVisibility>[2]) => setError(runInline((d) => setNodeVisibility(d, node.id, next ? { ...next, when: alignCondition(next.when, usable) } : next)));
-
+  const noVariables = usable.length === 0;
+  const blocker = visibilityNodeError(node);
+  // A slot's content is not a widget of its own: say where the condition goes instead of showing nothing.
+  if (blocker) {
+    return node.type === "SlotContent" ? (
+      <section aria-label="Visibility" className="border-b border-[var(--studio-border)] py-2">
+        <h3 className="studio-section-title mb-1 flex items-center gap-1"><GitBranch size={11} aria-hidden /> Visibility</h3>
+        <p className="text-[11px] text-[var(--studio-muted)]">{blocker}.</p>
+      </section>
+    ) : null;
+  }
+  const elseModes = ELSE_MODES.filter((m) => m === "remove" || canKeepSpace(node));
   return (
     <section aria-label="Visibility" className="border-b border-[var(--studio-border)] py-2">
       <h3 className="studio-section-title mb-1 flex items-center gap-1">
         <GitBranch size={11} aria-hidden /> Visibility
       </h3>
-      {!vis ? (
-        <button
-          type="button"
-          className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
-          aria-label="Show only when a condition holds"
-          disabled={start === null}
-          title={start === null ? NO_VARIABLES : "Show this widget only while a condition on your variables holds"}
-          onClick={() => start && commit({ when: start, else: "remove" })}
-        >
-          <Plus size={12} aria-hidden /> Show only when…
-        </button>
-      ) : (
-        <div className="grid gap-1.5">
-          <p className="text-[11px] text-[var(--studio-muted)]">Shown only when:</p>
-          <ConditionEditor label="Visible when" value={vis.when} scope={scope} onChange={(when) => commit({ ...vis, when })} />
-          <div className="grid grid-cols-[84px_1fr] items-center gap-x-2">
-            <span className="text-xs text-[var(--studio-muted)]">Otherwise</span>
-            <SimpleSelect label="Otherwise" value={vis.else} options={elseOptions} onValueChange={(m) => setError(runInline((d) => setVisibilityElse(d, node.id, m as ElseMode)))} />
-          </div>
-          <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label="Always show this widget" onClick={() => commit(undefined)}>
-            <Trash2 size={12} aria-hidden /> Always show
-          </button>
-        </div>
-      )}
+      <ConditionPanel
+        value={node.visibleWhen}
+        elseModes={elseModes}
+        onChange={(next) => setError(runInline((d) => setNodeVisibility(d, node.id, next)))}
+        onElse={(m) => setError(runInline((d) => setVisibilityElse(d, node.id, m)))}
+      />
+      {noVariables && !node.visibleWhen && <p className="mt-1 text-[11px] text-[var(--studio-muted)]">{NO_VARIABLES}</p>}
       <FieldError id="visibility-err" message={error} />
     </section>
   );

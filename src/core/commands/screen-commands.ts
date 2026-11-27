@@ -9,6 +9,7 @@ import {
   routeParams,
   actionVariableUses,
   remapVariables,
+  scaffoldConditionError,
   scaffoldFlowError,
   disposeFlowError,
   variableUseError,
@@ -158,6 +159,8 @@ export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: Sc
     const error = variableUseError(doc, use, owner);
     if (error) return fail("invalid-reference", error);
   }
+  const conditionProblem = scaffoldConditionError(doc, parsed.data, owner);
+  if (conditionProblem) return fail("invalid-props", conditionProblem);
   const flowProblem = scaffoldFlowError(doc, parsed.data, owner);
   if (flowProblem) return fail("invalid-props", flowProblem);
   if (parsed.data.onDispose) {

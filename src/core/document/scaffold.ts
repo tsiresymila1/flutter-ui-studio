@@ -4,6 +4,7 @@ import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import type { ObjectField, PropertyControl } from "./registry";
 import { actionSchema, colorValueSchema, textStyleSchema } from "./values";
+import { partVisibilitySchema } from "./visibility";
 import { SAFE_AREA } from "../layout/constants";
 
 /**
@@ -12,6 +13,8 @@ import { SAFE_AREA } from "../layout/constants";
  */
 
 const optionalColor = colorValueSchema.optional();
+/** Conditional UI: the part (or item) is shown only while the condition holds; otherwise it is left out of the generated code. */
+const visibleWhen = partVisibilitySchema.optional();
 
 export const appBarActionSchema = z.strictObject({
   icon: iconNameSchema,
@@ -20,26 +23,35 @@ export const appBarActionSchema = z.strictObject({
   size: z.number().positive().optional(),
   tooltip: z.string().optional(),
   onPressed: actionSchema.optional(),
+  visibleWhen,
 });
 
 /** One `TabBar` tab: its taps run an action (the body is not switched; use it for navigation or app logic). */
-export const tabSchema = z.strictObject({ label: z.string().min(1), icon: iconNameSchema.optional(), onTap: actionSchema.optional() });
+export const tabSchema = z.strictObject({ label: z.string().min(1), icon: iconNameSchema.optional(), onTap: actionSchema.optional(), visibleWhen });
 
-export const appBarSchema = z.strictObject({
-  title: z.string(),
-  /** Style of the title `Text` (theme text style and/or explicit fields). */
-  titleStyle: textStyleSchema.optional(),
-  centerTitle: z.boolean(),
-  /** Flutter shows a back/menu button on its own when the screen can pop or has a drawer. */
-  automaticallyImplyLeading: z.boolean(),
-  backgroundColor: optionalColor,
-  foregroundColor: optionalColor,
-  elevation: z.number().min(0).optional(),
-  actions: z.array(appBarActionSchema).max(4).default([]),
-  /** Shows a `TabBar` under the title (wraps the screen in a `DefaultTabController`). */
-  tabs: z.array(tabSchema).min(2).max(8).optional(),
-  tabsScrollable: z.boolean().optional(),
-});
+export const appBarSchema = z
+  .strictObject({
+    title: z.string(),
+    /** Style of the title `Text` (theme text style and/or explicit fields). */
+    titleStyle: textStyleSchema.optional(),
+    centerTitle: z.boolean(),
+    /** Flutter shows a back/menu button on its own when the screen can pop or has a drawer. */
+    automaticallyImplyLeading: z.boolean(),
+    backgroundColor: optionalColor,
+    foregroundColor: optionalColor,
+    elevation: z.number().min(0).optional(),
+    actions: z.array(appBarActionSchema).max(4).default([]),
+    /** Shows a `TabBar` under the title (wraps the screen in a `DefaultTabController`). */
+    tabs: z.array(tabSchema).min(2).max(8).optional(),
+    tabsScrollable: z.boolean().optional(),
+    visibleWhen,
+    /** The title `Text` is shown only while this holds. */
+    titleVisibleWhen: visibleWhen,
+    /** The automatic back/menu button is shown only while this holds (only meaningful with `automaticallyImplyLeading`). */
+    leadingVisibleWhen: visibleWhen,
+  })
+  // The TabBar needs at least one tab at all times (its controller length follows the visible tabs).
+  .refine((p) => !p.tabs || p.tabs.some((t) => !t.visibleWhen), { message: "Keep at least one tab without a condition", path: ["tabs"] });
 
 export const navItemSchema = z.strictObject({
   icon: iconNameSchema,
@@ -47,6 +59,7 @@ export const navItemSchema = z.strictObject({
   iconSize: z.number().positive().optional(),
   label: z.string().min(1),
   onTap: actionSchema.optional(),
+  visibleWhen,
 });
 
 /** A bottom navigation destination: like a drawer item, plus the icon shown while it is selected (`selectedIcon`). */
@@ -58,14 +71,18 @@ export const bottomNavSchema = z
     items: z.array(bottomNavItemSchema).min(2).max(5),
     selectedIndex: z.number().int().min(0),
     backgroundColor: optionalColor,
+    visibleWhen,
   })
-  .refine((p) => p.selectedIndex < p.items.length, { message: "selectedIndex must point at an item", path: ["selectedIndex"] });
+  .refine((p) => p.selectedIndex < p.items.length, { message: "selectedIndex must point at an item", path: ["selectedIndex"] })
+  // NavigationBar asserts 2+ destinations: with items that come and go, two must always be there.
+  .refine((p) => p.items.filter((i) => !i.visibleWhen).length >= 2, { message: "Keep at least 2 items without a condition (a navigation bar needs 2 destinations)", path: ["items"] });
 
 export const bottomAppBarSchema = z.strictObject({
-  items: z.array(z.strictObject({ icon: iconNameSchema, iconColor: optionalColor, tooltip: z.string().optional(), onPressed: actionSchema.optional() })).min(1).max(5),
+  items: z.array(z.strictObject({ icon: iconNameSchema, iconColor: optionalColor, tooltip: z.string().optional(), onPressed: actionSchema.optional(), visibleWhen })).min(1).max(5),
   /** Cuts a notch for a docked floating action button. */
   notch: z.boolean(),
   backgroundColor: optionalColor,
+  visibleWhen,
 });
 
 export const fabSchema = z.strictObject({
@@ -78,12 +95,16 @@ export const fabSchema = z.strictObject({
   backgroundColor: optionalColor,
   foregroundColor: optionalColor,
   onPressed: actionSchema.optional(),
+  visibleWhen,
 });
 
 export const drawerSchema = z.strictObject({
   title: z.string(),
   titleStyle: textStyleSchema.optional(),
   items: z.array(navItemSchema).max(10).default([]),
+  visibleWhen,
+  /** The header (`DrawerHeader` with the title) is shown only while this holds. */
+  headerVisibleWhen: visibleWhen,
 });
 
 /** The system status bar: icon brightness (`auto` leaves Flutter's choice) and, on Android, its color. Exported as `AnnotatedRegion<SystemUiOverlayStyle>`. */
@@ -249,6 +270,7 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
         control: {
           kind: "list",
           itemLabel: "Tab",
+          conditionKey: "tabs",
           initialItem: { label: "Tab" },
           item: [
             { key: "label", label: "Label", control: text },
@@ -264,6 +286,7 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
         control: {
           kind: "list",
           itemLabel: "Action",
+          conditionKey: "actions",
           initialItem: { icon: "search" },
           item: [
             { key: "icon", label: "Icon", control: icon() },
@@ -296,6 +319,7 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
         control: {
           kind: "list",
           itemLabel: "Item",
+          conditionKey: "items",
           initialItem: { icon: "star", label: "Item" },
           item: [NAV_ITEM_FIELDS[0], { key: "selectedIcon", label: "Selected icon", control: icon(), optional: true, initial: "star" }, ...NAV_ITEM_FIELDS.slice(1)],
         },
@@ -316,6 +340,7 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
         control: {
           kind: "list",
           itemLabel: "Button",
+          conditionKey: "items",
           initialItem: { icon: "star" },
           item: [
             { key: "icon", label: "Icon", control: icon() },
@@ -362,7 +387,7 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
     fields: [
       { key: "title", label: "Title", control: text },
       { key: "titleStyle", label: "Title style", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 24 } },
-      { key: "items", label: "Items", control: { kind: "list", itemLabel: "Item", initialItem: { icon: "star", label: "Item" }, item: NAV_ITEM_FIELDS } },
+      { key: "items", label: "Items", control: { kind: "list", itemLabel: "Item", conditionKey: "items", initialItem: { icon: "star", label: "Item" }, item: NAV_ITEM_FIELDS } },
     ],
   },
   {
@@ -373,7 +398,7 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
     fields: [
       { key: "title", label: "Title", control: text },
       { key: "titleStyle", label: "Title style", control: { kind: "object", fields: TEXT_STYLE_FIELDS }, optional: true, initial: { fontSize: 24 } },
-      { key: "items", label: "Items", control: { kind: "list", itemLabel: "Item", initialItem: { icon: "star", label: "Item" }, item: NAV_ITEM_FIELDS } },
+      { key: "items", label: "Items", control: { kind: "list", itemLabel: "Item", conditionKey: "items", initialItem: { icon: "star", label: "Item" }, item: NAV_ITEM_FIELDS } },
     ],
   },
 ];

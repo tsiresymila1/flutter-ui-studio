@@ -1,9 +1,10 @@
 "use client";
 
 import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { BINDING_TYPES, singleNodeFlow, defaultInitial, eventValueType, functionsOf, isBindableWidget, routeParams, type FlowAction, type FlowValueType, type StateVariable } from "@/core/document";
 import { FlowEditor } from "@/features/flows/FlowEditor";
+import { ItemConditionScope, ScaffoldItemCondition } from "./scaffold-condition";
 import { FunctionEditorDialog } from "@/features/functions/FunctionEditorDialog";
 import type {
   Action,
@@ -85,6 +86,7 @@ export function ControlField({ id, label, control, value, theme, onCommit, path 
           id={id}
           label={label}
           itemLabel={control.itemLabel}
+          conditionKey={control.conditionKey}
           fields={control.item}
           initialItem={control.initialItem}
           value={Array.isArray(value) ? value : []}
@@ -170,6 +172,7 @@ function ListControl({
   id,
   label,
   itemLabel,
+  conditionKey,
   fields,
   initialItem,
   value,
@@ -179,6 +182,8 @@ function ListControl({
   id: string;
   label: string;
   itemLabel: string;
+  /** Set on the screen chrome's lists: each item gets a visibility condition button. */
+  conditionKey?: string;
   fields: ObjectField[];
   initialItem: unknown;
   value: unknown[];
@@ -186,6 +191,7 @@ function ListControl({
   onCommit: (value: unknown) => string | null;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const conditionScope = useContext(ItemConditionScope);
   const commit = (next: unknown[]) => {
     // An empty list is represented by removing the property, which keeps documents minimal.
     const err = onCommit(next.length === 0 ? undefined : next);
@@ -194,32 +200,45 @@ function ListControl({
   };
   return (
     <div className="grid gap-1.5">
-      {value.map((item, index) => (
-        <div key={index} className="grid gap-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-[var(--studio-muted)]">
-              {itemLabel} {index + 1}
-            </span>
-            <button
-              type="button"
-              className="studio-btn studio-icon-btn h-6 w-6 text-[var(--studio-muted)]"
-              aria-label={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}
-              title={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}
-              onClick={() => commit(value.filter((_, i) => i !== index))}
-            >
-              <Trash2 size={12} aria-hidden />
-            </button>
+      {value.map((item, index) => {
+        const row = (cond: { button: ReactNode; body: ReactNode } | null) => (
+          <div key={index} className="grid gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--studio-muted)]">
+                {itemLabel} {index + 1}
+              </span>
+              <span className="flex items-center">
+                {cond?.button}
+                <button
+                  type="button"
+                  className="studio-btn studio-icon-btn h-6 w-6 text-[var(--studio-muted)]"
+                  aria-label={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}
+                  title={`Remove ${itemLabel.toLowerCase()} ${index + 1}`}
+                  onClick={() => commit(value.filter((_, i) => i !== index))}
+                >
+                  <Trash2 size={12} aria-hidden />
+                </button>
+              </span>
+            </div>
+            {cond?.body}
+            <ObjectFields
+              id={`${id}-${index}`}
+              label={`${label} ${index + 1}`}
+              fields={fields}
+              value={isObj(item) ? item : {}}
+              theme={theme}
+              onCommit={(v) => commit(value.map((existing, i) => (i === index ? v : existing)))}
+            />
           </div>
-          <ObjectFields
-            id={`${id}-${index}`}
-            label={`${label} ${index + 1}`}
-            fields={fields}
-            value={isObj(item) ? item : {}}
-            theme={theme}
-            onCommit={(v) => commit(value.map((existing, i) => (i === index ? v : existing)))}
-          />
-        </div>
-      ))}
+        );
+        return conditionScope && conditionKey ? (
+          <ScaffoldItemCondition key={index} scope={conditionScope} listKey={conditionKey} index={index}>
+            {row}
+          </ScaffoldItemCondition>
+        ) : (
+          row(null)
+        );
+      })}
       <button
         type="button"
         className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"

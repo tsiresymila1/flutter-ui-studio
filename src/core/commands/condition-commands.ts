@@ -1,6 +1,8 @@
 import { produce } from "immer";
 import {
   PROP_RULE_LIMIT,
+  conditionHolder,
+  conditionTargetLabel,
   findProperty,
   locateNodeInProject,
   nodeConditionError,
@@ -9,12 +11,15 @@ import {
   variableUseError,
   type Condition,
   type ElseMode,
+  type PartVisibility,
   type ProjectDocument,
   type PropRule,
+  type ScaffoldConditionTarget,
   type WidgetNode,
   type Visibility,
 } from "@/core/document";
 import { fail, succeed, type CommandResult } from "./result";
+import { setScaffoldPart } from "./screen-commands";
 
 const nodeLabel = (node: WidgetNode): string => node.editor?.name ?? (node.type === "Unsupported" ? node.originalType : node.type);
 
@@ -124,4 +129,26 @@ export function movePropRule(doc: ProjectDocument, nodeId: string, path: string,
 
 function labelOf(node: WidgetNode, path: string): string {
   return node.type === "Unsupported" ? path : (findProperty(node.type, path)?.label ?? path).toLowerCase();
+}
+
+/**
+ * Sets (or, with `undefined`, clears) the condition of one piece of a screen's chrome: a whole part (app bar, drawer, end drawer,
+ * floating button, bottom navigation, bottom app bar), the app bar title or back/menu button, a drawer header, or one action, tab or item.
+ * The result goes through the same checks as any scaffold edit (schema, variable scope and types), so it is one undo step.
+ */
+export function setScaffoldVisibility(doc: ProjectDocument, screenId: string, target: ScaffoldConditionTarget, visibility: PartVisibility | undefined, coalesceKey?: string): CommandResult {
+  const screen = doc.screens.find((s) => s.id === screenId);
+  if (!screen) return fail("not-found", `Screen ${screenId} not found`);
+  const partValue = screen.scaffold?.[target.part];
+  if (!partValue) return fail("not-found", `This screen has no ${conditionTargetLabel({ part: target.part }).toLowerCase()}`);
+  const copy = structuredClone(partValue) as Record<string, unknown>;
+  const at = conditionHolder({ [target.part]: copy }, target);
+  if (!at) return fail("not-found", `${conditionTargetLabel(target)} does not exist`);
+  if (visibility) at.holder[at.key] = structuredClone(visibility);
+  else delete at.holder[at.key];
+  const result = setScaffoldPart(doc, screenId, target.part, copy);
+  if (!result.ok) return result;
+  const label = conditionTargetLabel(target);
+  const key = coalesceKey ?? (visibility ? `scaffold-visible:${screenId}:${JSON.stringify(target)}` : undefined);
+  return succeed(result.doc, { ...result.meta, label: visibility ? `Show ${label.toLowerCase()} conditionally` : `Always show ${label.toLowerCase()}`, coalesceKey: key });
 }

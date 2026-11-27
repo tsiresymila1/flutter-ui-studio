@@ -13,13 +13,7 @@ import type { ProjectDocument, WidgetNode } from "./types";
  * Conditions are the flow `Condition` over variables and literal values (read live in the generated Dart).
  */
 
-export const ELSE_MODES = ["remove", "keepSpace"] as const;
-/** What happens while the condition is false: the widget is left out, or it keeps its space (`Visibility(maintainSize: true)`). */
-export type ElseMode = (typeof ELSE_MODES)[number];
-export const ELSE_MODE_LABEL: Record<ElseMode, string> = { remove: "Remove it", keepSpace: "Hide it, keep the space" };
-
-export type Visibility = { when: Condition; else: ElseMode };
-export const visibilitySchema: z.ZodType<Visibility> = z.strictObject({ when: conditionSchema, else: z.enum(ELSE_MODES) });
+export * from "./visibility";
 
 export const PROP_RULE_LIMIT = 8;
 export type PropRule = { when: Condition; value: unknown };

@@ -38,6 +38,8 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
       textDecoration: s.decoration === "lineThrough" ? "line-through" : s.decoration,
     };
   };
+  /** Conditional chrome gets the same dotted outline as conditional widgets (see Canvas). */
+  const cond = (v: unknown): { "data-conditional"?: "true" } => (v ? { "data-conditional": "true" } : {});
   const { appBar, bottomNav, bottomAppBar, fab, drawer, endDrawer } = scaffold;
   const hasBottomBar = Boolean(bottomNav || bottomAppBar);
   const navBottom = hasBottomBar ? NAV_BAR_HEIGHT + SAFE_AREA.bottom : SAFE_AREA.bottom;
@@ -50,11 +52,13 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
     // A raised app bar (elevation > 0) gets Material 3's surface tint (the primary color blended in); it casts no shadow.
     const barBase = resolveColorHex(appBar.backgroundColor, theme, scheme) ?? scheme.surface;
     const barBackground = hexToCss(applySurfaceTint(barBase, scheme.primary, appBar.elevation ?? 0));
-    const leading = drawer ? "menu" : appBar.automaticallyImplyLeading && canPop ? "arrow_back" : null;
+    // Flutter shows the menu button for a drawer (or the back arrow on a pushed route) only while `automaticallyImplyLeading` is on.
+    const leading = !appBar.automaticallyImplyLeading ? null : drawer ? "menu" : canPop ? "arrow_back" : null;
     parts.push(
       <div
         key="appbar"
         data-testid="scaffold-appbar"
+        {...cond(appBar.visibleWhen)}
         style={{
           position: "absolute",
           top: 0,
@@ -70,16 +74,16 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
         }}
       >
         <div style={{ height: APP_BAR_HEIGHT, width: "100%", display: "flex", alignItems: "center", padding: "0 4px", gap: 4, flexShrink: 0 }}>
-          <span style={{ width: 48, height: 48, display: "grid", placeItems: "center", flexShrink: 0 }}>{leading && Icon(leading)}</span>
-          <span style={{ flex: 1, textAlign: appBar.centerTitle ? "center" : "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...titleCss(appBar.titleStyle, 22, fg) }}>{appBar.title}</span>
+          <span {...cond(appBar.leadingVisibleWhen ?? drawer?.visibleWhen)} style={{ width: 48, height: 48, display: "grid", placeItems: "center", flexShrink: 0 }}>{leading && Icon(leading)}</span>
+          <span {...cond(appBar.titleVisibleWhen)} style={{ flex: 1, textAlign: appBar.centerTitle ? "center" : "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...titleCss(appBar.titleStyle, 22, fg) }}>{appBar.title}</span>
           <span style={{ display: "flex", flexShrink: 0, minWidth: appBar.centerTitle ? 48 : undefined }}>
             {appBar.actions.map((a, i) => (
-              <span key={i} title={a.tooltip} style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: a.color ? css(a.color, fg) : undefined }}>
+              <span key={i} title={a.tooltip} {...cond(a.visibleWhen)} style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: a.color ? css(a.color, fg) : undefined }}>
                 {Icon(a.icon, a.size ?? 24)}
               </span>
             ))}
             {endDrawer && (
-              <span style={{ width: 48, height: 48, display: "grid", placeItems: "center" }} title="End drawer">
+              <span {...cond(endDrawer.visibleWhen)} style={{ width: 48, height: 48, display: "grid", placeItems: "center" }} title="End drawer">
                 {Icon("menu")}
               </span>
             )}
@@ -92,6 +96,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
             {appBar.tabs.map((tab, i) => (
               <div
                 key={i}
+                {...cond(tab.visibleWhen)}
                 style={{
                   flex: appBar.tabsScrollable ? "0 0 auto" : 1,
                   minWidth: appBar.tabsScrollable ? 90 : undefined,
@@ -123,6 +128,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
       <div
         key="bottomappbar"
         data-testid="scaffold-bottomappbar"
+        {...cond(bottomAppBar.visibleWhen)}
         style={{
           position: "absolute",
           left: 0,
@@ -139,7 +145,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
         }}
       >
         {bottomAppBar.items.map((item, i) => (
-          <span key={i} title={item.tooltip} style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: item.iconColor ? css(item.iconColor, "currentColor") : undefined }}>
+          <span key={i} title={item.tooltip} {...cond(item.visibleWhen)} style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: item.iconColor ? css(item.iconColor, "currentColor") : undefined }}>
             {Icon(item.icon)}
           </span>
         ))}
@@ -152,6 +158,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
       <div
         key="nav"
         data-testid="scaffold-bottomnav"
+        {...cond(bottomNav.visibleWhen)}
         style={{
           position: "absolute",
           left: 0,
@@ -167,7 +174,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
         {bottomNav.items.map((item, i) => {
           const selected = i === bottomNav.selectedIndex;
           return (
-            <div key={i} style={{ flex: 1, height: NAV_BAR_HEIGHT, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+            <div key={i} {...cond(item.visibleWhen)} style={{ flex: 1, height: NAV_BAR_HEIGHT, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
               <span
                 style={{
                   width: 64,
@@ -196,6 +203,7 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
       <div
         key="fab"
         data-testid="scaffold-fab"
+        {...cond(fab.visibleWhen)}
         style={{
           position: "absolute",
           bottom: docked ? navBottom - 28 : navBottom + 16,

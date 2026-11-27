@@ -45,6 +45,7 @@ import {
   colorValueSchema,
   type Action,
   type Condition,
+  type PartVisibility,
   type AnyFlow,
   type Operand,
   type PropRule,
@@ -2181,23 +2182,57 @@ function titleText(text: string, style: TextStyleProps | undefined, ctx: Ctx, no
   return call("Text", args);
 }
 
+/** The chrome piece as a whole: `test ? Part(...) : null` while it has a condition (the Scaffold slots are nullable). */
+function partWhen(vis: PartVisibility | undefined, expr: DartExpr, ctx: Ctx, nodeId: string): DartExpr {
+  return vis ? ternary(conditionExpr(vis.when, ctx, nodeId), expr, raw("null")) : expr;
+}
+
+/** One entry of a list of children: `if (test) Item(...)` while it has a condition. */
+function itemWhen(vis: PartVisibility | undefined, expr: DartExpr, ctx: Ctx, nodeId: string): DartExpr {
+  return vis ? ifItem(conditionExpr(vis.when, ctx, nodeId), expr) : expr;
+}
+
+/** The Dart tests of a list of items (`undefined` for an item that is always there). */
+function itemTests(items: readonly { visibleWhen?: PartVisibility }[], ctx: Ctx, nodeId: string): (string | undefined)[] {
+  return items.map((i) => (i.visibleWhen ? conditionExpr(i.visibleWhen.when, ctx, nodeId) : undefined));
+}
+
+/** `1 + (test ? 1 : 0)`: how many of the items are there right now. */
+function countExpr(tests: readonly (string | undefined)[]): string {
+  const fixed = tests.filter((t) => t === undefined).length;
+  return [...(fixed > 0 ? [String(fixed)] : []), ...tests.filter((t): t is string => t !== undefined).map((t) => `(${t} ? 1 : 0)`)].join(" + ") || "0";
+}
+
+/**
+ * The selected position among the items that are shown. `selectedIndex` of the model counts every item; with items that come and go,
+ * the position is the number of shown items before it (the first item while the selected one is hidden).
+ */
+function selectedPositionExpr(tests: readonly (string | undefined)[], selected: number): string {
+  if (tests.every((t) => t === undefined)) return String(selected);
+  const before = countExpr(tests.slice(0, selected));
+  const test = tests[selected];
+  return test ? `${test} ? ${before} : 0` : before;
+}
+
 function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["appBar"]>, ctx: Ctx): DartExpr {
   const args: DartArg[] = [];
-  if (bar.title !== "") args.push(named("title", titleText(bar.title, bar.titleStyle, ctx, screen.id)));
+  if (bar.title !== "") args.push(named("title", partWhen(bar.titleVisibleWhen, titleText(bar.title, bar.titleStyle, ctx, screen.id), ctx, screen.id)));
   args.push(named("centerTitle", raw(String(bar.centerTitle))));
   if (!bar.automaticallyImplyLeading) args.push(named("automaticallyImplyLeading", raw("false")));
+  else if (bar.leadingVisibleWhen) args.push(named("automaticallyImplyLeading", raw(conditionExpr(bar.leadingVisibleWhen.when, ctx, screen.id))));
   if (bar.backgroundColor) args.push(named("backgroundColor", colorExpr(bar.backgroundColor, ctx, screen.id)));
   if (bar.foregroundColor) args.push(named("foregroundColor", colorExpr(bar.foregroundColor, ctx, screen.id)));
   if (bar.elevation !== undefined) args.push(named("elevation", dartNumber(bar.elevation)));
   if (bar.tabs) {
-    const onTap = indexedCallback(bar.tabs.map((t) => t.onTap), ctx, screen.id);
+    const tests = itemTests(bar.tabs, ctx, screen.id);
+    const onTap = indexedCallback(bar.tabs.map((t) => t.onTap), ctx, screen.id, tests);
     args.push(
       named(
         "bottom",
         call("TabBar", [
           ...(bar.tabsScrollable ? [named("isScrollable", raw("true"))] : []),
           ...(onTap ? [named("onTap", raw(onTap))] : []),
-          named("tabs", list(bar.tabs.map((t) => call("Tab", [named("text", dartString(t.label)), ...(t.icon ? [named("icon", iconExpr(t.icon))] : [])])))),
+          named("tabs", list(bar.tabs.map((t) => itemWhen(t.visibleWhen, call("Tab", [named("text", dartString(t.label)), ...(t.icon ? [named("icon", iconExpr(t.icon))] : [])]), ctx, screen.id)))),
         ]),
       ),
     );
@@ -2210,7 +2245,7 @@ function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDo
           bar.actions.map((a) => {
             const b: DartArg[] = [named("onPressed", raw(actionExpr(a.onPressed, "", "() {}", ctx, screen.id))), named("icon", iconExpr(a.icon, ctx, screen.id, { color: a.color, size: a.size }))];
             if (a.tooltip) b.push(named("tooltip", dartString(a.tooltip)));
-            return call("IconButton", b);
+            return itemWhen(a.visibleWhen, call("IconButton", b), ctx, screen.id);
           }),
         ),
       ),
@@ -2220,9 +2255,11 @@ function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDo
 }
 
 /** `(index) => <VoidCallback?>[...][index]?.call()` for a row of tappable items, or `null` when none has an action. */
-function indexedCallback(actions: (Action | undefined)[], ctx: Ctx, nodeId: string): string | null {
+function indexedCallback(actions: (Action | undefined)[], ctx: Ctx, nodeId: string, tests: readonly (string | undefined)[] = []): string | null {
   const callbacks = actions.map((a) => (a ? actionExpr(a, "", "null", ctx, nodeId) : "null"));
-  return callbacks.some((c) => c !== "null") ? `(index) => <VoidCallback?>[${callbacks.join(", ")}][index]?.call()` : null;
+  // An item that is not shown has no entry, so `index` (a position among the shown items) still lands on the right callback.
+  const entries = callbacks.map((c, i) => (tests[i] ? `if (${tests[i]}) ${c}` : c));
+  return callbacks.some((c) => c !== "null") ? `(index) => <VoidCallback?>[${entries.join(", ")}][index]?.call()` : null;
 }
 
 function genBottomAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["bottomAppBar"]>, ctx: Ctx): DartExpr {
@@ -2232,25 +2269,26 @@ function genBottomAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<Sc
   const buttons = bar.items.map((item) => {
     const b: DartArg[] = [named("onPressed", raw(actionExpr(item.onPressed, "", "() {}", ctx, screen.id))), named("icon", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor }))];
     if (item.tooltip) b.push(named("tooltip", dartString(item.tooltip)));
-    return call("IconButton", b);
+    return itemWhen(item.visibleWhen, call("IconButton", b), ctx, screen.id);
   });
   args.push(named("child", call("Row", [named("mainAxisAlignment", raw("MainAxisAlignment.spaceAround")), named("children", list(buttons))])));
   return call("BottomAppBar", args);
 }
 
 function genBottomNav(screen: ScreenDocument, nav: NonNullable<NonNullable<ScreenDocument["scaffold"]>["bottomNav"]>, ctx: Ctx): DartExpr {
-  const args: DartArg[] = [named("selectedIndex", raw(String(nav.selectedIndex)))];
-  const onSelected = indexedCallback(nav.items.map((item) => item.onTap), ctx, screen.id);
+  const tests = itemTests(nav.items, ctx, screen.id);
+  const args: DartArg[] = [named("selectedIndex", raw(selectedPositionExpr(tests, nav.selectedIndex)))];
+  const onSelected = indexedCallback(nav.items.map((item) => item.onTap), ctx, screen.id, tests);
   if (onSelected) args.push(named("onDestinationSelected", raw(onSelected)));
   if (nav.backgroundColor) args.push(named("backgroundColor", colorExpr(nav.backgroundColor, ctx, screen.id)));
   args.push(
     named(
       "destinations",
-      list(nav.items.map((item) => call("NavigationDestination", [
+      list(nav.items.map((item) => itemWhen(item.visibleWhen, call("NavigationDestination", [
           named("icon", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor, size: item.iconSize })),
           ...(item.selectedIcon ? [named("selectedIcon", iconExpr(item.selectedIcon, ctx, screen.id, { color: item.iconColor, size: item.iconSize }))] : []),
           named("label", dartString(item.label)),
-        ]))),
+        ]), ctx, screen.id))),
     ),
   );
   return call("NavigationBar", args);
@@ -2270,12 +2308,12 @@ function genFab(screen: ScreenDocument, fab: NonNullable<NonNullable<ScreenDocum
 
 function genDrawer(screen: ScreenDocument, drawer: NonNullable<NonNullable<ScreenDocument["scaffold"]>["drawer"]>, ctx: Ctx): DartExpr {
   const children: DartExpr[] = [];
-  if (drawer.title !== "") children.push(call("DrawerHeader", [named("child", titleText(drawer.title, drawer.titleStyle, ctx, screen.id))]));
+  if (drawer.title !== "") children.push(itemWhen(drawer.headerVisibleWhen, call("DrawerHeader", [named("child", titleText(drawer.title, drawer.titleStyle, ctx, screen.id))]), ctx, screen.id));
   for (const item of drawer.items) {
     const resolved = item.onTap ? resolveAction(item.onTap, "", ctx, screen.id) : null;
     // Close the drawer first, then run the action.
     const onTap = resolved ? `() { Navigator.of(context).pop(); ${resolved.call}; }` : "() => Navigator.of(context).pop()";
-    children.push(call("ListTile", [named("leading", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor, size: item.iconSize })), named("title", call("Text", [positional(dartString(item.label))])), named("onTap", raw(onTap))]));
+    children.push(itemWhen(item.visibleWhen, call("ListTile", [named("leading", iconExpr(item.icon, ctx, screen.id, { color: item.iconColor, size: item.iconSize })), named("title", call("Text", [positional(dartString(item.label))])), named("onTap", raw(onTap))]), ctx, screen.id));
   }
   return call("Drawer", [named("child", call("ListView", [named("padding", raw("EdgeInsets.zero")), named("children", list(children))]))]);
 }
@@ -2292,9 +2330,9 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const sc = screen.scaffold;
   const scaffoldArgs: DartArg[] = [];
   if (sc?.backgroundColor) scaffoldArgs.push(named("backgroundColor", colorExpr(sc.backgroundColor, ctx, screen.id)));
-  if (sc?.appBar) scaffoldArgs.push(named("appBar", genAppBar(screen, sc.appBar, ctx)));
-  if (sc?.drawer) scaffoldArgs.push(named("drawer", genDrawer(screen, sc.drawer, ctx)));
-  if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", genDrawer(screen, sc.endDrawer, ctx)));
+  if (sc?.appBar) scaffoldArgs.push(named("appBar", partWhen(sc.appBar.visibleWhen, genAppBar(screen, sc.appBar, ctx), ctx, screen.id)));
+  if (sc?.drawer) scaffoldArgs.push(named("drawer", partWhen(sc.drawer.visibleWhen, genDrawer(screen, sc.drawer, ctx), ctx, screen.id)));
+  if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", partWhen(sc.endDrawer.visibleWhen, genDrawer(screen, sc.endDrawer, ctx), ctx, screen.id)));
   const safeArgs: DartArg[] = [];
   if (sc?.safeArea?.top === false) safeArgs.push(named("top", raw("false")));
   if (sc?.safeArea?.bottom === false) safeArgs.push(named("bottom", raw("false")));
@@ -2335,16 +2373,16 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const bodyIndex = scaffoldArgs.length;
   scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", rootExpr)])));
   if (sc?.fab) {
-    scaffoldArgs.push(named("floatingActionButton", genFab(screen, sc.fab, ctx)));
+    scaffoldArgs.push(named("floatingActionButton", partWhen(sc.fab.visibleWhen, genFab(screen, sc.fab, ctx), ctx, screen.id)));
     if (sc.fab.location !== "endFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw(`FloatingActionButtonLocation.${sc.fab.location}`)));
   }
-  if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", genBottomNav(screen, sc.bottomNav, ctx)));
-  if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", genBottomAppBar(screen, sc.bottomAppBar, ctx)));
+  if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomNav.visibleWhen, genBottomNav(screen, sc.bottomNav, ctx), ctx, screen.id)));
+  if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomAppBar.visibleWhen, genBottomAppBar(screen, sc.bottomAppBar, ctx), ctx, screen.id)));
   // A Validate form step needs the screen's fields inside a `Form` (decided now: steps in the FAB or bottom bar count too).
   if (ctx.usesForm) scaffoldArgs[bodyIndex] = named("body", call("SafeArea", [...safeArgs, named("child", call("Form", [named("key", raw("_formKey")), named("child", rootExpr)]))]));
   const scaffold = call("Scaffold", scaffoldArgs);
   // A TabBar needs a controller above it.
-  const tabbed = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", dartNumber(sc.appBar.tabs.length)), named("child", scaffold)]) : scaffold;
+  const tabbed = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", raw(countExpr(itemTests(sc.appBar.tabs, ctx, screen.id)))), named("child", scaffold)]) : scaffold;
   // Status bar icons/color: `auto` with no color leaves Flutter's own choice (the app bar sets it).
   const bar = sc?.statusBar;
   const overlayArgs: DartArg[] = [];

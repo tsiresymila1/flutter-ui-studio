@@ -36,7 +36,7 @@ export type PropertyControl =
   /** A plain object whose fields are all required (border side, gradient, shadow…). Committed as a whole. */
   | { kind: "object"; fields: ObjectField[] }
   /** An ordered list of objects (e.g. box shadows). */
-  | { kind: "list"; itemLabel: string; item: ObjectField[]; initialItem: unknown };
+  | { kind: "list"; itemLabel: string; item: ObjectField[]; initialItem: unknown; /** Scaffold lists whose items can have a visibility condition: the key of the list in its part (`actions`, `tabs`, `items`). */ conditionKey?: string };
 
 /** `optional` fields start unset (shown as "+ Set …") and can be cleared; `initial` is applied when set. */
 export type ObjectField = { key: string; label: string; control: PropertyControl; optional?: boolean; initial?: unknown };

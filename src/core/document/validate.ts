@@ -4,6 +4,7 @@ import { isWidgetType, propsSchemas, type WidgetType } from "./props";
 import { getWidgetDefinition, overrideColorRefs, type NodeReferences } from "./registry";
 import { nodeConditionError } from "./conditional";
 import { scaffoldReferences } from "./scaffold";
+import { scaffoldConditionError } from "./scaffold-conditions";
 import { routeParams } from "./values";
 import { findNode, walkNodes } from "./tree";
 import {
@@ -219,6 +220,8 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     }
     const scaffoldFlow = scaffoldFlowError(doc, screen.scaffold, { screenId: screen.id });
     if (scaffoldFlow) issues.push({ path: `screens[${i}].scaffold`, message: scaffoldFlow });
+    const scaffoldCondition = scaffoldConditionError(doc, screen.scaffold, { screenId: screen.id });
+    if (scaffoldCondition) issues.push({ path: `screens[${i}].scaffold`, message: scaffoldCondition });
     const refs = scaffoldReferences(screen.scaffold);
     refs.colorTokenIds.forEach((id) => {
       if (!colorIds.has(id)) issues.push({ path: `screens[${i}].scaffold`, message: `unknown color token "${id}"` });

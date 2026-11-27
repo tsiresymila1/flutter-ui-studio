@@ -10,6 +10,8 @@ import {
 } from "react";
 import { ArrowLeft, Component, MousePointerClick } from "lucide-react";
 import {
+  applyScaffoldConditions,
+  evaluateCondition,
   expandInstances,
   hexToCss,
   routeParams,
@@ -30,6 +32,7 @@ import { ScaffoldChrome } from "./ScaffoldChrome";
 import { DeviceBody, DeviceOverlay, skinFor } from "./DeviceSkin";
 import { useAssetUrls } from "./useAssetUrls";
 import { renderNode } from "./preview/render-node";
+import { previewEnv } from "./preview/conditions";
 
 /** Room around the screen for the phone body (the iPhone SE bezel is the tallest) and its side buttons. */
 const PAD = 96;
@@ -127,7 +130,12 @@ export function Canvas() {
         : undefined,
     [active.route],
   );
-  const scaffold = !isComponent ? active.scaffold : undefined;
+  const declaredScaffold = !isComponent ? active.scaffold : undefined;
+  // Conditional chrome: parts and items whose condition fails (variables at their initial values) are left out, and the content area follows.
+  const scaffold = useMemo(
+    () => (declaredScaffold && previewConditions ? applyScaffoldConditions(declaredScaffold, (c) => evaluateCondition(c, previewEnv(doc.state?.variables ?? []))) : declaredScaffold),
+    [declaredScaffold, previewConditions, doc.state?.variables],
+  );
   const chrome = scaffoldInsets(scaffold);
   const safe = safeInsets(scaffold);
   const statusBar = scaffold?.statusBar;
