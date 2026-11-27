@@ -12,7 +12,7 @@ const PopoverAnchor = PopoverPrimitive.Anchor;
 
 function PopoverContent({ className, align = "start", sideOffset = 4, ...props }: ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal container={typeof document === "undefined" ? undefined : ([...document.querySelectorAll<HTMLElement>("dialog[open]")].pop() ?? undefined)}>
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}

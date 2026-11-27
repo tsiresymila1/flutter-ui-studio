@@ -45,9 +45,12 @@ function SelectScrollDownButton({ className, ...props }: ComponentProps<typeof S
   );
 }
 
+/** A modal `<dialog>` sits in the browser's top layer, above anything portalled to `<body>`: the list must open inside it. */
+const openDialog = (): HTMLElement | undefined => (typeof document === "undefined" ? undefined : ([...document.querySelectorAll<HTMLElement>("dialog[open]")].pop() ?? undefined));
+
 function SelectContent({ className, children, position = "popper", ...props }: ComponentProps<typeof SelectPrimitive.Content>) {
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={openDialog()}>
       <SelectPrimitive.Content
         position={position}
         sideOffset={4}

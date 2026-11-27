@@ -241,6 +241,11 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
             {repos.length > 8 && (
               <input type="search" className="studio-input" aria-label="Filter repositories" placeholder={`Filter ${repos.length} repositories…`} value={filter} onChange={(e) => setFilter(e.target.value)} />
             )}
+            {!opening && repo !== NEW && (
+              <button type="button" className="studio-btn studio-btn-border justify-self-start" onClick={() => { setRepo(NEW); setBranch(""); setOutcome(null); }}>
+                ＋ New repository
+              </button>
+            )}
             <SimpleSelect label="Repository" value={repo || undefined} options={repoOptions} placeholder="Choose a repository…" onValueChange={(v) => { setRepo(v); setBranch(""); setOutcome(null); }} />
             {truncated && <p className="text-[11px] text-[var(--studio-muted)]">Only the {repos.length} most recently pushed repositories are listed. Filter by name, or create a new one.</p>}
             {repo === NEW && (
