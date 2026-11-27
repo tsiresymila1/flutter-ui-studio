@@ -62,7 +62,23 @@ export function OperandEditor({ label, value, scope, onChange }: { label: string
 
 const defaultCompare = (): Condition => ({ type: "compare", left: { type: "value", value: "" }, op: "eq", right: { type: "value", value: "" } });
 
-/** One comparison row, with an optional "not". Deeper nesting is kept as is. */
+/** The type an operand has, when it is not a literal (a variable, a call result or the event). */
+function operandType(op: Operand, scope: OperandScope): FlowValueType | null {
+  if (op.type === "variable") return scope.variables.find((v) => v.id === op.variableId)?.type === "json" ? "string" : ((scope.variables.find((v) => v.id === op.variableId)?.type as FlowValueType | undefined) ?? null);
+  if (op.type === "output") return scope.outputs.find((o) => o.name === op.name)?.type ?? null;
+  if (op.type === "event") return scope.event;
+  return null;
+}
+
+/** A literal that fits `type`, keeping the current one when it already does (a number literal fits int and decimal). */
+function literalFitting(literal: Operand, type: FlowValueType): Operand {
+  if (literal.type !== "value") return literal;
+  const kind = typeof literal.value === "boolean" ? "bool" : typeof literal.value === "number" ? "number" : "text";
+  const want = type === "bool" ? "bool" : type === "string" ? "text" : "number";
+  return kind === want ? literal : { type: "value", value: want === "bool" ? false : want === "number" ? 0 : "" };
+}
+
+/** One comparison row, with an optional "not". Choosing a variable (or result) on one side makes a literal on the other side match its type, so the comparison stays valid. Deeper nesting is kept as is. */
 function CompareRow({ label, item, scope, onChange, onRemove }: { label: string; item: Condition; scope: OperandScope; onChange: (c: Condition) => void; onRemove?: () => void }) {
   const negated = item.type === "not";
   const inner = item.type === "not" ? item.item : item;
@@ -70,7 +86,7 @@ function CompareRow({ label, item, scope, onChange, onRemove }: { label: string;
   const set = (c: Condition) => onChange(negated ? { type: "not", item: c } : c);
   return (
     <div className="grid gap-1.5 rounded border border-[var(--studio-border)] p-1.5">
-      <OperandEditor label={`${label} left`} value={inner.left} scope={scope} onChange={(left) => set({ ...inner, left })} />
+      <OperandEditor label={`${label} left`} value={inner.left} scope={scope} onChange={(left) => { const t = operandType(left, scope); set({ ...inner, left, right: t ? literalFitting(inner.right, t) : inner.right }); }} />
       <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           <SimpleSelect label={`${label} comparison`} value={inner.op} options={COMPARE_OPS.map((o) => ({ value: o, label: OP_LABEL[o] }))} onValueChange={(op) => set({ ...inner, op: op as (typeof COMPARE_OPS)[number] })} />
@@ -85,7 +101,7 @@ function CompareRow({ label, item, scope, onChange, onRemove }: { label: string;
           </button>
         )}
       </div>
-      <OperandEditor label={`${label} right`} value={inner.right} scope={scope} onChange={(right) => set({ ...inner, right })} />
+      <OperandEditor label={`${label} right`} value={inner.right} scope={scope} onChange={(right) => { const t = operandType(right, scope); set({ ...inner, right, left: t ? literalFitting(inner.left, t) : inner.left }); }} />
     </div>
   );
 }
