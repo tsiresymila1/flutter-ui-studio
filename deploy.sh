@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs ON THE SERVER (via ~/bin/deploy-flutter-ui-studio.sh). Pulls an image built by GitHub Actions and restarts it.
+# Runs ON THE SERVER (via ~/bin/deploy-flutter-ui-studio.sh). Pulls an image pushed by scripts/release.sh and restarts it.
 # Usage: ./deploy.sh [image-tag]   (default: main)
 set -Eeuo pipefail
 

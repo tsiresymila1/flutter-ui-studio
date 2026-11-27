@@ -57,3 +57,9 @@ When backend features are required, add a separate Hono API and PostgreSQL. Do n
 - Regular OS and dependency updates
 - Basic health endpoint and logs
 - Backups if server-side project storage is introduced
+
+## Manual release (no GitHub Actions deploy)
+The workflow `.github/workflows/check.yml` only runs lint/typecheck/tests on demand. The image is built on your machine and pushed to ghcr.io; the server pulls it:
+1. Once: `gh auth refresh -h github.com -s write:packages --user tsiresymila1` (the token needs `write:packages`).
+2. `pnpm release` builds `linux/amd64`, pushes `ghcr.io/tsiresymila1/flutter-ui-studio:<sha>` and `:main`, and prints the deploy command.
+3. Deploy on the server: `ssh <user>@<host> <sha>` (forced command `~/bin/deploy-flutter-ui-studio.sh`, which runs `deploy.sh`), or `DEPLOY_TARGET=user@host pnpm release -- --deploy` to do both steps at once.
