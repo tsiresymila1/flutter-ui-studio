@@ -49,6 +49,8 @@ Select a widget → its action (On press, On change…) → **Flow (several step
 
 ## 4c-ter. Functions: write the code behind an action
 A **Call function** action runs a Dart function. Select the button, open its action and press **Write function body** (or use Left dock → **Logic** → **Functions**). The editor shows the exact signature, e.g. `void onLogin(WidgetRef ref, String arg1)`: `ref` reads and writes state (`ref.read(statusProvider.notifier).set('ok')`), `value` is the widget's event value when it has one, `arg1…` are the action's arguments. Valid edits save as you type; the studio only checks that brackets and strings balance, so use **Preview** to see real Dart errors. **Imports** (`package:http/http.dart`) are added to the file and the pubspec.
+
+**Packages.** Left dock → **Logic** → **Packages** lists the pub.dev packages your functions import (`package:intl/intl.dart`). Type the name and a version constraint (`^0.19.0`, `>=1.0.0 <2.0.0`, or empty for `any`) and press **Add**; edit a version in place. They are written into `pubspec.yaml`, and **Run** installs them (a change restarts the app). A package a function imports but you did not list is still added, as `any`; `flutter`, `flutter_riverpod` and `go_router` are managed by the export.
 The body is part of your project: it survives export and import. It exports to `lib/features/<screen>/application/<screen>_actions.dart` (the screen that calls it) or `lib/shared/actions/shared_actions.dart` (several screens, or a component). Renaming a function in the Functions list renames every call.
 
 ## 4c-bis. State: variables and bindings

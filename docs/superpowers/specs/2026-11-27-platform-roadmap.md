@@ -21,7 +21,7 @@ Typing `#` in any text field that accepts values (Text content, button label, sn
 
 ## Phase B: code you write once and reuse (no backend)
 Today: functions with Dart bodies (per feature, imports allowed). Next:
-1. **Dependencies panel** (Logic or a new "Code" tab): the project's pub packages with version constraints (`http: ^1.2.0`), shown in `pubspec.yaml`, used by Run (a change triggers `pub get` and a full restart, already how the runners behave). Validation: package name syntax; optional lookup against pub.dev later.
+1. *(done)* **Dependencies panel** (Logic tab, "Packages"): the project's pub packages with version constraints (`http: ^1.2.0`), shown in `pubspec.yaml`, used by Run (a change triggers `pub get` and a full restart, already how the runners behave). Validation: package name syntax; optional lookup against pub.dev later.
 2. **Custom functions library**: typed parameters and return type, doc comment, imports; listed once, callable from any flow (*Call function* picks from the list, arguments typed), shared across features (`lib/shared/functions/`). Existing functions migrate unchanged.
 3. **Custom widgets**: a Dart `build` body and typed props (string/int/double/bool/color/widget slot), imports, and packages. The canvas shows a named placeholder box with the props you set; export writes `lib/shared/widgets/custom/<name>.dart` and the used packages. Widgets in this library can be placed like built-in ones and take actions as parameters.
 - Risk: arbitrary Dart can break the build; diagnostics come from `flutter analyze` through Run (surface compile errors in the panel, see Phase E).
@@ -54,4 +54,4 @@ A (`#` variables) → B (code library) → C (GitHub) → D1 (REST) → D2 (Supa
 Reason: A and B improve every project today with no server; C needs the server and the GitHub app (get that set up early, in parallel); D builds on B (packages, functions) and on secrets handling decided in C.
 
 ## Open questions for the owner
-Answered: OAuth App, mandatory sign-in, Supabase first, start with A. Still open: (1) is a "guest" mode wanted for self-hosting/Run (see above)? (2) where do projects live: Postgres on Neon (suggested) or Supabase itself? (3) one repository per project, or a repository holding several studio projects?
+Answered: OAuth App, mandatory sign-in, Supabase first, start with A. **One repository per project** (decided 2026-11-27). Still open: (1) is a "guest" mode wanted for self-hosting/Run (see above)? (2) where do projects live: Postgres on Neon (suggested) or Supabase itself? (3) one repository per project, or a repository holding several studio projects?

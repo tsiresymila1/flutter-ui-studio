@@ -25,6 +25,7 @@ import {
 } from "./components";
 import { getPlacementError } from "./placement";
 import { functionBodyError, functionsOf } from "./functions";
+import { dependenciesOf } from "./dependencies";
 import { nodeFlowError, scaffoldFlowError } from "./flows";
 import { routingProblems } from "./routing";
 import { actionVariableUses, getVariable, nodeVariableUses, variableUseError, variablesOf, type UseOwner } from "./state";
@@ -156,6 +157,11 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
     if (providerNames.has(f.name)) issues.push({ path: `functions[${i}].name`, message: `function name "${f.name}" collides with a state provider` });
     const bodyError = functionBodyError(f.body);
     if (bodyError) issues.push({ path: `functions[${i}].body`, message: `function "${f.name}": ${bodyError}` });
+  });
+  const packageNames = new Set<string>();
+  dependenciesOf(doc).forEach((d, i) => {
+    if (packageNames.has(d.name)) issues.push({ path: `dependencies[${i}].name`, message: `package "${d.name}" is listed twice` });
+    packageNames.add(d.name);
   });
   const variableNames = new Map<string, number>();
   issues.push(...routingProblems(doc));

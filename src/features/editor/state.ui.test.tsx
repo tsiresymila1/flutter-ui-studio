@@ -167,3 +167,29 @@ describe("Functions section and body editor", () => {
     expect(functionsOf(doc()).some((f) => f.name === "onLike")).toBe(true);
   });
 });
+
+describe("Packages section", () => {
+  beforeEach(() => {
+    act(() => store().loadProject(createShowcaseProject()));
+  });
+
+  it("adds a package with its constraint, edits the version on blur, shows errors and removes it", () => {
+    render(<StatePanel />);
+    fireEvent.change(screen.getByLabelText("Package name"), { target: { value: "intl" } });
+    fireEvent.change(screen.getByLabelText("Package version"), { target: { value: "^0.19.0" } });
+    fireEvent.click(screen.getByLabelText("Add package"));
+    expect(doc().dependencies).toEqual([{ name: "intl", version: "^0.19.0" }]);
+
+    const version = screen.getByLabelText("Version of intl") as HTMLInputElement;
+    fireEvent.change(version, { target: { value: "any" } });
+    fireEvent.blur(version);
+    expect(doc().dependencies).toEqual([{ name: "intl", version: "any" }]);
+
+    fireEvent.change(screen.getByLabelText("Package name"), { target: { value: "go_router" } });
+    fireEvent.click(screen.getByLabelText("Add package"));
+    expect(screen.getByRole("alert").textContent).toMatch(/already declared/);
+
+    fireEvent.click(screen.getByLabelText("Remove package intl"));
+    expect(doc().dependencies).toBeUndefined();
+  });
+});

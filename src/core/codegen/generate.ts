@@ -16,6 +16,7 @@ import {
   FLOW_WHILE_MAX,
   FLOW_REPEAT_MAX,
   functionHomes,
+  dependenciesOf,
   functionsOf,
   variableDartType,
   variablesOf,
@@ -2341,6 +2342,7 @@ function minFlutter(ctx: Ctx): string {
 const DART_FOR_FLUTTER: [number, string][] = [[3.32, "3.8.0"], [3.27, "3.6.0"], [3.1, "3.0.0"]];
 
 function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: boolean, flutterMin: string, withState: boolean, extraPackages: readonly string[]): ExportFile {
+  const declared = new Map(dependenciesOf(doc).map((d) => [d.name, d.version.trim()]));
   const sdk = DART_FOR_FLUTTER.find(([f]) => Number(flutterMin) >= f)?.[1] ?? "3.0.0";
   const lines = [
     `name: ${dartPackageName(doc.name)}`,
@@ -2357,7 +2359,7 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
     "    sdk: flutter",
     ...(withState ? ["  flutter_riverpod: ^3.0.0"] : []),
     ...(withRouter ? ["  go_router: ^14.6.0"] : []),
-    ...extraPackages.map((p) => `  ${p}: any`),
+    ...[...new Set([...declared.keys(), ...extraPackages])].sort().map((p) => `  ${p}: ${declared.get(p) ?? "any"}`),
     "",
     "dev_dependencies:",
     "  flutter_test:",
