@@ -2,9 +2,14 @@
 type Env = Record<string, string | undefined>;
 export type AuthMode = "off" | "optional" | "required";
 
+/**
+ * `STUDIO_AUTH=off|optional|required` always wins. Without it the studio asks for the GitHub sign-in (`required`) as soon as GitHub is
+ * configured, and stays open (`optional`) when it is not, so a fresh clone still opens.
+ */
 export function authMode(env: Env = process.env): AuthMode {
   const mode = env.STUDIO_AUTH;
-  return mode === "off" || mode === "required" ? mode : "optional";
+  if (mode === "off" || mode === "optional" || mode === "required") return mode;
+  return githubConfig(env) ? "required" : "optional";
 }
 
 export type GitHubConfig = { clientId: string; clientSecret: string; sessionSecret: string; scope: string; publicUrl: string | null };

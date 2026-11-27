@@ -41,6 +41,13 @@ describe("auth routes", () => {
     expect(JSON.stringify(body)).not.toContain("tok");
   });
 
+  it("defaults to required once GitHub is configured, and an explicit STUDIO_AUTH still wins", async () => {
+    configure();
+    expect((await (await sessionRoute(new Request("http://studio.test/api/auth/session"))).json()).mode).toBe("required");
+    vi.stubEnv("STUDIO_AUTH", "optional");
+    expect((await (await sessionRoute(new Request("http://studio.test/api/auth/session"))).json()).mode).toBe("optional");
+  });
+
   it("login redirects to GitHub with the callback, scope and a state that is also set as a cookie; 503 when unconfigured", async () => {
     expect((await login(new Request("http://studio.test/api/auth/github/login"))).status).toBe(503);
     configure();

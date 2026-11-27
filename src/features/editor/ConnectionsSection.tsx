@@ -43,17 +43,21 @@ function Headers({ connection, projectId, apply }: { connection: ConnectionDefin
   const set = (headers: ConnectionHeader[]): boolean => apply((d) => updateConnection(d, connection.id, { headers }));
   const patch = (i: number, next: ConnectionHeader) => set(connection.headers.map((h, j) => (j === i ? next : h)));
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-1.5">
       <span className="text-[11px] text-[var(--studio-muted)]">Headers sent with every call</span>
       {connection.headers.map((h, i) => {
         const key = headerEnvKey(connection, h);
         return (
-          <div key={i} role="group" aria-label={`Header ${h.name}`} className="grid gap-1">
+          <div key={i} role="group" aria-label={`Header ${h.name}`} className="grid min-w-0 gap-1 border-t border-[var(--studio-border)] pt-1.5">
             <div className="flex items-center gap-1.5">
-              <CommitInput label={`Header name ${h.name}`} value={h.name} className="w-32 shrink-0" onCommit={(n) => patch(i, { ...h, name: n })} />
-              {h.secret ? (
+              <CommitInput label={`Header name ${h.name}`} value={h.name} className="flex-1" onCommit={(n) => patch(i, { ...h, name: n })} />
+              <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove header ${h.name}`} onClick={() => set(connection.headers.filter((_, j) => j !== i))}>
+                <Trash2 size={12} aria-hidden />
+              </button>
+            </div>
+            {h.secret ? (
                 <input
-                  className="studio-input min-w-0 flex-1 font-mono"
+                  className="studio-input min-w-0 font-mono"
                   type="password"
                   autoComplete="off"
                   aria-label={`Secret value of ${h.name}`}
@@ -64,16 +68,14 @@ function Headers({ connection, projectId, apply }: { connection: ConnectionDefin
                     setSecrets(loadSecrets(projectId));
                   }}
                 />
-              ) : (
-                <CommitInput label={`Header value ${h.name}`} value={h.value ?? ""} className="flex-1" placeholder="value" onCommit={(v) => patch(i, { ...h, value: v })} />
-              )}
-              <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove header ${h.name}`} onClick={() => set(connection.headers.filter((_, j) => j !== i))}>
-                <Trash2 size={12} aria-hidden />
-              </button>
-            </div>
-            <label className="flex items-center gap-2 pl-1 text-[11px] text-[var(--studio-muted)]">
-              <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--studio-accent)]" aria-label={`${h.name} is secret`} checked={h.secret === true} onChange={(e) => patch(i, e.target.checked ? { name: h.name, secret: true } : { name: h.name, value: "" })} />
-              Secret: not saved in the project, read from <code>--dart-define={key}</code>
+            ) : (
+              <CommitInput label={`Header value ${h.name}`} value={h.value ?? ""} placeholder="value" onCommit={(v) => patch(i, { ...h, value: v })} />
+            )}
+            <label className="flex items-start gap-2 pl-0.5 text-[11px] leading-snug text-[var(--studio-muted)]">
+              <input type="checkbox" className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--studio-accent)]" aria-label={`${h.name} is secret`} checked={h.secret === true} onChange={(e) => patch(i, e.target.checked ? { name: h.name, secret: true } : { name: h.name, value: "" })} />
+              <span className="min-w-0 break-words">
+                Secret: not saved in the project, read from <code className="break-all">--dart-define={key}</code>
+              </span>
             </label>
           </div>
         );
@@ -98,11 +100,11 @@ function Endpoint({ connection, endpoint, apply }: { connection: ConnectionDefin
   const [input, setInput] = useState("");
   const edit = (patch: Partial<Omit<EndpointDefinition, "id">>): boolean => apply((d) => updateEndpoint(d, connection.id, endpoint.id, patch));
   return (
-    <li aria-label={`Endpoint ${endpoint.name}`} className="grid gap-1.5 rounded border border-[var(--studio-border)] p-2">
+    <li aria-label={`Endpoint ${endpoint.name}`} className="grid min-w-0 gap-1.5 rounded border border-[var(--studio-border)] p-2">
       <div className="flex items-center gap-1.5">
-        <CommitInput label={`Endpoint name ${endpoint.name}`} value={endpoint.name} className="w-28 shrink-0" onCommit={(name) => edit({ name })} />
-        <SimpleSelect label={`Method of ${endpoint.name}`} value={endpoint.method} options={methodOptions} onValueChange={(m) => edit({ method: m as HttpMethod })} />
-        <button type="button" className="studio-btn studio-icon-btn ml-auto h-6 w-6 shrink-0" aria-label={`Remove endpoint ${endpoint.name}`} onClick={() => apply((d) => removeEndpoint(d, connection.id, endpoint.id))}>
+        <CommitInput label={`Endpoint name ${endpoint.name}`} value={endpoint.name} className="flex-1" onCommit={(name) => edit({ name })} />
+        <SimpleSelect label={`Method of ${endpoint.name}`} value={endpoint.method} options={methodOptions} className="w-[84px]! shrink-0" onValueChange={(m) => edit({ method: m as HttpMethod })} />
+        <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove endpoint ${endpoint.name}`} onClick={() => apply((d) => removeEndpoint(d, connection.id, endpoint.id))}>
           <Trash2 size={12} aria-hidden />
         </button>
       </div>
@@ -110,7 +112,7 @@ function Endpoint({ connection, endpoint, apply }: { connection: ConnectionDefin
       {endpoint.inputs.map((i) => (
         <div key={i.name} className="flex items-center gap-1.5">
           <code className="min-w-0 flex-1 truncate text-xs">{i.name}</code>
-          <SimpleSelect label={`Type of ${i.name}`} value={i.type} options={typeOptions} onValueChange={(t) => edit({ inputs: endpoint.inputs.map((x) => (x.name === i.name ? { ...x, type: t as EndpointInputType } : x)) })} />
+          <SimpleSelect label={`Type of ${i.name}`} value={i.type} options={typeOptions} className="w-[84px]! shrink-0" onValueChange={(t) => edit({ inputs: endpoint.inputs.map((x) => (x.name === i.name ? { ...x, type: t as EndpointInputType } : x)) })} />
           <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove input ${i.name}`} onClick={() => edit({ inputs: endpoint.inputs.filter((x) => x.name !== i.name) })}>
             <Trash2 size={12} aria-hidden />
           </button>
@@ -137,7 +139,7 @@ function SupabaseCard({ connection, projectId, apply }: { connection: Connection
   const key = supabaseEnvKey(connection);
   const [secrets, setSecrets] = useState(() => loadSecrets(projectId));
   return (
-    <li aria-label={`Connection ${connection.name}`} className="grid gap-2 rounded border border-[var(--studio-border)] p-2">
+    <li aria-label={`Connection ${connection.name}`} className="grid min-w-0 gap-2 rounded border border-[var(--studio-border)] p-2">
       <div className="flex items-center gap-1.5">
         <CommitInput label={`Connection name ${connection.name}`} value={connection.name} className="flex-1" onCommit={(n) => apply((d) => updateConnection(d, connection.id, { name: n }))} />
         <span className="shrink-0 rounded bg-[var(--studio-hover,transparent)] px-1.5 text-[11px] text-[var(--studio-muted)]">Supabase</span>
@@ -158,8 +160,8 @@ function SupabaseCard({ connection, projectId, apply }: { connection: Connection
           setSecrets(loadSecrets(projectId));
         }}
       />
-      <p className="text-[11px] text-[var(--studio-muted)]">
-        The anon key is secret here: not saved in the project, read from <code>--dart-define={key}</code>. Use it in flows with the Supabase blocks (Network).
+      <p className="break-words text-[11px] text-[var(--studio-muted)]">
+        The anon key is secret here: not saved in the project, read from <code className="break-all">--dart-define={key}</code>. Use it in flows with the Supabase blocks (Network).
       </p>
     </li>
   );
@@ -170,7 +172,7 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
   const [method, setMethod] = useState<HttpMethod>("GET");
   const [path, setPath] = useState("");
   return (
-    <li aria-label={`Connection ${connection.name}`} className="grid gap-2 rounded border border-[var(--studio-border)] p-2">
+    <li aria-label={`Connection ${connection.name}`} className="grid min-w-0 gap-2 rounded border border-[var(--studio-border)] p-2">
       <div className="flex items-center gap-1.5">
         <CommitInput label={`Connection name ${connection.name}`} value={connection.name} className="flex-1" onCommit={(n) => apply((d) => updateConnection(d, connection.id, { name: n }))} />
         <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove connection ${connection.name}`} onClick={() => apply((d) => removeConnection(d, connection.id))}>
@@ -186,7 +188,7 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
         ))}
       </ul>
       <form
-        className="flex items-center gap-1.5"
+        className="grid min-w-0 gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (apply((d) => addEndpoint(d, connection.id, { name, method, path }))) {
@@ -195,12 +197,16 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
           }
         }}
       >
-        <input className="studio-input w-24 shrink-0 font-mono" aria-label={`New endpoint of ${connection.name}`} placeholder="getUser" value={name} onChange={(e) => setName(e.target.value)} />
-        <SimpleSelect label={`Method of the new endpoint of ${connection.name}`} value={method} options={methodOptions} onValueChange={(m) => setMethod(m as HttpMethod)} />
-        <input className="studio-input min-w-0 flex-1 font-mono" aria-label={`Path of the new endpoint of ${connection.name}`} placeholder="/users/{id}" value={path} onChange={(e) => setPath(e.target.value)} />
-        <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label={`Add endpoint to ${connection.name}`} disabled={name.trim() === "" || path.trim() === ""}>
-          <Plus size={13} aria-hidden /> Add
-        </button>
+        <div className="flex items-center gap-1.5">
+          <input className="studio-input min-w-0 flex-1 font-mono" aria-label={`New endpoint of ${connection.name}`} placeholder="getUser" value={name} onChange={(e) => setName(e.target.value)} />
+          <SimpleSelect label={`Method of the new endpoint of ${connection.name}`} value={method} options={methodOptions} className="w-[84px]! shrink-0" onValueChange={(m) => setMethod(m as HttpMethod)} />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <input className="studio-input min-w-0 flex-1 font-mono" aria-label={`Path of the new endpoint of ${connection.name}`} placeholder="/users/{id}" value={path} onChange={(e) => setPath(e.target.value)} />
+          <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label={`Add endpoint to ${connection.name}`} disabled={name.trim() === "" || path.trim() === ""}>
+            <Plus size={13} aria-hidden /> Add
+          </button>
+        </div>
       </form>
     </li>
   );
@@ -236,7 +242,7 @@ export function ConnectionsSection() {
         {connections.map((c) => (c.kind === "supabase" ? <SupabaseCard key={c.id} connection={c} projectId={doc.id} apply={apply} /> : <Card key={c.id} connection={c} projectId={doc.id} apply={apply} />))}
       </ul>
       <form
-        className="flex items-center gap-1.5"
+        className="grid min-w-0 gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (apply((d) => addConnection(d, { name, baseUrl, kind: current }))) {
@@ -245,12 +251,16 @@ export function ConnectionsSection() {
           }
         }}
       >
-        <SimpleSelect label="Connection type" value={current} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} onValueChange={(k) => setKind(k as ConnectionKind)} />
-        <input className="studio-input w-24 shrink-0 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="studio-input min-w-0 flex-1 font-mono" aria-label={current === "supabase" ? "Project URL" : "Base URL"} placeholder={current === "supabase" ? "https://xxxx.supabase.co" : "https://api.example.com/v1"} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-        <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label="Add connection" disabled={name.trim() === "" || baseUrl.trim() === ""}>
-          <Plus size={13} aria-hidden /> Add
-        </button>
+        <div className="flex items-center gap-1.5">
+          <SimpleSelect label="Connection type" value={current} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} className="w-[104px]! shrink-0" onValueChange={(k) => setKind(k as ConnectionKind)} />
+          <input className="studio-input min-w-0 flex-1 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <input className="studio-input min-w-0 flex-1 font-mono" aria-label={current === "supabase" ? "Project URL" : "Base URL"} placeholder={current === "supabase" ? "https://xxxx.supabase.co" : "https://api.example.com/v1"} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label="Add connection" disabled={name.trim() === "" || baseUrl.trim() === ""}>
+            <Plus size={13} aria-hidden /> Add
+          </button>
+        </div>
       </form>
       {error && (
         <p role="alert" className="mt-1.5 text-[11px] text-[var(--studio-danger,#dc2626)]">

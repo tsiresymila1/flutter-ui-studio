@@ -15,7 +15,7 @@ function VersionInput({ dep, onCommit }: { dep: DependencyDefinition; onCommit: 
   };
   return (
     <input
-      className="studio-input w-28 shrink-0 font-mono"
+      className="studio-input w-24! shrink-0 font-mono"
       aria-label={`Version of ${dep.name}`}
       value={draft ?? dep.version}
       onChange={(e) => setDraft(e.target.value)}
@@ -66,17 +66,19 @@ export function DependenciesSection() {
         ))}
       </ul>
       <form
-        className="flex items-center gap-1.5"
+        className="grid min-w-0 gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           add();
         }}
       >
-        <input className="studio-input min-w-0 flex-1 font-mono" aria-label="Package name" placeholder="intl" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="studio-input w-28 shrink-0 font-mono" aria-label="Package version" placeholder="^0.19.0" value={version} onChange={(e) => setVersion(e.target.value)} />
-        <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label="Add package" disabled={name.trim() === ""}>
-          <Plus size={13} aria-hidden /> Add
-        </button>
+        <input className="studio-input min-w-0 font-mono" aria-label="Package name" placeholder="intl" value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="flex items-center gap-1.5">
+          <input className="studio-input min-w-0 flex-1 font-mono" aria-label="Package version" placeholder="^0.19.0" value={version} onChange={(e) => setVersion(e.target.value)} />
+          <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label="Add package" disabled={name.trim() === ""}>
+            <Plus size={13} aria-hidden /> Add
+          </button>
+        </div>
       </form>
       {error && (
         <p role="alert" className="mt-1.5 text-[11px] text-[var(--studio-danger,#dc2626)]">

@@ -23,6 +23,7 @@ import {
 import { useEffect, useState } from "react";
 import { REOPEN_KEY } from "@/features/github/api";
 import { GitHubDialog } from "@/features/github/GitHubDialog";
+import { UserMenu } from "@/features/github/UserMenu";
 import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
@@ -253,6 +254,7 @@ export function Toolbar({
         {runOpen && <RunPanel doc={doc} hidden={runHidden} onClose={() => { setRunOpen(false); setRunHidden(false); }} />}
         <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />
         <ExportMenu />
+        <UserMenu />
       </div>
     </header>
   );

@@ -117,13 +117,33 @@ describe("AuthGate", () => {
 
     mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "required", configured: true, user: null }) : undefined));
     const gated = render(<AuthGate>editor</AuthGate>);
-    expect(await screen.findByText("Sign in with GitHub")).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Flutter UI Studio" })).toBeTruthy();
+    const cta = screen.getByRole("link", { name: /Continue with GitHub/ });
+    expect(cta.getAttribute("href")).toBe("/api/auth/github/login");
+    expect(screen.getByText(/creates your account the first time/)).toBeTruthy();
     expect(screen.queryByText("editor")).toBeNull();
     gated.unmount();
 
     mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "required", configured: true, user: { login: "o", name: null, avatar: "" } }) : undefined));
     render(<AuthGate>editor</AuthGate>);
     expect(await screen.findByText("editor")).toBeTruthy();
+  });
+
+  it("explains the setup when sign-in is required but GitHub is not configured", async () => {
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "required", configured: false, user: null }) : undefined));
+    render(<AuthGate>editor</AuthGate>);
+    expect(await screen.findByRole("heading", { name: /not set up/ })).toBeTruthy();
+    expect(screen.getByText("GITHUB_CLIENT_SECRET")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Continue with GitHub/ })).toBeNull();
+  });
+
+  it("shows why the sign-in failed when the callback sends the user back with an error, and cleans the address", async () => {
+    window.history.replaceState(null, "", "/?github=denied");
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "required", configured: true, user: null }) : undefined));
+    render(<AuthGate>editor</AuthGate>);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/cancelled/);
+    expect(window.location.search).toBe("");
+    window.history.replaceState(null, "", "/");
   });
 
   it("opens the editor when the session endpoint cannot be reached", async () => {

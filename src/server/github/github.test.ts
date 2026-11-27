@@ -150,12 +150,17 @@ describe("session cookie and configuration", () => {
     expect(readSession(new Request("http://x", { headers: { cookie: `${SESSION_COOKIE}=${expired}` } }), secret)).toBeNull();
   });
 
-  it("is unconfigured without the three variables, and the auth mode defaults to optional", () => {
+  it("is unconfigured without the three variables, and the auth mode defaults to required only when GitHub is configured", () => {
     expect(githubConfig({ GITHUB_CLIENT_ID: "a" })).toBeNull();
     expect(githubConfig({ GITHUB_CLIENT_ID: "a", GITHUB_CLIENT_SECRET: "b", STUDIO_SESSION_SECRET: "short" })).toBeNull();
     expect(githubConfig({ GITHUB_CLIENT_ID: "a", GITHUB_CLIENT_SECRET: "b", STUDIO_SESSION_SECRET: secret })).toMatchObject({ scope: "repo", publicUrl: null });
+    const configured = { GITHUB_CLIENT_ID: "a", GITHUB_CLIENT_SECRET: "b", STUDIO_SESSION_SECRET: secret };
     expect(authMode({})).toBe("optional");
     expect(authMode({ STUDIO_AUTH: "required" })).toBe("required");
     expect(authMode({ STUDIO_AUTH: "weird" })).toBe("optional");
+    expect(authMode(configured)).toBe("required");
+    expect(authMode({ ...configured, STUDIO_AUTH: "weird" })).toBe("required");
+    expect(authMode({ ...configured, STUDIO_AUTH: "optional" })).toBe("optional");
+    expect(authMode({ ...configured, STUDIO_AUTH: "off" })).toBe("off");
   });
 });

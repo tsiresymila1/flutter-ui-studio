@@ -30,6 +30,7 @@ Today: functions with Dart bodies (per feature, imports allowed). Next:
 
 ## Phase C: GitHub (needs a small server, still local-first) — *push done; open-from-GitHub and the PR option not yet*
 Goal: sign in with GitHub, choose a repository and **branch**, press **Push** to commit the generated project, optionally open a pull request.
+- **Login page (done):** `AuthGate` is a GitHub-only login page; the default auth mode is `required` when GitHub is configured, `optional` otherwise (`STUDIO_AUTH` overrides). The first sign-in is the registration; the toolbar shows the user and Sign out.
 - **No user database.** "Authentication" = GitHub sign-in only; the studio keeps projects in the browser as now. The token lives in an encrypted httpOnly cookie. Cloud sync of projects is a later, separate decision.
 - **Push** uses the GitHub Git Data API (blobs → tree → commit → update ref), so no `git` binary: text files and images (base64), stale files removed with a tree that deletes them, one commit per push with a message you type. Branch picker (existing / create from another), repo picker (existing / create).
 - **Round trip:** the push also writes `.studio/project.json` (the project document), so the repo can be reopened in the studio ("Open from GitHub").

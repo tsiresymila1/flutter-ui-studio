@@ -179,7 +179,7 @@ export function StatePanel() {
   return (
     <div className="flex h-full flex-col">
       <PanelHeader title="Logic" />
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3">
         <ScopeGroup title="Global" hint="Shared by the whole app. Use for the signed-in user, settings, a cart…" scope={{ type: "app" }} scopes={scopes} variables={globals} defaultOpen />
         <p className="studio-section-title mb-1.5 mt-4">By screen</p>
         {doc.screens.map((s, i) => {
