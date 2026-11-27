@@ -50,6 +50,8 @@ import {
   type PartVisibility,
   type AnyFlow,
   type Operand,
+  type SupabaseFilter,
+  type SupabaseOrder,
   type PropRules,
   ruleContainerOf,
   setPathValue,
@@ -188,6 +190,8 @@ type Ctx = {
   usesForm: boolean;
   /** Some bound text field uses `SyncedText`: the project gets `lib/shared/widgets/synced_text.dart`. */
   usesSyncedText: boolean;
+  /** Some flow listens to a Supabase realtime stream: the project gets `lib/shared/supabase_streams.dart`. */
+  usesSupabaseStreams: boolean;
   /** `${owner}\0${variableId}` → the field whose change flow writes that variable (to warn when two fields share one). */
   eventWriters: Map<string, string>;
   /** Some file reads JSON paths: the project gets `lib/shared/utils/json_path.dart`. */
@@ -609,6 +613,36 @@ function validatorExpr(r: { required?: boolean; minLength?: number; email?: bool
   return lines.join("\n");
 }
 
+const SUPABASE_STREAMS_PATH = "lib/shared/supabase_streams.dart";
+function requireSupabaseStreams(ctx: Ctx): void {
+  ctx.usesSupabaseStreams = true;
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, SUPABASE_STREAMS_PATH)}';`);
+}
+
+/** Keeps one subscription per name: listening again under a name replaces the previous one, and `stopSupabaseStream` cancels it. */
+function supabaseStreamsFile(): ExportFile {
+  return {
+    path: SUPABASE_STREAMS_PATH,
+    content: [
+      "import 'dart:async';",
+      "",
+      "final Map<String, StreamSubscription<dynamic>> _subscriptions = {};",
+      "",
+      "/// Listens to [stream] under [key]; a previous listener with the same key is cancelled first.",
+      "void listenSupabaseStream<T>(String key, Stream<T> stream, void Function(T data) onData) {",
+      "  _subscriptions.remove(key)?.cancel();",
+      "  _subscriptions[key] = stream.listen(onData);",
+      "}",
+      "",
+      "/// Stops the listener registered under [key] (nothing happens when there is none).",
+      "void stopSupabaseStream(String key) {",
+      "  _subscriptions.remove(key)?.cancel();",
+      "}",
+      "",
+    ].join("\n"),
+  };
+}
+
 function syncedTextFile(): ExportFile {
   return {
     path: SYNCED_TEXT_PATH,
@@ -779,6 +813,130 @@ function requirePackage(g: FlowGen, key: keyof typeof FLOW_PACKAGES): void {
   g.ctx.flowImports.add(FLOW_PACKAGES[key].import);
 }
 /** A Dart `String` expression for an operand of any type. */
+/** `.eq('done', true)`-style filter calls of a Supabase query, in order. */
+const POSTGREST_FILTER = { eq: "eq", neq: "neq", gt: "gt", gte: "gte", lt: "lt", lte: "lte", like: "like", ilike: "ilike" } as const;
+function supabaseFilterCalls(g: FlowGen, filters: readonly SupabaseFilter[], scope: ReadonlyMap<string, FlowType>, stream: boolean): string {
+  return filters
+    .map((f) => {
+      const op = f.op ?? "eq";
+      const column = printExpr(dartString(f.column), 0, 0);
+      const value = flowOperand(g, f.value, scope);
+      if (op === "is") return `.isFilter(${column}, ${f.value.type === "value" && f.value.value === "null" ? "null" : f.value.type === "value" ? String(f.value.value) : "null"})`;
+      if (op === "in") return `.inFilter(${column}, ${asText(value)}.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList())`;
+      void stream;
+      return `.${POSTGREST_FILTER[op as keyof typeof POSTGREST_FILTER]}(${column}, ${op === "like" || op === "ilike" ? asText(value) : value.expr})`;
+    })
+    .join("");
+}
+
+const supabaseOrderCalls = (order: readonly SupabaseOrder[] | undefined): string => (order ?? []).map((o) => `.order(${printExpr(dartString(o.column), 0, 0)}, ascending: ${o.ascending})`).join("");
+
+/**
+ * The statements of a Supabase block (no indentation) and whether it awaits (the widget may be gone afterwards). `null` when the block
+ * cannot be exported (already diagnosed).
+ */
+function supabaseBlock(g: FlowGen, step: Extract<Step, { type: `supabase${string}` }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } | null {
+  const client = "Supabase.instance.client";
+  const str = (v: string) => printExpr(dartString(v), 0, 0);
+  const text = (op: Operand | undefined, fallback = "''") => asText(op ? flowOperand(g, op, scope) : { expr: fallback, type: "string" });
+  const target = (id: string | undefined, what: string) => claimVariable(g.ctx, id ? getVariable(g.ctx.doc, id) : undefined, what, g.nodeId);
+  const n = ++g.seq;
+  const lines: string[] = [];
+  switch (step.type) {
+    case "supabaseAuth": {
+      const auth = `${client}.auth`;
+      if (step.op === "signOut") lines.push(`await ${auth}.signOut();`);
+      else if (step.op === "signUp") lines.push(`await ${auth}.signUp(email: ${text(step.email)}, password: ${text(step.password)});`);
+      else if (step.op === "signIn") lines.push(`await ${auth}.signInWithPassword(email: ${text(step.email)}, password: ${text(step.password)});`);
+      else if (step.op === "magicLink") lines.push(`await ${auth}.signInWithOtp(email: ${text(step.email)});`);
+      else if (step.op === "resetPassword") lines.push(`await ${auth}.resetPasswordForEmail(${text(step.email)});`);
+      else if (step.op === "oauth") lines.push(`await ${auth}.signInWithOAuth(OAuthProvider.${step.provider ?? "google"});`);
+      else {
+        g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+        lines.push(`await ${auth}.updateUser(UserAttributes(data: jsonDecode(${text(step.data)}) as Map<String, dynamic>));`);
+      }
+      return { lines, awaits: true };
+    }
+    case "supabaseTable": {
+      const table = `${client}.from(${str(step.table)})`;
+      const filters = supabaseFilterCalls(g, step.filters, scope, false);
+      if (step.op === "insert" || step.op === "update" || step.op === "upsert") g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+      const data = `jsonDecode(${text(step.data)})`;
+      if (step.op === "select") {
+        const variable = target(step.variableId, "A Supabase select");
+        if (!variable) return null;
+        const range = step.offset ? `.range(${step.offset}, ${step.offset + (step.limit ?? 1000) - 1})` : step.limit ? `.limit(${step.limit})` : "";
+        const tail = step.single ? ".maybeSingle()" : "";
+        lines.push(`final rows${n} = await ${table}.select(${step.columns ? str(step.columns) : ""})${filters}${supabaseOrderCalls(step.order)}${range}${tail};`, "if (!context.mounted) return;", `${writeState(variable, `rows${n}`)};`);
+      } else if (step.op === "insert") lines.push(`await ${table}.insert(${data});`);
+      else if (step.op === "upsert") lines.push(`await ${table}.upsert(${data}${step.onConflict ? `, onConflict: ${str(step.onConflict)}` : ""});`);
+      else if (step.op === "update") lines.push(`await ${table}.update(${data} as Map<String, dynamic>)${filters};`);
+      else lines.push(`await ${table}.delete()${filters};`);
+      return { lines, awaits: true };
+    }
+    case "supabaseRpc": {
+      g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+      const variable = step.variableId ? target(step.variableId, "A Supabase function call") : null;
+      if (step.variableId && !variable) return null;
+      const call = `${client}.rpc(${str(step.name)}${step.args ? `, params: jsonDecode(${text(step.args)}) as Map<String, dynamic>?` : ""})`;
+      if (variable) lines.push(`final result${n} = await ${call};`, "if (!context.mounted) return;", `${writeState(variable, `result${n}`)};`);
+      else lines.push(`await ${call};`);
+      return { lines, awaits: true };
+    }
+    case "supabaseFunction": {
+      g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+      const variable = step.variableId ? target(step.variableId, "A Supabase Edge Function call") : null;
+      if (step.variableId && !variable) return null;
+      const call = `${client}.functions.invoke(${str(step.name)}${step.body ? `, body: jsonDecode(${text(step.body)})` : ""})`;
+      if (variable) lines.push(`final response${n} = await ${call};`, "if (!context.mounted) return;", `${writeState(variable, `response${n}.data`)};`);
+      else lines.push(`await ${call};`);
+      return { lines, awaits: true };
+    }
+    case "supabaseStorage": {
+      const bucket = `${client}.storage.from(${str(step.bucket)})`;
+      const path = text(step.path);
+      if (step.op === "remove") {
+        lines.push(`await ${bucket}.remove(${path}.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList());`);
+        return { lines, awaits: true };
+      }
+      const variable = target(step.into, "A Supabase storage URL");
+      if (!variable) return null;
+      if (step.op === "publicUrl") {
+        lines.push(`${writeState(variable, `${bucket}.getPublicUrl(${path})`)};`);
+        return { lines, awaits: false };
+      }
+      lines.push(`final url${n} = await ${bucket}.createSignedUrl(${path}, ${step.seconds ?? 3600});`, "if (!context.mounted) return;", `${writeState(variable, `url${n}`)};`);
+      return { lines, awaits: true };
+    }
+    case "supabaseUser": {
+      lines.push(`final user${n} = ${client}.auth.currentUser;`);
+      const fills: [string | undefined, string, string][] = [
+        [step.idInto, "A Supabase user step", `user${n}?.id ?? ''`],
+        [step.emailInto, "A Supabase user step", `user${n}?.email ?? ''`],
+        [step.signedInInto, "A Supabase user step", `user${n} != null`],
+      ];
+      for (const [id, what, expr] of fills) {
+        if (!id) continue;
+        const variable = target(id, what);
+        if (!variable) return null;
+        lines.push(`${writeState(variable, expr)};`);
+      }
+      return { lines, awaits: false };
+    }
+    case "supabaseStream": {
+      const variable = target(step.variableId, "A Supabase stream");
+      if (!variable) return null;
+      requireSupabaseStreams(g.ctx);
+      const stream = `${client}.from(${str(step.table)}).stream(primaryKey: [${str(step.primaryKey)}])${supabaseFilterCalls(g, step.filters, scope, true)}${supabaseOrderCalls(step.order)}${step.limit ? `.limit(${step.limit})` : ""}`;
+      lines.push(`listenSupabaseStream(${str(step.key)}, ${stream}, (rows${n}) {`, "  if (!context.mounted) return;", `  ${writeState(variable, `rows${n}`)};`, "});");
+      return { lines, awaits: false };
+    }
+    case "supabaseStreamStop":
+      requireSupabaseStreams(g.ctx);
+      return { lines: [`stopSupabaseStream(${str(step.key)});`], awaits: false };
+  }
+}
+
 const asText = (o: { expr: string; type: FlowType }): string => (o.type === "string" ? o.expr : `(${o.expr}).toString()`);
 const PREFS_GETTER = { string: "getString", int: "getInt", double: "getDouble", bool: "getBool" } as const;
 const PREFS_SETTER = { string: "setString", int: "setInt", double: "setDouble", bool: "setBool" } as const;
@@ -1072,41 +1230,29 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         break;
       }
       case "supabaseAuth":
-      case "supabaseTable": {
+      case "supabaseTable":
+      case "supabaseRpc":
+      case "supabaseFunction":
+      case "supabaseStorage":
+      case "supabaseUser":
+      case "supabaseStream":
+      case "supabaseStreamStop": {
         if (!supabaseConnection(g.ctx.doc)) {
           diagnose(g.ctx, "error", "codegen/supabase-missing", "A Supabase block needs a Supabase connection, which the project does not have; it was skipped.", g.nodeId);
           break;
         }
         requirePackage(g, "supabase");
-        const client = "Supabase.instance.client";
-        const text = (op: Operand | undefined) => asText(op ? flowOperand(g, op, scope) : { expr: "''", type: "string" });
-        // The statements of the block, without indentation; with an error branch they run inside `try`.
-        const stmts: string[] = [];
-        if (step.type === "supabaseAuth") {
-          stmts.push(step.op === "signOut" ? `await ${client}.auth.signOut();` : `await ${client}.auth.${step.op === "signUp" ? "signUp" : "signInWithPassword"}(email: ${text(step.email)}, password: ${text(step.password)});`);
-        } else {
-          const n = ++g.seq;
-          const filters = step.filters.map((f) => `.eq(${printExpr(dartString(f.column), 0, 0)}, ${flowOperand(g, f.value, scope).expr})`).join("");
-          const table = `${client}.from(${printExpr(dartString(step.table), 0, 0)})`;
-          if (step.op === "insert" || step.op === "update") g.ctx.flowImports.add(DART_CONVERT_IMPORT);
-          const data = `jsonDecode(${text(step.data)})`;
-          if (step.op === "select") {
-            const target = claimVariable(g.ctx, step.variableId ? getVariable(g.ctx.doc, step.variableId) : undefined, "A Supabase select", g.nodeId);
-            if (!target) break;
-            stmts.push(`final rows${n} = await ${table}.select()${filters};`, "if (!context.mounted) return;", `${writeState(target, `rows${n}`)};`);
-          } else if (step.op === "insert") stmts.push(`await ${table}.insert(${data});`);
-          else if (step.op === "update") stmts.push(`await ${table}.update(${data} as Map<String, dynamic>)${filters};`);
-          else stmts.push(`await ${table}.delete()${filters};`);
-        }
-        if (step.onError) {
+        const block = supabaseBlock(g, step, scope);
+        if (!block) break;
+        if (step.type !== "supabaseUser" && step.type !== "supabaseStream" && step.type !== "supabaseStreamStop" && step.onError) {
           emit("try {");
-          for (const line of stmts) out.push(`${pad(level + 1)}${line}`);
+          for (const line of block.lines) out.push(`${pad(level + 1)}${line}`);
           emit("} catch (_) {");
           const inner = flowSteps(g, step.onError, level + 1, scope, true);
           out.push(...inner.lines, `${pad(level + 1)}return;`);
           emit("}");
-        } else for (const line of stmts) emit(line);
-        guard = true;
+        } else for (const line of block.lines) emit(line);
+        guard = block.awaits;
         break;
       }
       case "parseJson": {
@@ -3067,6 +3213,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     flowScope: null,
     usesForm: false,
     usesSyncedText: false,
+    usesSupabaseStreams: false,
     eventWriters: new Map(),
     routes: routePaths(doc, names.screens),
     routerUsed: false,
@@ -3115,6 +3262,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   files.push(...generateApiFiles(doc));
   if (ctx.usesJson) files.push(jsonUtilFile());
   if (ctx.usesSyncedText) files.push(syncedTextFile());
+  if (ctx.usesSupabaseStreams) files.push(supabaseStreamsFile());
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));

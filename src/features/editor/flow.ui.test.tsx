@@ -135,6 +135,29 @@ describe("flow editor", () => {
     fireEvent.click(screen.getByLabelText("Close action flow"));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("palette: search filters nodes, groups collapse, and unavailable nodes are hidden until asked", () => {
+    act(() => store().select("s-btn"));
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Open On press in the flow editor"));
+
+    // Nodes that cannot be added yet do not clutter the palette by default.
+    expect(screen.queryByRole("button", { name: /Get from JSON/ })).toBeNull();
+    fireEvent.click(screen.getByLabelText("Show unavailable nodes"));
+    expect(screen.getByRole("button", { name: /Get from JSON/ })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "edge function" } });
+    expect(screen.queryByRole("button", { name: /Condition \(if \/ else\)/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Edge Function/ })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "nothing matches this" } });
+    expect(screen.getByText(/No available node matches/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "" } });
+    fireEvent.click(screen.getByLabelText("Collapse Supabase nodes"));
+    expect(screen.queryByRole("button", { name: /Edge Function/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Condition \(if \/ else\)/ })).toBeTruthy();
+  });
 });
 
 describe("node form (Radix selects)", () => {
@@ -144,10 +167,21 @@ describe("node form (Radix selects)", () => {
     screens: [{ id: "scr_details", name: "Details" }],
     functionNames: ["load"],
     declared: {},
+    streamKeys: [],
     event,
   });
   const form = (body: NodeBody, onChange: (b: NodeBody) => void, event: FlowCtx["event"] = null, outputs: { name: string; type: "int" }[] = []) =>
     render(<NodeForm body={body} ctx={ctx(event)} outputs={outputs} onChange={onChange} />);
+  const sbCtx = (): FlowCtx => ({
+    ...ctx(),
+    variables: [
+      { id: "v-rows", name: "rows", type: "json", initial: "null", scope: { type: "app" } },
+      { id: "v-text", name: "email", type: "string", initial: "", scope: { type: "app" } },
+      { id: "v-bool", name: "ready", type: "bool", initial: false, scope: { type: "app" } },
+    ],
+    streamKeys: ["todos", "events"],
+  });
+  const sbForm = (body: NodeBody, onChange: (b: NodeBody) => void) => render(<NodeForm body={body} ctx={sbCtx()} outputs={[]} onChange={onChange} />);
 
   it("updates a variable: choose the variable, then an operation that fits its type", () => {
     let last: NodeBody | null = null;
@@ -214,14 +248,62 @@ describe("node form (Radix selects)", () => {
       { type: "wait", ms: 10 },
       { type: "back" },
       { type: "terminate" },
+      { type: "supabaseAuth", op: "oauth", provider: "github" },
+      { type: "supabaseTable", op: "select", table: "todos", filters: [], variableId: "v-rows" },
+      { type: "supabaseRpc", name: "get_total" },
+      { type: "supabaseFunction", name: "send-mail" },
+      { type: "supabaseStorage", op: "publicUrl", bucket: "avatars", path: { type: "value", value: "a.png" }, into: "v-text" },
+      { type: "supabaseUser", emailInto: "v-text", signedInInto: "v-bool" },
+      { type: "supabaseStream", key: "todos", table: "todos", filters: [], primaryKey: "id", variableId: "v-rows" },
+      { type: "supabaseStreamStop", key: "todos" },
     ];
     for (const body of bodies) {
-      const { container } = form(body, () => {}, "string", [{ name: "total", type: "int" }]);
+      const { container } = sbForm(body, () => {});
       for (const el of container.querySelectorAll<HTMLElement>("button, input, [role=combobox], textarea")) {
         const labels = (el as HTMLInputElement).labels ? Array.from((el as HTMLInputElement).labels ?? []).map((l) => l.textContent?.trim()).join("") : "";
         expect(el.getAttribute("aria-label") || labels || el.textContent?.trim(), `${body.type}: ${el.outerHTML.slice(0, 80)}`).toBeTruthy();
       }
       cleanup();
     }
+  });
+
+  it("supabase account form shows only the fields the chosen action needs", () => {
+    let body: NodeBody = { type: "supabaseAuth", op: "signIn", email: { type: "value", value: "a@b.co" }, password: { type: "value", value: "pw" } };
+    sbForm(body, (b) => (body = b));
+    expect(screen.getByLabelText("Password value")).toBeTruthy();
+    pick(screen.getByLabelText("Account action"), "Email me a magic link");
+    expect(body).toMatchObject({ type: "supabaseAuth", op: "magicLink" });
+    expect(body).not.toHaveProperty("password");
+    cleanup();
+
+    const { rerender } = sbForm(body, (b) => (body = b));
+    expect(screen.getByLabelText("Email value")).toBeTruthy();
+    expect(screen.queryByLabelText("Password value")).toBeNull();
+    pick(screen.getByLabelText("Account action"), "Sign in with a provider");
+    expect(body).toMatchObject({ op: "oauth", provider: "google" });
+    rerender(<NodeForm body={body} ctx={sbCtx()} outputs={[]} onChange={(b) => (body = b)} />);
+    expect(screen.getByLabelText("Sign-in provider")).toBeTruthy();
+    expect(screen.queryByLabelText("Email value")).toBeNull();
+  });
+
+  it("supabase table form switches operations and edits filter operators", () => {
+    let body: NodeBody = { type: "supabaseTable", op: "select", table: "todos", filters: [{ column: "age", value: { type: "value", value: 18 } }], variableId: "v-rows" };
+    const { rerender } = sbForm(body, (b) => (body = b));
+    pick(screen.getByLabelText("Filter operator 1"), ">");
+    expect(body).toMatchObject({ filters: [{ op: "gt" }] });
+    expect(screen.getByLabelText("JSON variable for the rows")).toBeTruthy();
+
+    pick(screen.getByLabelText("Table operation"), "Insert or update (upsert)");
+    expect(body).toMatchObject({ op: "upsert", filters: [] });
+    expect(body).not.toHaveProperty("variableId");
+    rerender(<NodeForm body={body} ctx={sbCtx()} outputs={[]} onChange={(b) => (body = b)} />);
+    expect(screen.getByLabelText("Conflict column")).toBeTruthy();
+    expect(screen.queryByLabelText("Filter column 1")).toBeNull();
+  });
+
+  it("stop-listening offers the names of streams already in the project", () => {
+    sbForm({ type: "supabaseStreamStop", key: "todos" }, () => {});
+    expect(screen.getByLabelText("Stream to stop")).toBeTruthy();
+    pick(screen.getByLabelText("Stream to stop"), "events");
   });
 });

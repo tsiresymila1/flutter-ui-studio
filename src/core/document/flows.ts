@@ -1,7 +1,7 @@
 import { getVariable, type ScalarType, type StateVariableType, type UseOwner } from "./state";
 
 import { getConnection, getEndpoint, supabaseConnection, type EndpointInputType } from "./connections";
-import { flowStructure, supabaseNameError, type AnyFlow } from "./flow-model";
+import { SUPABASE_STREAM_FILTER_OPS, flowStructure, hasErrorPort, supabaseNameError, type AnyFlow, type SupabaseFilter, type SupabaseOrder } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
@@ -49,13 +49,13 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
-    if (step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "supabaseAuth" || step.type === "supabaseTable" || step.type === "parseJson") walkSteps(step.onError ?? [], visit);
+    if (step.type === "call" || hasErrorPort(step.type)) walkSteps((step as { onError?: Step[] }).onError ?? [], visit);
     if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
   }
 }
 
 /** Blocks that always await (the widget may be gone afterwards). */
-const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "supabaseAuth", "supabaseTable", "storage", "openUrl", "copy", "share"]);
+const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "storage", "openUrl", "copy", "share"]);
 export const isAsyncBlock = (type: string): boolean => ASYNC_BLOCKS.has(type);
 
 /** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */
@@ -118,6 +118,46 @@ export function conditionProblems(doc: ProjectDocument, c: Condition, owner: Use
   const errors: string[] = [];
   checkCondition(doc, c, { outputs: new Map() }, { owner, event: "none" }, errors);
   return errors.map((m) => (m.startsWith("This event has no value") ? "A condition on a widget can only compare variables and values" : m.includes("is not the output of an earlier call") ? "A condition on a widget can only compare variables and values" : m));
+}
+
+const SUPABASE_COLUMNS = /^[A-Za-z0-9_,*():.! ]{1,300}$/;
+const SUPABASE_FUNCTION_NAME = /^[A-Za-z0-9_-]{1,63}$/;
+const SUPABASE_BUCKET = /^[A-Za-z0-9_.-]{1,63}$/;
+const SUPABASE_KEY = /^[A-Za-z0-9_-]{1,63}$/;
+
+/** Filters: valid column names, each (column, operator) once; `is` takes a literal null/true/false, `in`/`like`/`ilike` text; streams support fewer operators. */
+function checkSupabaseFilters(doc: ProjectDocument, filters: readonly SupabaseFilter[], scope: Scope, ctx: FlowContext, errors: string[], fail: (m: string) => void, stream: boolean): void {
+  const seen = new Set<string>();
+  for (const f of filters) {
+    const op = f.op ?? "eq";
+    const bad = supabaseNameError(f.column);
+    if (bad) fail(`filter: ${bad}`);
+    else if (seen.has(`${f.column}:${op}`)) fail(`the filter "${f.column} ${op}" is listed twice`);
+    seen.add(`${f.column}:${op}`);
+    if (stream && !SUPABASE_STREAM_FILTER_OPS.includes(op)) fail(`a realtime stream does not support the "${op}" filter`);
+    const t = operandType(doc, f.value, scope, ctx, errors);
+    if (op === "is") {
+      if (f.value.type !== "value" || !(f.value.value === "null" || typeof f.value.value === "boolean")) fail(`"${f.column} is" takes the value null, true or false`);
+    } else if ((op === "in" || op === "like" || op === "ilike") && t && t !== "string") fail(`"${f.column} ${op}" needs text, but the value is a ${t}`);
+  }
+}
+
+function checkSupabaseOrder(order: readonly SupabaseOrder[] | undefined, fail: (m: string) => void): void {
+  const seen = new Set<string>();
+  for (const o of order ?? []) {
+    const bad = supabaseNameError(o.column);
+    if (bad) fail(`order: ${bad}`);
+    else if (seen.has(o.column)) fail(`the order column "${o.column}" is listed twice`);
+    seen.add(o.column);
+  }
+}
+
+/** An optional JSON variable that receives a result. */
+function checkJsonTarget(doc: ProjectDocument, id: string | undefined, fail: (m: string) => void): void {
+  if (!id) return;
+  const target = getVariable(doc, id);
+  if (!target) fail("the variable to fill does not exist");
+  else if (target.type !== "json") fail(`"${target.name}" is ${target.type}, not a JSON variable`);
 }
 
 function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, ctx: FlowContext, errors: string[]): boolean {
@@ -228,18 +268,20 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
       }
       case "supabaseAuth": {
         if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
-        if (step.op === "signOut") {
-          if (step.email || step.password) fail("sign out takes no email or password");
-        } else {
-          for (const [label, operand] of [["email", step.email], ["password", step.password]] as const) {
-            if (!operand) {
-              fail(`${step.op}: the ${label} needs a value`);
-              continue;
-            }
-            const t = operandType(doc, operand, scope, ctx, errors);
-            if (t && t !== "string") fail(`the ${label} must be text, but it is a ${t}`);
-          }
+        const text = (label: string, operand: Operand | undefined) => {
+          if (!operand) return fail(`${step.op}: the ${label} needs a value`);
+          const t = operandType(doc, operand, scope, ctx, errors);
+          if (t && t !== "string") fail(`the ${label} must be text, but it is a ${t}`);
+        };
+        const needs: Record<string, ("email" | "password" | "provider" | "data")[]> = { signUp: ["email", "password"], signIn: ["email", "password"], magicLink: ["email"], resetPassword: ["email"], oauth: ["provider"], updateUser: ["data"], signOut: [] };
+        const wanted = needs[step.op] ?? [];
+        for (const field of ["email", "password", "provider", "data"] as const) {
+          if (!wanted.includes(field) && step[field] !== undefined) fail(`${step.op} takes no ${field}`);
         }
+        if (wanted.includes("email")) text("email", step.email);
+        if (wanted.includes("password")) text("password", step.password);
+        if (wanted.includes("data")) text("user data (JSON text)", step.data);
+        if (wanted.includes("provider") && !step.provider) fail("oauth needs a provider");
         if (step.onError) sub(step.onError);
         break;
       }
@@ -247,15 +289,10 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
         const tableBad = supabaseNameError(step.table);
         if (tableBad) fail(`table: ${tableBad}`);
-        const seen = new Set<string>();
-        for (const f of step.filters) {
-          const bad = supabaseNameError(f.column);
-          if (bad) fail(`filter: ${bad}`);
-          else if (seen.has(f.column)) fail(`the filter column "${f.column}" is listed twice`);
-          seen.add(f.column);
-          operandType(doc, f.value, scope, ctx, errors);
-        }
+        checkSupabaseFilters(doc, step.filters, scope, ctx, errors, fail, false);
+        checkSupabaseOrder(step.order, fail);
         if (step.op === "insert" && step.filters.length > 0) fail("insert takes no filters");
+        if (step.op === "upsert" && step.filters.length > 0) fail("upsert takes no filters: it matches rows by its conflict column");
         if ((step.op === "update" || step.op === "delete") && step.filters.length === 0) fail(`${step.op} needs at least one filter, so it never touches the whole table`);
         if (step.op === "select" || step.op === "delete") {
           if (step.data) fail(`${step.op} takes no data`);
@@ -264,6 +301,17 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
           const t = operandType(doc, step.data, scope, ctx, errors);
           if (t && t !== "string") fail(`the data must be JSON text, but it is a ${t}`);
         }
+        if (step.op !== "select") {
+          for (const key of ["columns", "order", "limit", "offset", "single"] as const) if (step[key] !== undefined) fail(`${step.op} takes no ${key}`);
+        } else if (step.columns !== undefined && !SUPABASE_COLUMNS.test(step.columns)) fail(`columns "${step.columns}" is not a column list (e.g. id,title,author(name))`);
+        if (step.op === "upsert") {
+          if (step.onConflict !== undefined) {
+            for (const column of step.onConflict.split(",").map((c) => c.trim())) {
+              const bad = supabaseNameError(column);
+              if (bad) fail(`conflict column: ${bad}`);
+            }
+          }
+        } else if (step.onConflict !== undefined) fail(`${step.op} takes no conflict column`);
         if (step.op === "select") {
           const target = step.variableId ? getVariable(doc, step.variableId) : undefined;
           if (!step.variableId) fail("select needs a JSON variable to put the rows in");
@@ -271,6 +319,67 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
           else if (target.type !== "json") fail(`"${target.name}" is ${target.type}, not a JSON variable`);
         } else if (step.variableId) fail(`${step.op} takes no variable`);
         if (step.onError) sub(step.onError);
+        break;
+      }
+      case "supabaseRpc":
+      case "supabaseFunction": {
+        if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
+        const nameBad = step.type === "supabaseRpc" ? supabaseNameError(step.name) : SUPABASE_FUNCTION_NAME.test(step.name) ? null : `"${step.name}" is not an Edge Function name (letters, digits, - and _)`;
+        if (nameBad) fail(`name: ${nameBad}`);
+        const payload = step.type === "supabaseRpc" ? step.args : step.body;
+        if (payload) {
+          const t = operandType(doc, payload, scope, ctx, errors);
+          if (t && t !== "string") fail(`the ${step.type === "supabaseRpc" ? "arguments" : "body"} must be JSON text, but it is a ${t}`);
+        }
+        checkJsonTarget(doc, step.variableId, fail);
+        if (step.onError) sub(step.onError);
+        break;
+      }
+      case "supabaseStorage": {
+        if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
+        if (!SUPABASE_BUCKET.test(step.bucket)) fail(`bucket "${step.bucket}" is not a bucket name (letters, digits, . - _)`);
+        const t = operandType(doc, step.path, scope, ctx, errors);
+        if (t && t !== "string") fail(`the path must be text, but it is a ${t}`);
+        if (step.op === "remove") {
+          if (step.into) fail("remove takes no variable");
+          if (step.seconds !== undefined) fail("remove takes no expiry");
+        } else {
+          const target = step.into ? getVariable(doc, step.into) : undefined;
+          if (!step.into) fail("choose the text variable that receives the URL");
+          else if (!target) fail("the variable to fill does not exist");
+          else if (target.type !== "string") fail(`"${target.name}" is ${target.type}: the URL needs a text variable`);
+          if (step.op === "publicUrl" && step.seconds !== undefined) fail("a public URL has no expiry");
+        }
+        if (step.onError) sub(step.onError);
+        break;
+      }
+      case "supabaseUser": {
+        if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
+        const targets: [string, string | undefined, "string" | "bool"][] = [["id", step.idInto, "string"], ["email", step.emailInto, "string"], ["signed in", step.signedInInto, "bool"]];
+        if (targets.every(([, id]) => !id)) fail("choose at least one variable to fill");
+        for (const [label, id, type] of targets) {
+          if (!id) continue;
+          const v = getVariable(doc, id);
+          if (!v) fail(`the ${label} variable does not exist`);
+          else if (v.type !== type) fail(`"${v.name}" is ${v.type}: ${label} needs a ${type === "bool" ? "yes/no" : "text"} variable`);
+        }
+        break;
+      }
+      case "supabaseStream": {
+        if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
+        if (!SUPABASE_KEY.test(step.key)) fail(`stream name "${step.key}" is not valid (letters, digits, - and _)`);
+        const tableBad = supabaseNameError(step.table);
+        if (tableBad) fail(`table: ${tableBad}`);
+        const pkBad = supabaseNameError(step.primaryKey);
+        if (pkBad) fail(`primary key: ${pkBad}`);
+        checkSupabaseFilters(doc, step.filters, scope, ctx, errors, fail, true);
+        checkSupabaseOrder(step.order, fail);
+        if (!step.variableId) fail("choose the JSON variable that holds the rows");
+        else checkJsonTarget(doc, step.variableId, fail);
+        break;
+      }
+      case "supabaseStreamStop": {
+        if (!SUPABASE_KEY.test(step.key)) fail(`stream name "${step.key}" is not valid (letters, digits, - and _)`);
         break;
       }
       case "parseJson": {
@@ -384,7 +493,7 @@ export function scaffoldFlowError(doc: ProjectDocument, scaffold: unknown, owner
 }
 
 /** Steps an `onDispose` flow may use: they run synchronously and need neither a `BuildContext` nor an awaited result. */
-const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "call", "if", "repeat", "while", "terminate", "haptic", "jsonGet"]);
+const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "call", "if", "repeat", "while", "terminate", "haptic", "jsonGet", "supabaseStreamStop"]);
 
 /**
  * `State.dispose()` cannot look anything up through `context` and cannot await: an `onDispose` flow may only use

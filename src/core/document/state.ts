@@ -123,8 +123,10 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
   else if (isRecord(value)) {
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
     if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
-    if ((value.type === "parseJson" || value.type === "jsonGet" || value.type === "supabaseTable") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
+    if ((value.type === "parseJson" || value.type === "jsonGet" || value.type === "supabaseTable" || value.type === "supabaseRpc" || value.type === "supabaseFunction" || value.type === "supabaseStream") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
     if (value.type === "jsonGet" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
+    if (value.type === "supabaseStorage" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
+    if (value.type === "supabaseUser") for (const key of ["idInto", "emailInto", "signedInInto"]) if (typeof value[key] === "string") out.push({ kind: "scalar", variableId: value[key] as string });
     // A `variable` operand: a call argument, a flow condition side, a value to write…
     if (value.type === "variable" && typeof value.variableId === "string") out.push({ kind: "arg", variableId: value.variableId });
     for (const v of Object.values(value)) actionVariableUses(v, out);

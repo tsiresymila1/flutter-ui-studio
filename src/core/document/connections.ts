@@ -158,7 +158,7 @@ export function supabaseInUse(doc: ProjectDocument): boolean {
   const scan = (v: unknown): boolean => {
     if (Array.isArray(v)) return v.some(scan);
     if (!isRecord(v)) return false;
-    if (v.type === "supabaseAuth" || v.type === "supabaseTable") return true;
+    if (typeof v.type === "string" && v.type.startsWith("supabase")) return true;
     return Object.values(v).some(scan);
   };
   return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);

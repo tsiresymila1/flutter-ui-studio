@@ -56,7 +56,7 @@ export function disconnect(flow: FlowAction, from: string, port: FlowPort): Flow
 }
 
 /** A fresh node body of `kind`, with values that are valid as they are. */
-export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string; hasSupabase?: boolean; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
+export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string; textVariableId?: string; hasSupabase?: boolean; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
   switch (kind) {
     case "update":
       return ctx.variableId ? { type: "update", variableId: ctx.variableId, op: "reset" } : null;
@@ -94,6 +94,18 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.hasSupabase ? { type: "supabaseAuth", op: "signIn", email: { type: "value", value: "" }, password: { type: "value", value: "" } } : null;
     case "supabaseTable":
       return ctx.hasSupabase && ctx.jsonVariableId ? { type: "supabaseTable", op: "select", table: "todos", filters: [], variableId: ctx.jsonVariableId } : null;
+    case "supabaseRpc":
+      return ctx.hasSupabase ? { type: "supabaseRpc", name: "my_function", args: { type: "value", value: "{}" } } : null;
+    case "supabaseFunction":
+      return ctx.hasSupabase ? { type: "supabaseFunction", name: "my-function", body: { type: "value", value: "{}" } } : null;
+    case "supabaseStorage":
+      return ctx.hasSupabase && ctx.textVariableId ? { type: "supabaseStorage", op: "publicUrl", bucket: "avatars", path: { type: "value", value: "photo.png" }, into: ctx.textVariableId } : null;
+    case "supabaseUser":
+      return ctx.hasSupabase && ctx.textVariableId ? { type: "supabaseUser", emailInto: ctx.textVariableId } : null;
+    case "supabaseStream":
+      return ctx.hasSupabase && ctx.jsonVariableId ? { type: "supabaseStream", key: "todos", table: "todos", filters: [], primaryKey: "id", variableId: ctx.jsonVariableId } : null;
+    case "supabaseStreamStop":
+      return ctx.hasSupabase ? { type: "supabaseStreamStop", key: "todos" } : null;
     case "storage":
       return { type: "storage", op: "save", key: "key", value: { type: "value", value: "" }, secure: true };
     case "openUrl":

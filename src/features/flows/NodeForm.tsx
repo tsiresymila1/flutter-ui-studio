@@ -13,7 +13,11 @@ import {
   type StateVariable,
   type StateVariableType,
 } from "@/core/document";
-import { HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS, SUPABASE_AUTH_OPS, SUPABASE_FILTER_LIMIT, SUPABASE_TABLE_OPS, type SupabaseAuthOp, type SupabaseTableOp } from "@/core/document";
+import {
+  HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS,
+  SUPABASE_AUTH_OPS, SUPABASE_FILTER_LIMIT, SUPABASE_FILTER_OPS, SUPABASE_OAUTH_PROVIDERS, SUPABASE_ORDER_LIMIT, SUPABASE_ROW_LIMIT, SUPABASE_STORAGE_OPS, SUPABASE_STREAM_FILTER_OPS, SUPABASE_TABLE_OPS,
+  type SupabaseAuthOp, type SupabaseFilter, type SupabaseFilterOp, type SupabaseOAuthProvider, type SupabaseOrder, type SupabaseTableOp,
+} from "@/core/document";
 import { SuggestInput } from "@/features/inspector/suggest";
 import { SimpleSelect } from "@/components/ui/select";
 import { ConditionEditor, DraftInput, OperandEditor, VALUE_TYPE_OPTIONS, type OperandScope } from "./fields";
@@ -25,6 +29,8 @@ export type FlowCtx = {
   functionNames: string[];
   /** Functions with a declared signature, by name. */
   declared: Record<string, FunctionDefinition>;
+  /** Names of the live streams in the project, offered when choosing one to stop. */
+  streamKeys: string[];
   event: FlowValueType | null;
 };
 
@@ -45,6 +51,12 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   endpoint: "Call endpoint",
   supabaseAuth: "Supabase: account",
   supabaseTable: "Supabase: table",
+  supabaseRpc: "Supabase: function (RPC)",
+  supabaseFunction: "Supabase: Edge Function",
+  supabaseStorage: "Supabase: storage",
+  supabaseUser: "Supabase: current user",
+  supabaseStream: "Supabase: live rows",
+  supabaseStreamStop: "Supabase: stop listening",
   storage: "Local storage",
   openUrl: "Open URL",
   copy: "Copy to clipboard",
@@ -67,6 +79,9 @@ const opText = (op: Operand, ctx: FlowCtx): string => {
       return op.name;
   }
 };
+const varName = (ctx: FlowCtx, id: string | undefined): string => ctx.variables.find((v) => v.id === id)?.name ?? "?";
+const SUPABASE_FILTER_SYMBOL: Record<SupabaseFilterOp, string> = { eq: "=", neq: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", like: "~", ilike: "~*", in: "in", is: "is" };
+const SUPABASE_FILTER_LABEL: Record<SupabaseFilterOp, string> = { eq: "equals", neq: "not equal", gt: "greater than", gte: "at least", lt: "less than", lte: "at most", like: "matches", ilike: "matches (ignore case)", in: "one of (comma-separated)", is: "is (null / true / false)" };
 const SYMBOL = { eq: "=", ne: "≠", lt: "<", le: "≤", gt: ">", ge: "≥" } as const;
 function conditionText(c: Condition, ctx: FlowCtx): string {
   if (c.type === "not") return `not (${conditionText(c.item, ctx)})`;
@@ -111,11 +126,26 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return `${c?.name ?? "?"}.${c?.endpoints.find((e) => e.id === body.endpointId)?.name ?? "?"}${body.output ? ` → ${body.output.name}` : ""}`;
     }
     case "supabaseAuth":
-      return body.op === "signOut" ? "sign out" : `${body.op === "signUp" ? "sign up" : "sign in"} ${body.email ? opText(body.email, ctx) : ""}`.trim();
+      return body.op === "signOut" ? "sign out" : body.op === "oauth" ? `sign in with ${body.provider ?? "?"}` : body.op === "updateUser" ? "update user data" : body.op === "resetPassword" ? `reset password for ${body.email ? opText(body.email, ctx) : ""}`.trim() : body.op === "magicLink" ? `email link → ${body.email ? opText(body.email, ctx) : ""}`.trim() : `${body.op === "signUp" ? "sign up" : "sign in"} ${body.email ? opText(body.email, ctx) : ""}`.trim();
     case "supabaseTable": {
-      const filters = body.filters.map((f) => `${f.column} = ${opText(f.value, ctx)}`).join(", ");
-      return `${body.op} ${body.table || "?"}${filters ? ` where ${filters}` : ""}${body.op === "select" ? ` → ${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}` : ""}`;
+      const filters = body.filters.map((f) => `${f.column} ${SUPABASE_FILTER_SYMBOL[f.op ?? "eq"]} ${opText(f.value, ctx)}`).join(", ");
+      const tail = body.op === "select" ? ` → ${varName(ctx, body.variableId)}${body.single ? " (one)" : ""}${body.limit ? ` · ${body.limit}` : ""}` : body.op === "upsert" && body.onConflict ? ` · on ${body.onConflict}` : "";
+      return `${body.op} ${body.table || "?"}${filters ? ` where ${filters}` : ""}${tail}`;
     }
+    case "supabaseRpc":
+      return `rpc ${body.name || "?"}${body.args ? " (args)" : ""}${body.variableId ? ` → ${varName(ctx, body.variableId)}` : ""}`;
+    case "supabaseFunction":
+      return `invoke ${body.name || "?"}${body.body ? " (body)" : ""}${body.variableId ? ` → ${varName(ctx, body.variableId)}` : ""}`;
+    case "supabaseStorage":
+      return `${body.op} ${body.bucket || "?"}/${opText(body.path, ctx)}${body.into ? ` → ${varName(ctx, body.into)}` : ""}`;
+    case "supabaseUser": {
+      const filled = ([body.idInto, body.emailInto, body.signedInInto] as (string | undefined)[]).filter(Boolean).map((id) => varName(ctx, id));
+      return `read user${filled.length ? ` → ${filled.join(", ")}` : ""}`;
+    }
+    case "supabaseStream":
+      return `listen ${body.table || "?"} → ${varName(ctx, body.variableId)}`;
+    case "supabaseStreamStop":
+      return `stop "${body.key}"`;
     case "storage": {
       const target = body.op === "load" ? ` → ${ctx.variables.find((v) => v.id === body.variableId)?.name ?? "?"}` : body.op === "save" && body.value ? ` = ${opText(body.value, ctx)}` : "";
       return `${body.op} "${body.key}"${target}`;
@@ -164,6 +194,78 @@ const withoutBody = (b: Extract<NodeBody, { type: "http" }>): NodeBody => {
   void _j;
   return rest;
 };
+
+const jsonVars = (ctx: FlowCtx) => ctx.variables.filter((v) => v.type === "json");
+const varsTyped = (ctx: FlowCtx, type: StateVariableType) => ctx.variables.filter((v) => v.type === type);
+
+/** Filter rows of a table or a live stream. Every filter must match; the operator is shown next to the column. */
+function SupabaseFilters({ filters, scope, ops, onChange }: { filters: readonly SupabaseFilter[]; scope: OperandScope; ops: readonly SupabaseFilterOp[]; onChange: (next: SupabaseFilter[]) => void }) {
+  const patch = (i: number, change: Partial<SupabaseFilter>) => onChange(filters.map((f, j) => (j === i ? { ...f, ...change } : f)));
+  return (
+    <div className="grid gap-1">
+      {filters.map((f, i) => {
+        const op = f.op ?? "eq";
+        return (
+          <div key={i} className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <DraftInput label={`Filter column ${i + 1}`} value={f.column} mono placeholder="column" onCommit={(column) => patch(i, { column })} />
+              </div>
+              <div className="w-[122px] shrink-0">
+                <SimpleSelect label={`Filter operator ${i + 1}`} value={op} options={ops.map((o) => ({ value: o, label: SUPABASE_FILTER_SYMBOL[o] }))} onValueChange={(value) => patch(i, { op: value as SupabaseFilterOp })} />
+              </div>
+              <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove filter ${i + 1}`} onClick={() => onChange(filters.filter((_, j) => j !== i))}>
+                <Trash2 size={12} aria-hidden />
+              </button>
+            </div>
+            {op === "is" ? (
+              <SimpleSelect
+                label={`Filter value ${i + 1}`}
+                value={f.value.type === "value" ? String(f.value.value) : "null"}
+                options={[{ value: "null", label: "null" }, { value: "true", label: "true" }, { value: "false", label: "false" }]}
+                onValueChange={(value) => patch(i, { value: value === "null" ? { type: "value", value: "null" } : { type: "value", value: value === "true" } })}
+              />
+            ) : (
+              <OperandEditor label={`Filter value ${i + 1}`} value={f.value} scope={scope} onChange={(value) => patch(i, { value })} />
+            )}
+            <p className="text-[10px] text-[var(--studio-muted)]">{SUPABASE_FILTER_LABEL[op]}</p>
+          </div>
+        );
+      })}
+      {filters.length < SUPABASE_FILTER_LIMIT && (
+        <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label="Add filter" onClick={() => onChange([...filters, { column: "id", value: { type: "value", value: "" } }])}>
+          <Plus size={12} aria-hidden /> Add filter
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Sort order of a select, with a direction per column. */
+function SupabaseOrderEditor({ order, onChange }: { order: readonly SupabaseOrder[]; onChange: (next: SupabaseOrder[]) => void }) {
+  return (
+    <div className="grid gap-1">
+      {order.map((o, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <DraftInput label={`Order column ${i + 1}`} value={o.column} mono placeholder="column" onCommit={(column) => onChange(order.map((x, j) => (j === i ? { ...x, column } : x)))} />
+          </div>
+          <div className="w-[104px] shrink-0">
+            <SimpleSelect label={`Order direction ${i + 1}`} value={o.ascending ? "asc" : "desc"} options={[{ value: "asc", label: "A → Z ↑" }, { value: "desc", label: "Z → A ↓" }]} onValueChange={(v) => onChange(order.map((x, j) => (j === i ? { ...x, ascending: v === "asc" } : x)))} />
+          </div>
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove order ${i + 1}`} onClick={() => onChange(order.filter((_, j) => j !== i))}>
+            <Trash2 size={12} aria-hidden />
+          </button>
+        </div>
+      ))}
+      {order.length < SUPABASE_ORDER_LIMIT && (
+        <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label="Add sort column" onClick={() => onChange([...order, { column: "id", ascending: true }])}>
+          <Plus size={12} aria-hidden /> Add sort column
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Settings of the selected node. Every control is named; selects are the Radix ones. */
 export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx: FlowCtx; outputs: OperandScope["outputs"]; onChange: (next: NodeBody) => void }) {
@@ -428,40 +530,68 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
       );
     }
     case "supabaseAuth": {
-      const labels: Record<SupabaseAuthOp, string> = { signUp: "Sign up", signIn: "Sign in", signOut: "Sign out" };
-      const change = (op: SupabaseAuthOp): NodeBody =>
-        op === "signOut" ? { type: "supabaseAuth", op } : { type: "supabaseAuth", op, email: body.email ?? { type: "value", value: "" }, password: body.password ?? { type: "value", value: "" } };
+      const labels: Record<SupabaseAuthOp, string> = {
+        signUp: "Sign up with email", signIn: "Sign in with password", signOut: "Sign out",
+        magicLink: "Email me a magic link", resetPassword: "Email a password reset",
+        oauth: "Sign in with a provider", updateUser: "Update my user data",
+      };
+      const fields: Record<SupabaseAuthOp, ("email" | "password" | "provider" | "data")[]> = {
+        signUp: ["email", "password"], signIn: ["email", "password"], signOut: [],
+        magicLink: ["email"], resetPassword: ["email"], oauth: ["provider"], updateUser: ["data"],
+      };
+      const change = (op: SupabaseAuthOp): NodeBody => {
+        const keep = fields[op];
+        return {
+          type: "supabaseAuth", op,
+          ...(keep.includes("email") ? { email: body.email ?? { type: "value", value: "" } } : {}),
+          ...(keep.includes("password") ? { password: body.password ?? { type: "value", value: "" } } : {}),
+          ...(keep.includes("provider") ? { provider: body.provider ?? "google" } : {}),
+          ...(keep.includes("data") ? { data: body.data ?? { type: "value", value: "{}" } } : {}),
+        };
+      };
+      const wanted = fields[body.op];
       return (
         <div className="grid gap-3">
           <Field label="Action">
             <SimpleSelect label="Account action" value={body.op} options={SUPABASE_AUTH_OPS.map((o) => ({ value: o, label: labels[o] }))} onValueChange={(op) => onChange(change(op as SupabaseAuthOp))} />
           </Field>
-          {body.op !== "signOut" && (
-            <>
-              <Field label="Email">
-                <OperandEditor label="Email" value={body.email ?? { type: "value", value: "" }} scope={scope} onChange={(email) => onChange({ ...body, email })} />
-              </Field>
-              <Field label="Password">
-                <OperandEditor label="Password" value={body.password ?? { type: "value", value: "" }} scope={scope} onChange={(password) => onChange({ ...body, password })} />
-              </Field>
-            </>
+          {wanted.includes("email") && (
+            <Field label="Email">
+              <OperandEditor label="Email" value={body.email ?? { type: "value", value: "" }} scope={scope} onChange={(email) => onChange({ ...body, email })} />
+            </Field>
           )}
-          <p className="text-[11px] text-[var(--studio-muted)]">Supabase Auth with email and password. Needs a Supabase connection (Logic tab). “error” runs when it fails (wrong password, no network).</p>
+          {wanted.includes("password") && (
+            <Field label="Password">
+              <OperandEditor label="Password" value={body.password ?? { type: "value", value: "" }} scope={scope} onChange={(password) => onChange({ ...body, password })} />
+            </Field>
+          )}
+          {wanted.includes("provider") && (
+            <Field label="Provider">
+              <SimpleSelect label="Sign-in provider" value={body.provider ?? "google"} options={SUPABASE_OAUTH_PROVIDERS.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} onValueChange={(provider) => onChange({ ...body, provider: provider as SupabaseOAuthProvider })} />
+            </Field>
+          )}
+          {wanted.includes("data") && (
+            <Field label="User data (JSON text)">
+              <OperandEditor label="User data" value={body.data ?? { type: "value", value: "{}" }} scope={scope} onChange={(data) => onChange({ ...body, data })} />
+            </Field>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Needs a Supabase connection (Logic tab). “error” runs when it fails (wrong password, no network, cancelled sign-in).</p>
         </div>
       );
     }
     case "supabaseTable": {
-      const labels: Record<SupabaseTableOp, string> = { select: "Select rows", insert: "Insert", update: "Update", delete: "Delete" };
-      const jsonVars = ctx.variables.filter((v) => v.type === "json");
+      const labels: Record<SupabaseTableOp, string> = { select: "Select rows", insert: "Insert", upsert: "Insert or update (upsert)", update: "Update", delete: "Delete" };
+      const targets = jsonVars(ctx);
       const change = (op: SupabaseTableOp): NodeBody => {
-        const { data: _d, variableId: _v, ...rest } = body;
-        void _d;
-        void _v;
-        const filters = op === "insert" ? [] : body.filters;
-        if (op === "select") return { ...rest, op, filters, ...(jsonVars[0] ? { variableId: body.variableId ?? jsonVars[0].id } : {}) };
-        if (op === "delete") return { ...rest, op, filters };
-        return { ...rest, op, filters, data: body.data ?? { type: "value", value: "{}" } };
+        const { columns: _c, order: _o, limit: _l, offset: _of, single: _s, onConflict: _oc, data: _d, variableId: _v, ...rest } = body;
+        void _c; void _o; void _l; void _of; void _s; void _oc; void _d; void _v;
+        const base: NodeBody = { ...rest, op, filters: op === "insert" || op === "upsert" ? [] : body.filters };
+        if (op === "select") return { ...base, ...(targets[0] ? { variableId: body.variableId ?? targets[0].id } : {}) };
+        if (op === "delete") return base;
+        if (op === "upsert") return { ...base, data: body.data ?? { type: "value", value: "{}" }, ...(body.onConflict ? { onConflict: body.onConflict } : {}) };
+        return { ...base, data: body.data ?? { type: "value", value: "{}" } };
       };
+      const setOrder = (order: SupabaseOrder[]) => onChange({ ...body, order: order.length ? order : undefined });
       return (
         <div className="grid gap-3">
           <Field label="Operation">
@@ -470,42 +600,193 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <Field label="Table">
             <DraftInput label="Table name" value={body.table} mono placeholder="todos" onCommit={(table) => onChange({ ...body, table })} />
           </Field>
-          {body.op !== "insert" && (
+          {body.op !== "insert" && body.op !== "upsert" && (
             <Field label={body.op === "select" ? "Only rows where (optional)" : "Rows where"}>
-              {body.filters.map((f, i) => (
-                <div key={i} className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
-                  <div className="flex items-center gap-1">
-                    <DraftInput label={`Filter column ${i + 1}`} value={f.column} mono placeholder="column" onCommit={(column) => onChange({ ...body, filters: body.filters.map((x, j) => (j === i ? { ...x, column } : x)) })} />
-                    <span className="text-xs text-[var(--studio-muted)]" aria-hidden>
-                      =
-                    </span>
-                    <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove filter ${i + 1}`} onClick={() => onChange({ ...body, filters: body.filters.filter((_, j) => j !== i) })}>
-                      <Trash2 size={12} aria-hidden />
-                    </button>
-                  </div>
-                  <OperandEditor label={`Filter value ${i + 1}`} value={f.value} scope={scope} onChange={(value) => onChange({ ...body, filters: body.filters.map((x, j) => (j === i ? { ...x, value } : x)) })} />
-                </div>
-              ))}
-              {body.filters.length < SUPABASE_FILTER_LIMIT && (
-                <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label="Add filter" onClick={() => onChange({ ...body, filters: [...body.filters, { column: "id", value: { type: "value", value: "" } }] })}>
-                  <Plus size={12} aria-hidden /> Add filter
-                </button>
-              )}
+              <SupabaseFilters filters={body.filters} scope={scope} ops={SUPABASE_FILTER_OPS} onChange={(filters) => onChange({ ...body, filters })} />
             </Field>
           )}
-          {(body.op === "insert" || body.op === "update") && (
+          {body.op === "select" && (
+            <>
+              <Field label="Columns (optional)">
+                <DraftInput label="Columns" value={body.columns ?? ""} mono placeholder="id,title,author(name)" max={300} onCommit={(columns) => onChange(withOptional(body, "columns", columns))} />
+                <p className="text-[11px] text-[var(--studio-muted)]">PostgREST column list; leave empty for all columns.</p>
+              </Field>
+              <Field label="Sort by (optional)">
+                <SupabaseOrderEditor order={body.order ?? []} onChange={setOrder} />
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Max rows">
+                  <input type="number" min={1} max={SUPABASE_ROW_LIMIT} className="studio-input h-7" aria-label="Max rows" placeholder="all" value={body.limit ?? ""} onChange={(e) => onChange({ ...body, limit: e.target.value === "" ? undefined : Math.min(SUPABASE_ROW_LIMIT, Math.max(1, Math.round(Number(e.target.value)))) })} />
+                </Field>
+                <Field label="Skip rows">
+                  <input type="number" min={0} className="studio-input h-7" aria-label="Skip rows" placeholder="0" value={body.offset ?? ""} onChange={(e) => onChange({ ...body, offset: e.target.value === "" ? undefined : Math.max(0, Math.round(Number(e.target.value))) })} />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Get a single row" checked={body.single === true} onChange={(e) => onChange({ ...body, single: e.target.checked ? true : undefined })} />
+                Get one row (or null) instead of a list
+              </label>
+              <Field label="Put the rows in JSON variable">
+                <SimpleSelect label="JSON variable for the rows" value={body.variableId} placeholder="Choose a JSON variable…" options={targets.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+              </Field>
+            </>
+          )}
+          {(body.op === "insert" || body.op === "upsert" || body.op === "update") && (
             <Field label="Data (JSON text)">
               <OperandEditor label="Data" value={body.data ?? { type: "value", value: "{}" }} scope={scope} onChange={(data) => onChange({ ...body, data })} />
             </Field>
           )}
-          {body.op === "select" && (
-            <Field label="Put the rows in JSON variable">
-              <SimpleSelect label="JSON variable for the rows" value={body.variableId} placeholder="Choose a JSON variable…" options={jsonVars.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+          {body.op === "upsert" && (
+            <Field label="Conflict column">
+              <DraftInput label="Conflict column" value={body.onConflict ?? ""} mono placeholder="id" max={120} onCommit={(onConflict) => onChange(withOptional(body, "onConflict", onConflict))} />
+              <p className="text-[11px] text-[var(--studio-muted)]">A row is updated when this column matches (e.g. <code>id</code> or <code>user_id,day</code>).</p>
             </Field>
           )}
           <p className="text-[11px] text-[var(--studio-muted)]">
-            Filters match with “=” and all must match; update and delete need one. Rows come back as a JSON list: read them with Get from JSON or a list. “error” runs when the call fails or the data is not valid JSON.
+            {body.op === "select" ? "Rows arrive as a JSON list (or one row with “get one row”): read them with Get from JSON or a list. " : body.op === "delete" || body.op === "update" ? "Add at least one filter so you never touch the whole table. " : ""}“error” runs when the call fails or the data is not valid JSON.
           </p>
+        </div>
+      );
+    }
+    case "supabaseRpc":
+    case "supabaseFunction": {
+      const isRpc = body.type === "supabaseRpc";
+      const payload = isRpc ? body.args : body.body;
+      const targets = jsonVars(ctx);
+      const setPayload = (value: Operand | undefined) => onChange(isRpc ? { ...body, args: value } : { ...body, body: value });
+      return (
+        <div className="grid gap-3">
+          <Field label={isRpc ? "Function name" : "Edge Function name"}>
+            <DraftInput label={isRpc ? "Function name" : "Edge Function name"} value={body.name} mono placeholder={isRpc ? "my_function" : "my-function"} onCommit={(name) => onChange({ ...body, name })} />
+          </Field>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Send JSON payload" checked={payload !== undefined} onChange={(e) => setPayload(e.target.checked ? { type: "value", value: "{}" } : undefined)} />
+            Send JSON {isRpc ? "arguments" : "body"}
+          </label>
+          {payload && (
+            <Field label={isRpc ? "Arguments (JSON text)" : "Body (JSON text)"}>
+              <OperandEditor label={isRpc ? "Arguments" : "Body"} value={payload} scope={scope} onChange={setPayload} />
+            </Field>
+          )}
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Save the result" checked={body.variableId !== undefined} onChange={(e) => onChange({ ...body, variableId: e.target.checked ? targets[0]?.id : undefined })} />
+            Save the result in a JSON variable
+          </label>
+          {body.variableId && (
+            <Field label="Result variable">
+              <SimpleSelect label="Result variable" value={body.variableId} options={targets.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+            </Field>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">
+            {isRpc ? "Calls a Postgres function with rpc(). " : "Invokes a Supabase Edge Function. "}Needs a Supabase connection (Logic tab). “error” runs on failure.
+          </p>
+        </div>
+      );
+    }
+    case "supabaseStorage": {
+      const labels: Record<(typeof SUPABASE_STORAGE_OPS)[number], string> = { publicUrl: "Get a public URL", signedUrl: "Get a temporary URL", remove: "Delete files" };
+      const targets = varsTyped(ctx, "string");
+      const change = (op: typeof body.op): NodeBody => {
+        const { seconds: _s, into: _i, ...rest } = body;
+        void _s; void _i;
+        if (op === "remove") return rest;
+        return { ...rest, op, ...(targets[0] ? { into: body.into ?? targets[0].id } : {}) };
+      };
+      return (
+        <div className="grid gap-3">
+          <Field label="Action">
+            <SimpleSelect label="Storage action" value={body.op} options={SUPABASE_STORAGE_OPS.map((o) => ({ value: o, label: labels[o] }))} onValueChange={(op) => onChange(change(op as typeof body.op))} />
+          </Field>
+          <Field label="Bucket">
+            <DraftInput label="Bucket" value={body.bucket} mono placeholder="avatars" onCommit={(bucket) => onChange({ ...body, bucket })} />
+          </Field>
+          <Field label={body.op === "remove" ? "Files to delete (comma-separated paths)" : "File path"}>
+            <OperandEditor label={body.op === "remove" ? "File paths" : "File path"} value={body.path} scope={scope} onChange={(path) => onChange({ ...body, path })} />
+          </Field>
+          {body.op === "signedUrl" && (
+            <Field label="Valid for (seconds)">
+              <input type="number" min={1} max={31_536_000} className="studio-input h-7" aria-label="URL validity in seconds" value={body.seconds ?? 3600} onChange={(e) => e.target.value !== "" && onChange({ ...body, seconds: Math.min(31_536_000, Math.max(1, Math.round(Number(e.target.value)))) })} />
+            </Field>
+          )}
+          {body.op !== "remove" && (
+            <Field label="Put the URL in a text variable">
+              <SimpleSelect label="Text variable for the URL" value={body.into} options={targets.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(into) => onChange({ ...body, into })} />
+            </Field>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Needs a Supabase connection and a storage bucket. “error” runs when the file is missing or access is denied.</p>
+        </div>
+      );
+    }
+    case "supabaseUser": {
+      const slots: { key: "idInto" | "emailInto" | "signedInInto"; label: string; type: StateVariableType }[] = [
+        { key: "idInto", label: "User ID", type: "string" },
+        { key: "emailInto", label: "Email", type: "string" },
+        { key: "signedInInto", label: "Signed in?", type: "bool" },
+      ];
+      const set = (key: (typeof slots)[number]["key"], id: string | undefined) => {
+        const { [key]: _old, ...rest } = body;
+        void _old;
+        onChange(id ? { ...rest, [key]: id } : rest);
+      };
+      return (
+        <div className="grid gap-3">
+          {slots.map((slot) => {
+            const options = varsTyped(ctx, slot.type);
+            return (
+              <Field key={slot.key} label={slot.label}>
+                <SimpleSelect label={slot.label} value={body[slot.key]} placeholder={`Don't save ${slot.label.toLowerCase()}`} options={options.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(id) => set(slot.key, id)} />
+              </Field>
+            );
+          })}
+          <p className="text-[11px] text-[var(--studio-muted)]">Reads the signed-in user without a network call. Choose at least one variable to fill. “Signed in?” needs a yes/no variable.</p>
+        </div>
+      );
+    }
+    case "supabaseStream": {
+      const targets = jsonVars(ctx);
+      const setOrder = (order: SupabaseOrder[]) => onChange({ ...body, order: order.length ? order : undefined });
+      return (
+        <div className="grid gap-3">
+          <Field label="Stream name">
+            <DraftInput label="Stream name" value={body.key} mono placeholder="todos-live" onCommit={(key) => onChange({ ...body, key })} />
+            <p className="text-[11px] text-[var(--studio-muted)]">Use this name with “stop listening” to cancel the stream (also allowed on Dispose).</p>
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Table">
+              <DraftInput label="Table name" value={body.table} mono placeholder="todos" onCommit={(table) => onChange({ ...body, table })} />
+            </Field>
+            <Field label="Primary key">
+              <DraftInput label="Primary key" value={body.primaryKey} mono placeholder="id" onCommit={(primaryKey) => onChange({ ...body, primaryKey })} />
+            </Field>
+          </div>
+          <Field label="Only listen to rows where (optional)">
+            <SupabaseFilters filters={body.filters} scope={scope} ops={SUPABASE_STREAM_FILTER_OPS} onChange={(filters) => onChange({ ...body, filters })} />
+          </Field>
+          <Field label="Sort by (optional)">
+            <SupabaseOrderEditor order={body.order ?? []} onChange={setOrder} />
+          </Field>
+          <Field label="Max rows (optional)">
+            <input type="number" min={1} max={SUPABASE_ROW_LIMIT} className="studio-input h-7" aria-label="Max rows" placeholder="all" value={body.limit ?? ""} onChange={(e) => onChange({ ...body, limit: e.target.value === "" ? undefined : Math.min(SUPABASE_ROW_LIMIT, Math.max(1, Math.round(Number(e.target.value)))) })} />
+          </Field>
+          <Field label="Put the rows in JSON variable">
+            <SimpleSelect label="JSON variable for the rows" value={body.variableId} options={targets.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">The JSON variable holds all rows and updates whenever they change. Needs a Supabase connection and Realtime enabled on the table.</p>
+        </div>
+      );
+    }
+    case "supabaseStreamStop": {
+      const keys = [...new Set([...ctx.streamKeys, body.key])];
+      return (
+        <div className="grid gap-3">
+          <Field label="Stream to stop">
+            {keys.length > 1 ? (
+              <SimpleSelect label="Stream to stop" value={body.key} options={keys.map((k) => ({ value: k, label: k }))} onValueChange={(key) => onChange({ ...body, key })} />
+            ) : (
+              <DraftInput label="Stream to stop" value={body.key} mono onCommit={(key) => onChange({ ...body, key })} />
+            )}
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">Cancels the listener with this name, so it stops updating the variable. Nothing happens when it is not running.</p>
         </div>
       );
     }

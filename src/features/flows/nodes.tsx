@@ -1,8 +1,8 @@
 "use client";
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { AppWindow, Braces, ClipboardCheck, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, Link2, LogIn, Table2, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, Variable, Vibrate, type LucideIcon } from "lucide-react";
-import { createContext, useContext } from "react";
+import { AppWindow, Braces, CircleStop, ClipboardCheck, CloudCog, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, HardDrive, Link2, LogIn, Radio, Search, ServerCog, Table2, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, UserRound, Variable, Vibrate, type LucideIcon } from "lucide-react";
+import { createContext, useContext, useState } from "react";
 import { portsOf, type FlowPort, type NodeBody, type NodeKind } from "@/core/document";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { KIND_LABEL, nodeSummary, type FlowCtx } from "./NodeForm";
@@ -24,6 +24,12 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   endpoint: Link2,
   supabaseAuth: LogIn,
   supabaseTable: Table2,
+  supabaseRpc: ServerCog,
+  supabaseFunction: CloudCog,
+  supabaseStorage: HardDrive,
+  supabaseUser: UserRound,
+  supabaseStream: Radio,
+  supabaseStreamStop: CircleStop,
   storage: Database,
   openUrl: ExternalLink,
   copy: Copy,
@@ -39,7 +45,8 @@ export const KIND_GROUPS: { title: string; kinds: NodeKind[] }[] = [
   { title: "Logic", kinds: ["if", "repeat", "while", "wait", "terminate", "validateForm"] },
   { title: "Data", kinds: ["update", "call", "storage", "parseJson", "jsonGet"] },
   { title: "Screen", kinds: ["navigate", "back", "snackbar", "dialog", "sheet"] },
-  { title: "Network", kinds: ["http", "endpoint", "supabaseAuth", "supabaseTable"] },
+  { title: "Network", kinds: ["http", "endpoint"] },
+  { title: "Supabase", kinds: ["supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "supabaseUser", "supabaseStream", "supabaseStreamStop"] },
   { title: "Device", kinds: ["openUrl", "copy", "share", "haptic"] },
 ];
 export const ALL_KINDS: NodeKind[] = KIND_GROUPS.flatMap((g) => g.kinds);
@@ -70,6 +77,9 @@ const useEditor = () => {
 /** "+" under a free port: pick the next node. */
 function AddButton({ from, port, label }: { from: string; port: FlowPort; label: string }) {
   const { kinds, addAt } = useEditor();
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const groups = KIND_GROUPS.map((group) => ({ ...group, items: group.kinds.filter((kind) => q === "" || `${KIND_LABEL[kind]} ${kind}`.toLowerCase().includes(q)) })).filter((group) => group.items.length > 0);
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -78,20 +88,27 @@ function AddButton({ from, port, label }: { from: string; port: FlowPort; label:
         </button>
       </PopoverTrigger>
       <PopoverContent align="center" className="grid max-h-80 w-56 gap-0.5 overflow-y-auto p-1">
-        {KIND_GROUPS.map((group) => (
+        <div className="relative">
+          <Search size={12} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--studio-muted)]" />
+          <input aria-label="Search nodes to add" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search nodes…" className="studio-input mb-1 h-7 w-full pl-7" />
+        </div>
+        {groups.map((group) => (
           <div key={group.title} className="grid gap-0.5">
             <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">{group.title}</p>
-            {group.kinds.map((kind) => {
+            {group.items.map((kind) => {
               const Icon = KIND_ICON[kind];
               const disabled = kinds.find((k) => k.kind === kind)?.disabled;
+              const text = group.title === "Supabase" ? KIND_LABEL[kind].replace(/^Supabase: /, "") : KIND_LABEL[kind];
               return (
                 <button key={kind} type="button" disabled={Boolean(disabled)} title={disabled} className="nodrag flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--studio-hover)] disabled:opacity-40" onClick={() => addAt(from, port, kind)}>
-                  <Icon size={13} aria-hidden /> {KIND_LABEL[kind]}
+                  <Icon size={13} aria-hidden className="shrink-0" /> <span className="min-w-0">{text}</span>
+                  {disabled && <span className="sr-only">— {disabled}</span>}
                 </button>
               );
             })}
           </div>
         ))}
+        {groups.length === 0 && <p className="px-2 py-2 text-[11px] text-[var(--studio-muted)]">No node matches “{query}”.</p>}
       </PopoverContent>
     </Popover>
   );

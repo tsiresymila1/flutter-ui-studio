@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addConnection, addVariable, insertNode, removeConnection } from "@/core/commands";
+import { addConnection, addVariable, insertNode, removeConnection, setScaffoldPart } from "@/core/commands";
 import { connectionSecrets, createProject, createWidgetNode, flowErrors, stepsToFlow, supabaseEnvKey, connectionsOf, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
@@ -114,5 +114,128 @@ describe("Supabase blocks", () => {
     const id = connectionsOf(doc)[0].id;
     expect(removeConnection(doc, id)).toMatchObject({ ok: false, error: { code: "in-use" } });
     expect(removeConnection(base, id).ok).toBe(true);
+  });
+});
+
+describe("Supabase query and realtime blocks", () => {
+  const full = () => {
+    const { doc: base, rows, email } = project();
+    const doc = ok(addVariable(base, { name: "enabled", type: "bool", initial: false }));
+    const enabled = (doc.state?.variables ?? []).find((v) => v.name === "enabled")?.id ?? "";
+    return { doc, rows, email, enabled };
+  };
+
+  it("exports all account actions with only the fields each one needs", () => {
+    const { doc: base, email } = project();
+    const doc = withButton(base, [
+      { type: "supabaseAuth", op: "magicLink", email: text("a@b.co") },
+      { type: "supabaseAuth", op: "resetPassword", email: text("a@b.co") },
+      { type: "supabaseAuth", op: "oauth", provider: "github" },
+      { type: "supabaseAuth", op: "updateUser", data: text('{"name":"Ada"}') },
+    ]);
+    const code = home(doc);
+    expect(code).toContain(".auth.signInWithOtp(email: 'a@b.co');");
+    expect(code).toContain(".auth.resetPasswordForEmail('a@b.co');");
+    expect(code).toContain(".auth.signInWithOAuth(OAuthProvider.github);");
+    expect(code).toContain(".auth.updateUser(UserAttributes(data: jsonDecode('{\"name\":\"Ada\"}') as Map<String, dynamic>));");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    void email;
+  });
+
+  it("exports rich select filters, ordering, paging, upsert and column lists", () => {
+    const { doc: base, rows } = project();
+    const doc = withButton(base, [
+      { type: "supabaseTable", op: "select", table: "todos", columns: "id,title", variableId: rows, filters: [
+        { column: "age", op: "gte", value: { type: "value", value: 18 } },
+        { column: "title", op: "ilike", value: text("%x%") },
+        { column: "id", op: "in", value: text("1,2") },
+        { column: "deleted", op: "is", value: { type: "value", value: "null" } },
+      ], order: [{ column: "id", ascending: false }], limit: 10, offset: 5 },
+      { type: "supabaseTable", op: "upsert", table: "todos", filters: [], data: text('{"id":1}'), onConflict: "id" },
+    ]);
+    const code = home(doc);
+    for (const part of [
+      ".select('id,title')", ".gte('age', 18)", ".ilike('title', '%x%')",
+      ".inFilter('id', '1,2'.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList())",
+      ".isFilter('deleted', null)", ".order('id', ascending: false)", ".range(5, 14)",
+      ".upsert(jsonDecode('{\"id\":1}'), onConflict: 'id')",
+    ]) expect(code, part).toContain(part);
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports rpc and Edge Function calls, optionally saving their result", () => {
+    const { doc: base, rows } = project();
+    const doc = withButton(base, [
+      { type: "supabaseRpc", name: "get_total", args: text('{"user":"x"}'), variableId: rows, onError: [{ type: "snackbar", message: "RPC failed" }] },
+      { type: "supabaseFunction", name: "send-mail", body: text('{"to":"a@b.co"}') },
+    ]);
+    const code = home(doc);
+    expect(code).toContain("final result1 = await Supabase.instance.client.rpc('get_total', params: jsonDecode('{\"user\":\"x\"}') as Map<String, dynamic>?);");
+    expect(code).toContain("jsonDecode('{\"user\":\"x\"}')");
+    expect(code).toContain("await Supabase.instance.client.functions.invoke('send-mail', body: jsonDecode('{\"to\":\"a@b.co\"}'));");
+    expect(code).toMatch(/try \{\n\s+final result1 = await[\s\S]*?\} catch \(_\) \{[\s\S]*?return;\n\s+\}/);
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports storage URLs and deletes", () => {
+    const { doc: base, email } = project();
+    const doc = withButton(base, [
+      { type: "supabaseStorage", op: "publicUrl", bucket: "avatars", path: text("me.png"), into: email },
+      { type: "supabaseStorage", op: "signedUrl", bucket: "avatars", path: text("me.png"), seconds: 600, into: email },
+      { type: "supabaseStorage", op: "remove", bucket: "avatars", path: text("a.png,b.png") },
+    ]);
+    const code = home(doc);
+    expect(code).toContain("ref.read(emailProvider.notifier).set(Supabase.instance.client.storage.from('avatars').getPublicUrl('me.png'));");
+    expect(code).toContain("final url2 = await Supabase.instance.client.storage.from('avatars').createSignedUrl('me.png', 600);");
+    expect(code).toContain("await Supabase.instance.client.storage.from('avatars').remove('a.png,b.png'.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList());");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("reads the current user into the chosen variables, without a context guard", () => {
+    const { doc: base, email, enabled } = full();
+    const doc = withButton(base, [{ type: "supabaseUser", idInto: email, emailInto: email, signedInInto: enabled }]);
+    const code = home(doc);
+    expect(code).toContain("final user1 = Supabase.instance.client.auth.currentUser;");
+    expect(code).toContain("ref.read(emailProvider.notifier).set(user1?.id ?? '');");
+    expect(code).toContain("ref.read(enabledProvider.notifier).set(user1 != null);");
+    expect(code).not.toContain("if (!context.mounted) return;");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("keeps a JSON variable in sync with a realtime stream, stoppable from Dispose", () => {
+    const { doc: base, rows } = project();
+    const doc = ok(setScaffoldPart(
+      withButton(base, [{ type: "supabaseStream", key: "todos", table: "todos", primaryKey: "id", filters: [{ column: "done", value: { type: "value", value: false } }], variableId: rows }]),
+      base.screens[0].id, "onDispose", stepsToFlow([{ type: "supabaseStreamStop", key: "todos" }]),
+    ));
+    const f = files(doc);
+    expect(f["lib/shared/supabase_streams.dart"]).toContain("void listenSupabaseStream<T>");
+    expect(f["lib/shared/supabase_streams.dart"]).toContain("void stopSupabaseStream(String key)");
+    const code = f["lib/features/home/presentation/home_screen.dart"];
+    expect(code).toContain("import 'package:supabase_flutter/supabase_flutter.dart';");
+    expect(code).toContain("listenSupabaseStream('todos', Supabase.instance.client.from('todos').stream(primaryKey: ['id']).eq('done', false), (rows1) {");
+    expect(code).toContain("void dispose()");
+    expect(code).toContain("stopSupabaseStream('todos');");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("validates the new blocks and their targets", () => {
+    const { doc, rows, email, enabled } = full();
+    expect(errors(doc, { type: "supabaseRpc", name: "get_total" })).toEqual([]);
+    expect(errors(doc, { type: "supabaseRpc", name: "bad name" })[0]).toContain("not a table or column name");
+    expect(errors(doc, { type: "supabaseFunction", name: "send-mail", variableId: email })[0]).toContain("not a JSON variable");
+    expect(errors(doc, { type: "supabaseStorage", op: "publicUrl", bucket: "avatars", path: text("a.png"), into: rows })[0]).toContain("needs a text variable");
+    expect(errors(doc, { type: "supabaseStorage", op: "remove", bucket: "bad bucket", path: text("a.png") })[0]).toContain("not a bucket name");
+    expect(errors(doc, { type: "supabaseUser", idInto: email, signedInInto: enabled })).toEqual([]);
+    expect(errors(doc, { type: "supabaseUser", signedInInto: email })[0]).toContain("yes/no variable");
+    expect(errors(doc, { type: "supabaseUser" })[0]).toContain("at least one variable");
+    const stream = (extra: Record<string, unknown>): Step => ({ type: "supabaseStream", key: "todos", table: "todos", filters: [], primaryKey: "id", variableId: rows, ...extra }) as Step;
+    expect(errors(doc, stream({}))).toEqual([]);
+    expect(errors(doc, stream({ variableId: email }))[0]).toContain("not a JSON variable");
+    expect(errors(doc, stream({ key: "bad key" }))[0]).toContain("not valid");
+    expect(errors(doc, stream({ filters: [{ column: "done", op: "ilike", value: text("x") }] }))[0]).toContain("does not support");
+    expect(errors(doc, { type: "supabaseStreamStop", key: "bad key" })[0]).toContain("not valid");
+    expect(errors(doc, { type: "supabaseTable", op: "upsert", table: "todos", filters: [{ column: "id", value: text("1") }], data: text("{}"), onConflict: "id" })[0]).toContain("takes no filters");
+    expect(errors(doc, { type: "supabaseTable", op: "select", table: "todos", filters: [], variableId: rows, columns: "id;drop" })[0]).toContain("not a column list");
   });
 });

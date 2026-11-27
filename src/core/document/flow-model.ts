@@ -61,19 +61,58 @@ export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?
 /** A call to a connection's named endpoint: one argument per endpoint input. The response is kept like an HTTP block's. */
 export type EndpointSpec = { connectionId: string; endpointId: string; args: Record<string, Operand>; output?: { name: string }; status?: { name: string } };
 
-export const SUPABASE_AUTH_OPS = ["signUp", "signIn", "signOut"] as const;
+export const SUPABASE_AUTH_OPS = ["signUp", "signIn", "signOut", "magicLink", "oauth", "resetPassword", "updateUser"] as const;
 export type SupabaseAuthOp = (typeof SUPABASE_AUTH_OPS)[number];
-export const SUPABASE_TABLE_OPS = ["select", "insert", "update", "delete"] as const;
+export const SUPABASE_OAUTH_PROVIDERS = ["google", "github", "apple", "facebook", "twitter", "discord", "gitlab", "azure"] as const;
+export type SupabaseOAuthProvider = (typeof SUPABASE_OAUTH_PROVIDERS)[number];
+export const SUPABASE_TABLE_OPS = ["select", "insert", "update", "upsert", "delete"] as const;
 export type SupabaseTableOp = (typeof SUPABASE_TABLE_OPS)[number];
-/** Supabase Auth with email and password (`signOut` takes none). Needs the project's Supabase connection. */
-export type SupabaseAuthSpec = { op: SupabaseAuthOp; email?: Operand; password?: Operand };
-/** `column = value` (every filter must match). */
-export type SupabaseFilter = { column: string; value: Operand };
 /**
- * A table operation. `select` puts the rows (a JSON list) in the `json` variable; `insert` and `update` send `data` (JSON text: an object, or a list for insert);
- * `update` and `delete` need at least one filter so they never touch the whole table.
+ * Supabase Auth. `signUp`/`signIn` take an email and a password; `magicLink` and `resetPassword` an email; `oauth` a provider;
+ * `updateUser` JSON text of the user's metadata; `signOut` nothing. Needs the project's Supabase connection.
  */
-export type SupabaseTableSpec = { op: SupabaseTableOp; table: string; filters: SupabaseFilter[]; data?: Operand; variableId?: string };
+export type SupabaseAuthSpec = { op: SupabaseAuthOp; email?: Operand; password?: Operand; provider?: SupabaseOAuthProvider; data?: Operand };
+/** How a filter compares a column with its value. `in` takes comma-separated text; `is` a literal `null`, `true` or `false`. */
+export const SUPABASE_FILTER_OPS = ["eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike", "in", "is"] as const;
+export type SupabaseFilterOp = (typeof SUPABASE_FILTER_OPS)[number];
+/** The filters a realtime stream supports. */
+export const SUPABASE_STREAM_FILTER_OPS: readonly SupabaseFilterOp[] = ["eq", "neq", "gt", "gte", "lt", "lte", "in"];
+/** `column <op> value` (every filter must match); `op` unset = `eq`. */
+export type SupabaseFilter = { column: string; value: Operand; op?: SupabaseFilterOp };
+export type SupabaseOrder = { column: string; ascending: boolean };
+/**
+ * A table operation. `select` puts the rows (a JSON list, or one row / null with `single`) in the `json` variable, optionally limited to some
+ * `columns` (PostgREST syntax, `id,title,author(name)`), ordered, limited and paged; `insert`, `update` and `upsert` send `data` (JSON text: an
+ * object, or a list for insert and upsert); `update` and `delete` need at least one filter so they never touch the whole table.
+ */
+export type SupabaseTableSpec = {
+  op: SupabaseTableOp;
+  table: string;
+  filters: SupabaseFilter[];
+  data?: Operand;
+  variableId?: string;
+  columns?: string;
+  order?: SupabaseOrder[];
+  limit?: number;
+  offset?: number;
+  single?: boolean;
+  /** `upsert`: the column(s) that decide whether a row already exists (`id`, or `user_id,day`). */
+  onConflict?: string;
+};
+/** Calls a Postgres function (`rpc`); `args` is JSON text (an object); the result goes into the optional JSON variable. */
+export type SupabaseRpcSpec = { name: string; args?: Operand; variableId?: string };
+/** Invokes an Edge Function; `body` is JSON text; the response data goes into the optional JSON variable. */
+export type SupabaseFunctionSpec = { name: string; body?: Operand; variableId?: string };
+export const SUPABASE_STORAGE_OPS = ["publicUrl", "signedUrl", "remove"] as const;
+export type SupabaseStorageOp = (typeof SUPABASE_STORAGE_OPS)[number];
+/** Storage: the public or a signed URL of a file (into a text variable), or delete files (`path` = comma-separated paths). */
+export type SupabaseStorageSpec = { op: SupabaseStorageOp; bucket: string; path: Operand; seconds?: number; into?: string };
+/** Reads the current user: any of the three variables that is set is filled (`id` and `email` text, `signedIn` yes/no). */
+export type SupabaseUserSpec = { idInto?: string; emailInto?: string; signedInInto?: string };
+/** Keeps a JSON variable in step with a table: it holds the rows and updates when they change (Supabase Realtime `.stream()`). */
+export type SupabaseStreamSpec = { key: string; table: string; filters: SupabaseFilter[]; order?: SupabaseOrder[]; limit?: number; primaryKey: string; variableId: string };
+/** Stops the realtime stream of that `key`. */
+export type SupabaseStreamStopSpec = { key: string };
 
 /** Decodes JSON text into a `json` variable; a text that is not JSON takes the error port. */
 export type ParseJsonSpec = { source: Operand; variableId: string };
@@ -115,14 +154,48 @@ const endpointShape = {
 const SUPABASE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 export const supabaseNameError = (name: string): string | null => (SUPABASE_NAME.test(name) ? null : `"${name}" is not a table or column name (letters, digits, _)`);
 export const SUPABASE_FILTER_LIMIT = 8;
-const supabaseAuthShape = { op: z.enum(SUPABASE_AUTH_OPS), email: operandSchema.optional(), password: operandSchema.optional() };
+export const SUPABASE_ORDER_LIMIT = 3;
+export const SUPABASE_ROW_LIMIT = 1000;
+const supabaseAuthShape = {
+  op: z.enum(SUPABASE_AUTH_OPS),
+  email: operandSchema.optional(),
+  password: operandSchema.optional(),
+  provider: z.enum(SUPABASE_OAUTH_PROVIDERS).optional(),
+  data: operandSchema.optional(),
+};
+const supabaseFilters = z.array(z.strictObject({ column: z.string().min(1).max(63), value: operandSchema, op: z.enum(SUPABASE_FILTER_OPS).optional() })).max(SUPABASE_FILTER_LIMIT);
+const supabaseOrder = z.array(z.strictObject({ column: z.string().min(1).max(63), ascending: z.boolean() })).max(SUPABASE_ORDER_LIMIT);
 const supabaseTableShape = {
   op: z.enum(SUPABASE_TABLE_OPS),
   table: z.string().min(1).max(63),
-  filters: z.array(z.strictObject({ column: z.string().min(1).max(63), value: operandSchema })).max(SUPABASE_FILTER_LIMIT),
+  filters: supabaseFilters,
   data: operandSchema.optional(),
   variableId: z.string().min(1).optional(),
+  columns: z.string().min(1).max(300).optional(),
+  order: supabaseOrder.optional(),
+  limit: z.number().int().min(1).max(SUPABASE_ROW_LIMIT).optional(),
+  offset: z.number().int().min(0).max(1_000_000).optional(),
+  single: z.boolean().optional(),
+  onConflict: z.string().min(1).max(120).optional(),
 };
+const supabaseRpcShape = { name: z.string().min(1).max(63), args: operandSchema.optional(), variableId: z.string().min(1).optional() };
+const supabaseFunctionShape = { name: z.string().min(1).max(63), body: operandSchema.optional(), variableId: z.string().min(1).optional() };
+const supabaseStorageShape = { op: z.enum(SUPABASE_STORAGE_OPS), bucket: z.string().min(1).max(63), path: operandSchema, seconds: z.number().int().min(1).max(31_536_000).optional(), into: z.string().min(1).optional() };
+const supabaseUserShape = { idInto: z.string().min(1).optional(), emailInto: z.string().min(1).optional(), signedInInto: z.string().min(1).optional() };
+const supabaseStreamShape = {
+  key: z.string().min(1).max(63),
+  table: z.string().min(1).max(63),
+  filters: supabaseFilters,
+  order: supabaseOrder.optional(),
+  limit: z.number().int().min(1).max(SUPABASE_ROW_LIMIT).optional(),
+  primaryKey: z.string().min(1).max(63),
+  variableId: z.string().min(1),
+};
+const supabaseStreamStopShape = { key: z.string().min(1).max(63) };
+
+/** Blocks that run something that can fail and so have an `error` port. */
+export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
+export const hasErrorPort = (type: string): boolean => ERROR_PORT_KINDS.includes(type);
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
   z.strictObject({ type: z.literal("sheet"), title: z.string().min(1).max(120).optional(), message: z.string().min(1).max(500) }),
@@ -156,6 +229,12 @@ export type Step =
   | ({ type: "endpoint" } & EndpointSpec & { onError?: Step[] })
   | ({ type: "supabaseAuth" } & SupabaseAuthSpec & { onError?: Step[] })
   | ({ type: "supabaseTable" } & SupabaseTableSpec & { onError?: Step[] })
+  | ({ type: "supabaseRpc" } & SupabaseRpcSpec & { onError?: Step[] })
+  | ({ type: "supabaseFunction" } & SupabaseFunctionSpec & { onError?: Step[] })
+  | ({ type: "supabaseStorage" } & SupabaseStorageSpec & { onError?: Step[] })
+  | ({ type: "supabaseUser" } & SupabaseUserSpec)
+  | ({ type: "supabaseStream" } & SupabaseStreamSpec)
+  | ({ type: "supabaseStreamStop" } & SupabaseStreamStopSpec)
   | ({ type: "parseJson" } & ParseJsonSpec & { onError?: Step[] })
   | LeafBlock;
 
@@ -185,6 +264,12 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("endpoint"), ...endpointShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("supabaseTable"), ...supabaseTableShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("supabaseRpc"), ...supabaseRpcShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("supabaseFunction"), ...supabaseFunctionShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("supabaseStorage"), ...supabaseStorageShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("supabaseUser"), ...supabaseUserShape }),
+    z.strictObject({ type: z.literal("supabaseStream"), ...supabaseStreamShape }),
+    z.strictObject({ type: z.literal("supabaseStreamStop"), ...supabaseStreamStopShape }),
     z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape, onError: stepsArray().optional() }),
     ...leafSchemas,
   ]),
@@ -210,6 +295,12 @@ export type NodeBody =
   | ({ type: "endpoint" } & EndpointSpec)
   | ({ type: "supabaseAuth" } & SupabaseAuthSpec)
   | ({ type: "supabaseTable" } & SupabaseTableSpec)
+  | ({ type: "supabaseRpc" } & SupabaseRpcSpec)
+  | ({ type: "supabaseFunction" } & SupabaseFunctionSpec)
+  | ({ type: "supabaseStorage" } & SupabaseStorageSpec)
+  | ({ type: "supabaseUser" } & SupabaseUserSpec)
+  | ({ type: "supabaseStream" } & SupabaseStreamSpec)
+  | ({ type: "supabaseStreamStop" } & SupabaseStreamStopSpec)
   | ({ type: "parseJson" } & ParseJsonSpec)
   | LeafBlock;
 export type NodeKind = NodeBody["type"];
@@ -237,6 +328,12 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("endpoint"), ...endpointShape }),
   z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape }),
   z.strictObject({ type: z.literal("supabaseTable"), ...supabaseTableShape }),
+  z.strictObject({ type: z.literal("supabaseRpc"), ...supabaseRpcShape }),
+  z.strictObject({ type: z.literal("supabaseFunction"), ...supabaseFunctionShape }),
+  z.strictObject({ type: z.literal("supabaseStorage"), ...supabaseStorageShape }),
+  z.strictObject({ type: z.literal("supabaseUser"), ...supabaseUserShape }),
+  z.strictObject({ type: z.literal("supabaseStream"), ...supabaseStreamShape }),
+  z.strictObject({ type: z.literal("supabaseStreamStop"), ...supabaseStreamStopShape }),
   z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape }),
   ...leafSchemas,
 ]);
@@ -289,14 +386,8 @@ export function portsOf(body: NodeBody): FlowPort[] {
       return ["body", "next"];
     case "call":
       return body.await ? ["next", "error"] : ["next"];
-    case "http":
-    case "endpoint":
-    case "supabaseAuth":
-    case "supabaseTable":
-    case "parseJson":
-      return ["next", "error"];
     default:
-      return ["next"];
+      return hasErrorPort(body.type) ? ["next", "error"] : ["next"];
   }
 }
 
@@ -333,16 +424,11 @@ const withBranches = (body: NodeBody, branch: (port: FlowPort) => Step[] | undef
       const els = branch("else");
       return { ...body, then: branch("then") ?? [], ...(els ? { else: els } : {}) };
     }
-    case "http":
-    case "endpoint":
-    case "supabaseAuth":
-    case "supabaseTable":
-    case "parseJson": {
+    default: {
+      if (!hasErrorPort(body.type)) return body;
       const onError = branch("error");
-      return { ...body, ...(onError ? { onError } : {}) };
+      return { ...body, ...(onError ? { onError } : {}) } as Step;
     }
-    default:
-      return body;
   }
 };
 
@@ -406,12 +492,7 @@ const bodyOf = (step: Step): NodeBody => {
       return { type: "repeat", count: step.count };
     case "while":
       return { type: "while", condition: step.condition };
-    case "call":
-    case "http":
-    case "endpoint":
-    case "supabaseAuth":
-    case "supabaseTable":
-    case "parseJson": {
+    case "call": {
       const { onError: _drop, ...rest } = step;
       void _drop;
       return rest;
@@ -423,8 +504,12 @@ const bodyOf = (step: Step): NodeBody => {
       void _e;
       return rest;
     }
-    default:
-      return step;
+    default: {
+      if (!hasErrorPort(step.type)) return step as NodeBody;
+      const { onError: _drop, ...rest } = step as Step & { onError?: Step[] };
+      void _drop;
+      return rest as NodeBody;
+    }
   }
 };
 
@@ -444,7 +529,7 @@ export function stepsToFlow(steps: readonly Step[]): FlowAction {
       edges.push({ from: parent, port: parentPort, to: id });
       cursor += ROW_H;
       const branches: [FlowPort, readonly Step[] | undefined][] =
-        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "supabaseAuth" || step.type === "supabaseTable" || step.type === "parseJson" ? [["error", step.onError]] : [];
+        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || hasErrorPort(step.type) ? [["error", (step as { onError?: Step[] }).onError]] : [];
       // Branches go to the right of the chain (first free column), so the straight link down to the continuation stays clear.
       let next = col + 1;
       let bottom = cursor;
