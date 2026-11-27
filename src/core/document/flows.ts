@@ -375,3 +375,28 @@ export function scaffoldFlowError(doc: ProjectDocument, scaffold: unknown, owner
   }
   return null;
 }
+
+/** Steps an `onDispose` flow may use: they run synchronously and need neither a `BuildContext` nor an awaited result. */
+const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "call", "if", "repeat", "while", "terminate", "haptic", "jsonGet"]);
+
+/**
+ * `State.dispose()` cannot look anything up through `context` and cannot await: an `onDispose` flow may only use
+ * steps that are plain state updates and function calls (no navigation, snackbar, dialog, wait, storage, network).
+ */
+export function disposeFlowError(flow: AnyFlow): string | null {
+  const walk = (steps: Step[]): string | null => {
+    for (const step of steps) {
+      if (!DISPOSE_STEPS.has(step.type)) return `a "${step.type}" step cannot run when a screen is disposed (no BuildContext, no waiting); use updates, function calls and conditions`;
+      const nested = step as unknown as Record<string, unknown>;
+      for (const key of ["then", "else", "body", "onError"]) {
+        const inner = nested[key];
+        if (Array.isArray(inner)) {
+          const found = walk(inner as Step[]);
+          if (found) return found;
+        }
+      }
+    }
+    return null;
+  };
+  return walk(flowStructure(flow).steps);
+}

@@ -61,6 +61,13 @@ describe("screen body and wrap", () => {
     expect(store().history.present.screens[0].scaffold?.onLoad).toBeUndefined();
   });
 
+  it("offers every screen event and adds one", () => {
+    render(<InspectorPanel />);
+    for (const name of ["On load", "On dispose", "On resume", "On pause", "On refresh"]) expect(screen.getByRole("region", { name })).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Add an On pause flow"));
+    expect(store().history.present.screens[0].scaffold?.onPause).toMatchObject({ type: "flow", nodes: [] });
+  });
+
   it("offers a status bar and a safe area section on the screen", () => {
     render(<InspectorPanel />);
     expect(screen.getByRole("region", { name: "Status bar" })).toBeTruthy();

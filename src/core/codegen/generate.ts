@@ -61,6 +61,7 @@ import {
   type ColorValue,
   type ComponentDefinition,
   type ExposableControlKind,
+  type FlowAction,
   type ProjectDocument,
   type ScreenDocument,
   type TextStyleProps,
@@ -2200,6 +2201,9 @@ function genDrawer(screen: ScreenDocument, drawer: NonNullable<NonNullable<Scree
   return call("Drawer", [named("child", call("ListView", [named("padding", raw("EdgeInsets.zero")), named("children", list(children))]))]);
 }
 
+/** Widgets a `RefreshIndicator` can react to when they are the screen body. */
+const SCROLLABLE_ROOTS: ReadonlySet<string> = new Set(["ListView", "SingleChildScrollView"]);
+
 function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx): ExportFile {
   const path = ctx.screenPaths.get(screen.id) ?? screenPath("screen", className);
   beginFile(ctx, { screenId: screen.id }, path);
@@ -2215,11 +2219,40 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const safeArgs: DartArg[] = [];
   if (sc?.safeArea?.top === false) safeArgs.push(named("top", raw("false")));
   if (sc?.safeArea?.bottom === false) safeArgs.push(named("bottom", raw("false")));
-  // "When the screen opens": the screen becomes a stateful widget and runs the flow once, after the first frame.
-  const loadFlow = sc?.onLoad && flowToSteps(sc.onLoad).length > 0 ? sc.onLoad : undefined;
-  if (loadFlow) ctx.usesState = true; // `ref` lives in the State
-  const loadCall = loadFlow ? resolveAction(loadFlow, "", ctx, screen.id)?.call : undefined;
-  const rootExpr = genNode(screen.root, ctx);
+  // Screen events: any of them makes the screen a stateful widget (`ref` and the lifecycle live in the State).
+  const eventCall = (flow: FlowAction | undefined): string | undefined => {
+    if (!flow || flowToSteps(flow).length === 0) return undefined;
+    ctx.usesState = true;
+    return resolveAction(flow, "", ctx, screen.id)?.call;
+  };
+  const loadCall = eventCall(sc?.onLoad);
+  const resumeCall = eventCall(sc?.onResume);
+  const pauseCall = eventCall(sc?.onPause);
+  // `onRefresh` must return a Future: an async flow is awaited as is, a synchronous one is wrapped.
+  const refreshCall = eventCall(sc?.onRefresh);
+  const refreshAsync = refreshCall !== undefined && ctx.flowMethods[ctx.flowMethods.length - 1]?.startsWith("Future<void>") === true;
+  // `dispose` has no usable `context` and cannot wait: the command layer only lets plain steps in; this is the safety net for hand-edited files.
+  let disposeCall: string | undefined;
+  if (sc?.onDispose && flowToSteps(sc.onDispose).length > 0) {
+    const before = { methods: ctx.flowMethods.length, count: ctx.flowCount, names: new Set(ctx.flowNames) };
+    const resolved = resolveAction(sc.onDispose, "", ctx, screen.id);
+    const method = ctx.flowMethods[ctx.flowMethods.length - 1] ?? "";
+    if (resolved && (/\bcontext\b/.test(resolved.call) || method.startsWith("Future<"))) {
+      ctx.flowMethods.length = before.methods;
+      ctx.flowCount = before.count;
+      ctx.flowNames = before.names;
+      diagnose(ctx, "error", "codegen/dispose-flow", "The On dispose flow needs a BuildContext or waits; it is not exported (State.dispose can do neither).", screen.id);
+    } else {
+      disposeCall = resolved?.call;
+      if (disposeCall !== undefined) ctx.usesState = true;
+    }
+  }
+  const observed = resumeCall !== undefined || pauseCall !== undefined;
+  let rootExpr = genNode(screen.root, ctx);
+  if (refreshCall !== undefined) {
+    if (!SCROLLABLE_ROOTS.has(screen.root.type)) diagnose(ctx, "warning", "codegen/refresh-not-scrollable", "On refresh needs a scrolling screen body (List or Scroll view): pull-to-refresh only works on scrollable content.", screen.root.id);
+    rootExpr = call("RefreshIndicator", [named("onRefresh", raw(refreshAsync ? `() => ${refreshCall}` : `() async => ${refreshCall}`)), named("child", rootExpr)]);
+  }
   const bodyIndex = scaffoldArgs.length;
   scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", rootExpr)])));
   if (sc?.fab) {
@@ -2245,7 +2278,7 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const body = overlayArgs.length > 0 ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", call("SystemUiOverlayStyle", overlayArgs)), named("child", tabbed)]) : tabbed;
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
-  const stateful = loadCall !== undefined || ctx.usesForm;
+  const stateful = loadCall !== undefined || observed || disposeCall !== undefined || refreshCall !== undefined || ctx.usesForm;
   // Route parameters are fields of the widget; the State reads them through `widget`.
   const aliases = stateful ? params.filter((p) => new RegExp(`\\b${p}\\b`).test(`${returnExpr}\n${ctx.flowMethods.join("\n")}`)).map((p) => `    final ${p} = widget.${p};`) : [];
   const content = [
@@ -2261,18 +2294,48 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
           `  ${ctx.usesState ? "ConsumerState" : "State"}<${className}> createState() => _${className}State();`,
           "}",
           "",
-          `class _${className}State extends ${ctx.usesState ? "ConsumerState" : "State"}<${className}> {`,
+          `class _${className}State extends ${ctx.usesState ? "ConsumerState" : "State"}<${className}>${observed ? " with WidgetsBindingObserver" : ""} {`,
           ...(ctx.usesForm ? ["  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();"] : []),
-          ...(loadCall !== undefined
+          ...(observed ? [...(ctx.usesForm ? [""] : []), "  bool _inBackground = false;"] : []),
+          ...(loadCall !== undefined || observed
             ? [
-                ...(ctx.usesForm ? [""] : []),
+                ...(ctx.usesForm || observed ? [""] : []),
                 "  @override",
                 "  void initState() {",
                 "    super.initState();",
-                "    // Runs once when the screen opens, after the first frame (so `context` is ready).",
-                "    WidgetsBinding.instance.addPostFrameCallback((_) {",
-                `      if (mounted) ${loadCall};`,
-                "    });",
+                ...(observed ? ["    WidgetsBinding.instance.addObserver(this);"] : []),
+                ...(loadCall !== undefined
+                  ? ["    // Runs once when the screen opens, after the first frame (so `context` is ready).", "    WidgetsBinding.instance.addPostFrameCallback((_) {", `      if (mounted) ${loadCall};`, "    });"]
+                  : []),
+                "  }",
+              ]
+            : []),
+          ...(observed
+            ? [
+                "",
+                "  @override",
+                "  void didChangeAppLifecycleState(AppLifecycleState state) {",
+                "    // `inactive` and `paused` both mean the app left the foreground: run On pause once, and On resume once on the way back.",
+                "    if (state == AppLifecycleState.resumed) {",
+                "      if (!_inBackground) return;",
+                "      _inBackground = false;",
+                ...(resumeCall !== undefined ? [`      if (mounted) ${resumeCall};`] : []),
+                "    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {",
+                "      if (_inBackground) return;",
+                "      _inBackground = true;",
+                ...(pauseCall !== undefined ? [`      if (mounted) ${pauseCall};`] : []),
+                "    }",
+                "  }",
+              ]
+            : []),
+          ...(observed || disposeCall !== undefined
+            ? [
+                "",
+                "  @override",
+                "  void dispose() {",
+                ...(observed ? ["    WidgetsBinding.instance.removeObserver(this);"] : []),
+                ...(disposeCall !== undefined ? ["    // Runs when the screen is removed. No BuildContext is available here.", `    ${disposeCall};`] : []),
+                "    super.dispose();",
                 "  }",
               ]
             : []),

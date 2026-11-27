@@ -10,6 +10,7 @@ import {
   actionVariableUses,
   remapVariables,
   scaffoldFlowError,
+  disposeFlowError,
   variableUseError,
   rewriteVariableIds,
   variablesOf,
@@ -19,6 +20,8 @@ import {
   scaffoldSchema,
   type ProjectDocument,
   type ScaffoldPart,
+  SCREEN_EVENT_LABELS,
+  type ScreenEventPart,
 } from "@/core/document";
 import { fail, succeed, type CommandResult } from "./result";
 import { withoutScreenRouting } from "./routing-commands";
@@ -157,13 +160,17 @@ export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: Sc
   }
   const flowProblem = scaffoldFlowError(doc, parsed.data, owner);
   if (flowProblem) return fail("invalid-props", flowProblem);
+  if (parsed.data.onDispose) {
+    const disposeProblem = disposeFlowError(parsed.data.onDispose);
+    if (disposeProblem) return fail("invalid-props", `onDispose: ${disposeProblem}`);
+  }
   const next = produce(doc, (d) => {
     const target = d.screens.find((s) => s.id === screenId);
     if (!target) return;
     if (Object.keys(parsed.data).length === 0) delete target.scaffold;
     else target.scaffold = parsed.data;
   });
-  return succeed(next, { label: `Edit ${part === "backgroundColor" ? "page background" : part}`, coalesceKey: `scaffold:${screenId}:${part}` });
+  return succeed(next, { label: `Edit ${part === "backgroundColor" ? "page background" : part in SCREEN_EVENT_LABELS ? SCREEN_EVENT_LABELS[part as ScreenEventPart].toLowerCase() : part}`, coalesceKey: `scaffold:${screenId}:${part}` });
 }
 
 /** Sets the go_router path of a screen (`undefined` goes back to the derived one). */

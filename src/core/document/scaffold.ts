@@ -95,6 +95,14 @@ export const scaffoldSchema = z
   .strictObject({
     /** Runs once when the screen opens (`initState`, after the first frame): a flow. */
     onLoad: flowActionSchema.optional(),
+    /** Runs when the screen is removed (`State.dispose`). Restricted to steps that need no `BuildContext` (see `disposeFlowError`). */
+    onDispose: flowActionSchema.optional(),
+    /** Runs when the app returns to the foreground (`AppLifecycleState.resumed`). */
+    onResume: flowActionSchema.optional(),
+    /** Runs when the app leaves the foreground (`paused` / `inactive`). */
+    onPause: flowActionSchema.optional(),
+    /** Runs on pull-to-refresh (`RefreshIndicator`); the screen body should scroll. */
+    onRefresh: flowActionSchema.optional(),
     statusBar: statusBarSchema.optional(),
     safeArea: safeAreaSchema.optional(),
     appBar: appBarSchema.optional(),
@@ -118,6 +126,17 @@ export type NavItem = z.infer<typeof navItemSchema>;
 export type BottomNavItem = z.infer<typeof bottomNavItemSchema>;
 export type ScaffoldConfig = z.infer<typeof scaffoldSchema>;
 export type ScaffoldPart = keyof ScaffoldConfig;
+
+/** Screen events: scaffold parts that hold a flow. */
+export const SCREEN_EVENTS = ["onLoad", "onDispose", "onResume", "onPause", "onRefresh"] as const;
+export type ScreenEventPart = (typeof SCREEN_EVENTS)[number];
+export const SCREEN_EVENT_LABELS: Record<ScreenEventPart, string> = {
+  onLoad: "On load",
+  onDispose: "On dispose",
+  onResume: "On resume",
+  onPause: "On pause",
+  onRefresh: "On refresh",
+};
 
 /** Simulated heights (px) of the chrome, shared by the canvas and the layout validator. */
 export const APP_BAR_HEIGHT = 56;
@@ -181,7 +200,7 @@ const NAV_ITEM_FIELDS: ObjectField[] = [
 ];
 
 export type ScaffoldPartSpec = {
-  key: Exclude<ScaffoldPart, "backgroundColor" | "onLoad">;
+  key: Exclude<ScaffoldPart, "backgroundColor" | ScreenEventPart>;
   label: string;
   hint: string;
   /** Value used when the part is added. */

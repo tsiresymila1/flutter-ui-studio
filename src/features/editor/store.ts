@@ -22,7 +22,8 @@ import {
   type WidgetNode,
 } from "@/core/document";
 
-export type LeftTab = "widgets" | "screens" | "theme" | "logic" | "assets" | "components";
+export type LeftTab = "widgets" | "screens" | "theme" | "logic" | "flows" | "assets" | "components";
+export type FlowRequest = { nodeId: string | null; screenId: string | null; path: string };
 export type BottomTab = "code" | "diagnostics";
 export type SaveStatus = "idle" | "dirty" | "saving" | "saved" | "error";
 
@@ -50,6 +51,8 @@ export type EditorState = {
   /** Incremented to ask the canvas to fit the screen into the viewport. */
   fitRequest: number;
   leftTab: LeftTab;
+  /** Set by the Flows tab: the inspector opens the flow editor of this widget prop (`nodeId` + `path`) or screen event (`screenId` + `path`), then clears it. */
+  flowRequest: FlowRequest | null;
   bottomOpen: boolean;
   bottomTab: BottomTab;
   notice: { id: number; kind: "error" | "info"; message: string } | null;
@@ -70,6 +73,7 @@ export type EditorState = {
   setPreviewBrightness: (brightness: "light" | "dark" | null) => void;
   requestFit: () => void;
   setLeftTab: (tab: LeftTab) => void;
+  requestFlow: (request: FlowRequest | null) => void;
   setBottomOpen: (open: boolean) => void;
   openBottom: (tab: BottomTab) => void;
   notify: (kind: "error" | "info", message: string) => void;
@@ -110,6 +114,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   previewBrightness: null,
   fitRequest: 1,
   leftTab: "widgets",
+  flowRequest: null,
   bottomOpen: false,
   bottomTab: "code",
   notice: null,
@@ -173,6 +178,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPreviewBrightness: (previewBrightness) => set({ previewBrightness }),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
   setLeftTab: (leftTab) => set({ leftTab }),
+  requestFlow: (flowRequest) => set({ flowRequest }),
   setBottomOpen: (bottomOpen) => set({ bottomOpen }),
   openBottom: (bottomTab) => set({ bottomTab, bottomOpen: true }),
   notify: (kind, message) => set({ notice: { id: ++noticeCounter, kind, message } }),

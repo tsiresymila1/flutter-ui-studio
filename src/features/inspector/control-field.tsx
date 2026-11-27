@@ -334,6 +334,14 @@ function ActionControl({
   const nodeType = useSelectedNodeType();
   const event: FlowValueType | null = (nodeType && path ? eventValueType(nodeType, path) : undefined) ?? null;
   const [flowOpen, setFlowOpen] = useState(false);
+  // The Flows tab asks for this widget's flow to be opened.
+  const flowRequest = useEditorStore((s) => s.flowRequest);
+  const selectedId = useEditorStore((s) => s.selectedNodeId);
+  const flowHere = value?.type === "flow" && path !== undefined && flowRequest?.nodeId === selectedId && flowRequest?.path === path;
+  const closeFlow = () => {
+    setFlowOpen(false);
+    if (flowHere) useEditorStore.getState().requestFlow(null);
+  };
   const eventLabel = `${label}${nodeType ? ` (${nodeType})` : ""}`;
   const [error, setError] = useState<string | null>(null);
   const commit = (next: Action) => {
@@ -409,7 +417,7 @@ function ActionControl({
           <button type="button" className="studio-btn studio-btn-border w-full justify-start" aria-label={`Edit ${label} flow`} onClick={() => setFlowOpen(true)}>
             Edit flow{current.name ? ` “${current.name}”` : ""} ({current.nodes.length} node{current.nodes.length === 1 ? "" : "s"})
           </button>
-          <FlowEditor flow={current} event={event} eventLabel={eventLabel} title={`${nodeType ?? "Widget"} · ${label}`} open={flowOpen} onClose={() => setFlowOpen(false)} onChange={(next) => commit(next)} />
+          <FlowEditor flow={current} event={event} eventLabel={eventLabel} title={`${nodeType ?? "Widget"} · ${label}`} open={flowOpen || flowHere} onClose={closeFlow} onChange={(next) => commit(next)} />
         </>
       )}
       {current.type !== "flow" && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Image as ImageIcon, Palette, Shapes, Smartphone, Variable, type LucideIcon } from "lucide-react";
+import { Component, GitBranch, Image as ImageIcon, Palette, Shapes, Smartphone, Variable, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { Canvas } from "@/features/canvas/Canvas";
@@ -16,6 +16,7 @@ import { WidgetLibrary } from "@/features/widget-library/WidgetLibrary";
 import { WidgetTree } from "@/features/widget-tree/WidgetTree";
 import { PanelHeader } from "@/shared/ui";
 import { NoticeToast } from "./NoticeToast";
+import { FlowsPanel } from "./FlowsPanel";
 import { ScreensPanel } from "./ScreensPanel";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { StatePanel } from "./StatePanel";
@@ -29,6 +30,7 @@ const TABS: { id: LeftTab; label: string; icon: LucideIcon }[] = [
   { id: "screens", label: "Screens", icon: Smartphone },
   { id: "theme", label: "Theme", icon: Palette },
   { id: "logic", label: "Logic", icon: Variable },
+  { id: "flows", label: "Flows", icon: GitBranch },
   { id: "assets", label: "Assets", icon: ImageIcon },
   { id: "components", label: "Components", icon: Component },
 ];
@@ -83,6 +85,7 @@ function LeftDock() {
         {tab === "screens" && <ScreensPanel />}
         {tab === "theme" && <ThemePanel />}
         {tab === "logic" && <StatePanel />}
+        {tab === "flows" && <FlowsPanel />}
         {tab === "assets" && <AssetsPanel />}
         {tab === "components" && <ComponentsPanel />}
       </div>
