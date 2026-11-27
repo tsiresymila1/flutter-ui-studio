@@ -3,7 +3,9 @@
 import { ExternalLink, LogOut, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
+import { parseProjectFile } from "@/core/persistence";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
+import { importProjectDocument } from "@/features/projects/project-actions";
 import {
   REOPEN_KEY,
   createBranch,
@@ -12,6 +14,7 @@ import {
   listBranches,
   listRepos,
   loadLink,
+  openProject,
   pushFiles,
   saveLink,
   signOut,
@@ -23,8 +26,11 @@ import { buildPushFiles } from "./push-files";
 
 const NEW = "__new__";
 
-/** One repository per project: choose (or create) the repository and branch, then push the generated project as one commit. */
-export function GitHubDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * One repository per project. `push`: choose (or create) the repository and branch, then push the generated project as one commit.
+ * `open`: choose a repository and branch that hold a studio project and open it as a new project (`onOpened` runs after).
+ */
+export function GitHubDialog({ open, onClose, mode = "push", onOpened }: { open: boolean; onClose: () => void; mode?: "push" | "open"; onOpened?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -39,13 +45,14 @@ export function GitHubDialog({ open, onClose }: { open: boolean; onClose: () => 
       className="m-auto w-[min(520px,96vw)] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60"
       onClose={onClose}
     >
-      {open && <Body onClose={onClose} />}
+      {open && <Body onClose={onClose} mode={mode} onOpened={onOpened} />}
     </dialog>
   );
 }
 
-function Body({ onClose }: { onClose: () => void }) {
+function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" | "open"; onOpened?: () => void }) {
   const doc = useEditorStore(selectDoc);
+  const opening = mode === "open";
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [repos, setRepos] = useState<RepoInfo[]>([]);
   const [fetched, setFetched] = useState<{ repo: string; names: string[]; defaultBranch: string } | null>(null);
@@ -74,7 +81,7 @@ function Body({ onClose }: { onClose: () => void }) {
         const list = await listRepos();
         if (!live) return;
         setRepos(list);
-        const link = loadLink(doc.id);
+        const link = opening ? null : loadLink(doc.id);
         if (link && list.some((r) => r.fullName === link.repo)) {
           setRepo(link.repo);
           setBranch(link.branch);
@@ -86,6 +93,7 @@ function Body({ onClose }: { onClose: () => void }) {
     return () => {
       live = false;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `opening` is fixed for the dialog's lifetime
   }, [doc.id]);
 
   useEffect(() => {
@@ -136,15 +144,35 @@ function Body({ onClose }: { onClose: () => void }) {
     }
   }, [repo, branch, newRepo, isPrivate, newBranch, message, branches, doc]);
 
-  const ready = !busy && message.trim() !== "" && (repo === NEW ? newRepo.trim() !== "" : repo !== "" && (branch === NEW ? newBranch.trim() !== "" : branch !== ""));
-  const repoOptions = [{ value: NEW, label: "＋ New repository…" }, ...repos.map((r) => ({ value: r.fullName, label: `${r.fullName}${r.private ? " · private" : ""}` }))];
-  const branchOptions = [{ value: NEW, label: "＋ New branch…" }, ...(branches?.names ?? []).map((n) => ({ value: n, label: n }))];
+  const openIt = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setWarning(null);
+    try {
+      const data = await openProject(repo, branch);
+      const parsed = parseProjectFile(data.document);
+      if (!parsed.ok) throw new Error(`The project in this branch is not valid: ${parsed.errors[0]?.path ? `${parsed.errors[0].path}: ` : ""}${parsed.errors[0]?.message ?? "unreadable"}`);
+      const opened = await importProjectDocument(parsed.value, Object.fromEntries(data.assets.map((a) => [a.id, a.base64])));
+      saveLink(opened.id, { repo, branch });
+      useEditorStore.getState().notify("info", `Opened “${opened.name}” from ${repo}${data.missing.length ? `. Missing images: ${data.missing.join(", ")}` : ""}.`);
+      onOpened?.();
+      onClose();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }, [repo, branch, onOpened, onClose]);
+
+  const ready = opening ? !busy && repo !== "" && repo !== NEW && branch !== "" && branch !== NEW : !busy && message.trim() !== "" && (repo === NEW ? newRepo.trim() !== "" : repo !== "" && (branch === NEW ? newBranch.trim() !== "" : branch !== ""));
+  const repoOptions = [...(opening ? [] : [{ value: NEW, label: "＋ New repository…" }]), ...repos.map((r) => ({ value: r.fullName, label: `${r.fullName}${r.private ? " · private" : ""}` }))];
+  const branchOptions = [...(opening ? [] : [{ value: NEW, label: "＋ New branch…" }]), ...(branches?.names ?? []).map((n) => ({ value: n, label: n }))];
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3 whitespace-normal p-4 text-xs [overflow-wrap:anywhere]">
       <div className="flex items-center justify-between gap-3">
         <h2 id="github-title" className="text-sm font-semibold">
-          Push to GitHub
+          {opening ? "Open from GitHub" : "Push to GitHub"}
         </h2>
         <button type="button" className="studio-btn studio-icon-btn" aria-label="Close" onClick={onClose}>
           <X size={15} aria-hidden />
@@ -161,7 +189,7 @@ function Body({ onClose }: { onClose: () => void }) {
 
       {session?.configured && !session.user && (
         <div className="grid gap-2">
-          <p className="leading-relaxed text-[var(--studio-muted)]">Sign in with GitHub to push this project to a repository. Your project stays here; only the generated Flutter files are sent when you press Push.</p>
+          <p className="leading-relaxed text-[var(--studio-muted)]">{opening ? "Sign in with GitHub to open a project you pushed from the studio. It is opened as a new project here; nothing is changed on GitHub." : "Sign in with GitHub to push this project to a repository. Your project stays here; only the generated Flutter files are sent when you press Push."}</p>
           {/* A plain link: the sign-in is a full-page redirect to GitHub and back. */}
           <a className="studio-btn studio-btn-primary justify-self-start" href="/api/auth/github/login" onClick={() => sessionStorage.setItem(REOPEN_KEY, "1")}>
             Sign in with GitHub
@@ -187,7 +215,7 @@ function Body({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="grid gap-1">
-            <span className="text-[var(--studio-muted)]">Repository (one per project)</span>
+            <span className="text-[var(--studio-muted)]">{opening ? "Repository" : "Repository (one per project)"}</span>
             <SimpleSelect label="Repository" value={repo || undefined} options={repoOptions} placeholder="Choose a repository…" onValueChange={(v) => { setRepo(v); setBranch(""); setOutcome(null); }} />
             {repo === NEW && (
               <div className="grid gap-1.5">
@@ -209,6 +237,8 @@ function Body({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
+          {!opening && (
+            <>
           <label className="grid gap-1">
             <span className="text-[var(--studio-muted)]">Commit message</span>
             <input className="studio-input" aria-label="Commit message" value={message} onChange={(e) => setMessage(e.target.value)} />
@@ -216,12 +246,14 @@ function Body({ onClose }: { onClose: () => void }) {
           <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
             One commit replaces <code>lib/</code>, <code>test/</code>, <code>assets/images/</code>, <code>pubspec.yaml</code>, <code>README.md</code> and <code>.studio/</code>. Anything else in the repository (platform folders, workflows) is left alone.
           </p>
+            </>
+          )}
 
           <div className="flex items-center gap-2">
-            <button type="button" className="studio-btn studio-btn-primary" disabled={!ready} onClick={() => void push()}>
-              {busy ? "Pushing…" : "Push"}
+            <button type="button" className="studio-btn studio-btn-primary" disabled={!ready} onClick={() => void (opening ? openIt() : push())}>
+              {opening ? (busy ? "Opening…" : "Open project") : busy ? "Pushing…" : "Push"}
             </button>
-            {outcome && (
+            {!opening && outcome && (
               <p role="status" className="min-w-0 truncate">
                 {"unchanged" in outcome ? (
                   "Nothing changed since the last push."

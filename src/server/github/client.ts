@@ -51,6 +51,21 @@ export class GitHubClient {
     return (res.status === 204 ? null : await res.json()) as T;
   }
 
+  /** The raw bytes of one file at `ref`, or `null` when it does not exist. Larger than `maxBytes` is an error. */
+  async readFile(repo: string, ref: string, path: string, maxBytes: number): Promise<Buffer | null> {
+    const res = await this.fetchImpl(`${API}/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`, {
+      headers: { Authorization: `Bearer ${this.token}`, Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "flutter-ui-studio" },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      const message = await res.json().then((d: { message?: string }) => d.message, () => undefined);
+      throw new GitHubError(res.status, message ?? res.statusText);
+    }
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length > maxBytes) throw new GitHubError(413, `${path} is larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
+    return bytes;
+  }
+
   user = () => this.call<{ login: string; name: string | null; avatar_url: string }>("/user");
 
   async repos(): Promise<Repo[]> {

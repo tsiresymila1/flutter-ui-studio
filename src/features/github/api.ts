@@ -26,6 +26,8 @@ export const listRepos = () => request<{ repos: RepoInfo[] }>("/api/github/repos
 export const createRepo = (name: string, isPrivate: boolean) => request<{ repo: RepoInfo }>("/api/github/repos", { method: "POST", body: { name, private: isPrivate } }).then((r) => r.repo);
 export const listBranches = (repo: string) => request<{ names: string[]; defaultBranch: string }>(`/api/github/branches?repo=${encodeURIComponent(repo)}`);
 export const createBranch = (repo: string, name: string, from: string) => request<{ ok: true }>("/api/github/branches", { method: "POST", body: { repo, name, from } });
+export type OpenedProject = { document: string; assets: { id: string; mimeType: string; base64: string }[]; missing: string[] };
+export const openProject = (repo: string, branch: string) => request<OpenedProject>(`/api/github/project?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}`);
 export const pushFiles = (repo: string, branch: string, message: string, files: PushFile[]) => request<PushOutcome>("/api/github/push", { method: "POST", body: { repo, branch, message, files } });
 
 /** Where a project goes: one repository per project, remembered in this browser. */

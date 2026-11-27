@@ -1,10 +1,11 @@
 "use client";
 
-import { FileUp, FolderOpen, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { FileUp, FolderOpen, Github, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ValidationIssue } from "@/core/document";
 import { parseProjectFile, type ProjectMeta } from "@/core/persistence";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
+import { GitHubDialog } from "@/features/github/GitHubDialog";
 import { createNewProject, deleteProjectById, importProjectDocument, listProjects, openProjectById } from "./project-actions";
 
 type Pending = { name: string; doc: ReturnType<typeof parseProjectFile> & { ok: true } } | null;
@@ -19,6 +20,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [pending, setPending] = useState<Pending>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [github, setGithub] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -193,6 +195,9 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
         <button type="button" className="studio-btn studio-btn-border" disabled={busy} onClick={() => fileRef.current?.click()}>
           <FileUp size={14} aria-hidden /> Import JSON…
         </button>
+        <button type="button" className="studio-btn studio-btn-border" disabled={busy} onClick={() => setGithub(true)}>
+          <Github size={14} aria-hidden /> Open from GitHub…
+        </button>
         <input
           ref={fileRef}
           type="file"
@@ -205,6 +210,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
           }}
         />
       </div>
+      <GitHubDialog open={github} mode="open" onClose={() => setGithub(false)} onOpened={onClose} />
     </dialog>
   );
 }

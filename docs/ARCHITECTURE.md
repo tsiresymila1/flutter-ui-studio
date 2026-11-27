@@ -73,7 +73,7 @@ When collaboration/cloud projects are needed, add a separate API service and dat
 ## GitHub integration (the first server code)
 Projects are still stored in the browser. The only server pieces are Next route handlers under `src/app/api/` backed by `src/server/github/`:
 - `auth/github/login` and `callback` (OAuth App, `state` cookie against CSRF), `auth/session` (mode, whether configured, who; never the token), `auth/logout`.
-- `github/repos`, `github/branches`, `github/push`: thin calls to the GitHub REST API with the user's token.
+- `github/repos`, `github/branches`, `github/push`, `github/project` (read-only: project file + images for Open from GitHub): thin calls to the GitHub REST API with the user's token.
 - The session is `{ token, login, name, avatar, exp }` sealed with AES-256-GCM (key derived from `STUDIO_SESSION_SECRET`) in an `httpOnly`, `SameSite=Lax` cookie (`Secure` over https); no session store, so sign-out only clears the cookie.
 - A push uses the Git Data API (blobs for changed files only, one tree, one commit, update the ref). Request bodies are validated with Zod; **only managed paths** (`isManaged` in `client.ts`) are accepted, which keeps a push away from workflows and platform folders. Nothing is stored server side.
 - Client side: `src/features/github/` (typed `/api` calls, the push file list, the dialog, and `AuthGate` for `STUDIO_AUTH=required`). The repository link is kept in `localStorage`, not in the project document.
