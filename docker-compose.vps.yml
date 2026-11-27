@@ -6,6 +6,10 @@ services:
     # Caddy (flutter-studio.miladev.site) proxies to 127.0.0.1:3009.
     ports:
       - "127.0.0.1:3009:3000"
+    # Secrets (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, STUDIO_SESSION_SECRET, STUDIO_PUBLIC_URL…) live in .env next to this file on the server.
+    env_file:
+      - path: .env
+        required: false
     restart: unless-stopped
     read_only: true
     tmpfs:
