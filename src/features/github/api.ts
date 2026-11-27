@@ -22,12 +22,15 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
 
 export const getSession = () => request<SessionInfo>("/api/auth/session");
 export const signOut = () => request<{ ok: true }>("/api/auth/logout", { method: "POST" });
-export const listRepos = () => request<{ repos: RepoInfo[] }>("/api/github/repos").then((r) => r.repos);
+export const listRepos = () => request<{ repos: RepoInfo[]; truncated?: boolean }>("/api/github/repos");
 export const createRepo = (name: string, isPrivate: boolean) => request<{ repo: RepoInfo }>("/api/github/repos", { method: "POST", body: { name, private: isPrivate } }).then((r) => r.repo);
 export const listBranches = (repo: string) => request<{ names: string[]; defaultBranch: string }>(`/api/github/branches?repo=${encodeURIComponent(repo)}`);
 export const createBranch = (repo: string, name: string, from: string) => request<{ ok: true }>("/api/github/branches", { method: "POST", body: { repo, name, from } });
 export type OpenedProject = { document: string; assets: { id: string; mimeType: string; base64: string }[]; missing: string[] };
 export const openProject = (repo: string, branch: string) => request<OpenedProject>(`/api/github/project?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}`);
+export type PullRequestInfo = { number: number; url: string; existing: boolean };
+export const openPullRequest = (repo: string, head: string, base: string, title: string, body: string) =>
+  request<PullRequestInfo>("/api/github/pull-request", { method: "POST", body: { repo, head, base, title, ...(body.trim() ? { body } : {}) } });
 export const pushFiles = (repo: string, branch: string, message: string, files: PushFile[]) => request<PushOutcome>("/api/github/push", { method: "POST", body: { repo, branch, message, files } });
 
 /** Where a project goes: one repository per project, remembered in this browser. */

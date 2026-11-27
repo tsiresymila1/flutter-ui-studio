@@ -109,6 +109,66 @@ describe("Push to GitHub dialog", () => {
   });
 });
 
+describe("Push dialog: pull request and large accounts", () => {
+  const link = () => localStorage.setItem(`studio-github:${store().history.present.id}`, JSON.stringify({ repo: "octo/app", branch: "feature/ui" }));
+  const base = [
+    (u: string) => (u === "/api/auth/session" ? reply(signedIn) : undefined),
+    (u: string) => (u === "/api/github/repos" ? reply({ repos: [{ fullName: "octo/app", private: false, defaultBranch: "main" }] }) : undefined),
+    (u: string) => (u.startsWith("/api/github/branches") ? reply({ names: ["main", "feature/ui"], defaultBranch: "main" }) : undefined),
+    (u: string) => (u === "/api/github/push" ? reply({ commitSha: "abc", url: "https://github.com/octo/app/commit/abc", branch: "feature/ui", added: 1, changed: 0, removed: 0 }) : undefined),
+  ];
+  const ready = async () => {
+    const push = await screen.findByRole("button", { name: "Push" });
+    await waitFor(() => expect((push as HTMLButtonElement).disabled).toBe(false));
+    return push;
+  };
+
+  it("offers a pull request only off the default branch, defaults the title to the commit message and shows the link", async () => {
+    const calls = mockFetch(...base, (u) => (u === "/api/github/pull-request" ? reply({ number: 12, url: "https://github.com/octo/app/pull/12", existing: false }, 201) : undefined));
+    link();
+    render(<GitHubDialog open onClose={() => {}} />);
+    const push = await ready();
+    fireEvent.click(screen.getByLabelText(/Open a pull request into main/));
+    expect((screen.getByLabelText("Pull request title") as HTMLInputElement).value).toBe("Update from Flutter UI Studio");
+    fireEvent.change(screen.getByLabelText("Pull request description"), { target: { value: "Details" } });
+    fireEvent.click(push);
+    const a = (await screen.findByRole("link", { name: /Opened pull request #12/ })) as HTMLAnchorElement;
+    expect(a.getAttribute("href")).toBe("https://github.com/octo/app/pull/12");
+    expect(calls.find((c) => c.url === "/api/github/pull-request")?.body).toEqual({ repo: "octo/app", head: "feature/ui", base: "main", title: "Update from Flutter UI Studio", body: "Details" });
+  });
+
+  it("does not offer it on the default branch, and keeps the push result when the pull request fails", async () => {
+    mockFetch(...base, (u) => (u === "/api/github/pull-request" ? reply({ error: "There is nothing to open a pull request for" }, 422) : undefined));
+    localStorage.setItem(`studio-github:${store().history.present.id}`, JSON.stringify({ repo: "octo/app", branch: "main" }));
+    const first = render(<GitHubDialog open onClose={() => {}} />);
+    await ready();
+    expect(screen.queryByLabelText(/Open a pull request/)).toBeNull();
+    first.unmount();
+
+    link();
+    render(<GitHubDialog open onClose={() => {}} />);
+    const push = await ready();
+    fireEvent.click(screen.getByLabelText(/Open a pull request into main/));
+    fireEvent.click(push);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Pushed, but the pull request could not be opened: There is nothing/);
+    expect(screen.getByText(/1 new/)).toBeTruthy();
+  });
+
+  it("filters a long repository list, keeps the selection, and says when the list was cut", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ fullName: `octo/proj-${i}`, private: false, defaultBranch: "main" }));
+    mockFetch((u) => (u === "/api/auth/session" ? reply(signedIn) : undefined), (u) => (u === "/api/github/repos" ? reply({ repos: many, truncated: true }) : undefined));
+    render(<GitHubDialog open onClose={() => {}} />);
+    expect(await screen.findByText(/Only the 30 most recently pushed repositories are listed/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter repositories"), { target: { value: "proj-2" } });
+    const trigger = screen.getByLabelText("Repository");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    fireEvent.click(trigger);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(expect.arrayContaining(["octo/proj-2", "octo/proj-25"]));
+    expect(options.some((o) => o.textContent === "octo/proj-3")).toBe(false);
+  });
+});
+
 describe("AuthGate", () => {
   it("lets the editor through unless sign-in is required and nobody is signed in", async () => {
     mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "optional", configured: false, user: null }) : undefined));

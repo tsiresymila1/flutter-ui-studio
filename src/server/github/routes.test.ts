@@ -4,8 +4,10 @@ import { GET as login } from "@/app/api/auth/github/login/route";
 import { POST as logout } from "@/app/api/auth/logout/route";
 import { GET as sessionRoute } from "@/app/api/auth/session/route";
 import { GET as branches } from "@/app/api/github/branches/route";
+import { POST as pullRequest } from "@/app/api/github/pull-request/route";
 import { POST as push } from "@/app/api/github/push/route";
 import { GET as repos } from "@/app/api/github/repos/route";
+import type { Fetch } from "./client";
 import { SESSION_COOKIE, STATE_COOKIE, sessionCookie } from "./session";
 
 const SECRET = "a-long-enough-secret-value";
@@ -131,5 +133,22 @@ describe("github routes", () => {
     const expired = await push(post(ok, signedInHeaders()));
     expect(expired.status).toBe(401);
     expect((await expired.json()).error).toMatch(/sign in again/i);
+  });
+
+  it("opens a pull request with the user's token, validates first, and never returns the token", async () => {
+    expect((await pullRequest(post({}))).status).toBe(503);
+    configure();
+    expect((await pullRequest(post({}))).status).toBe(401);
+    const spy = vi.fn<Fetch>(async () => Response.json({ number: 9, html_url: "https://github.com/o/r/pull/9" }, { status: 201 }));
+    vi.stubGlobal("fetch", spy);
+    const headers = signedInHeaders();
+    expect((await pullRequest(post({ repo: "o/r", head: "main", base: "main", title: "t" }, headers))).status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+    const res = await pullRequest(post({ repo: "o/r", head: "feature/x", base: "main", title: "Add" }, headers));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body).toEqual({ number: 9, url: "https://github.com/o/r/pull/9", existing: false });
+    expect(JSON.stringify(body)).not.toContain("tok");
+    expect((spy.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toBe("Bearer tok");
   });
 });

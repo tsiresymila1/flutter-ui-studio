@@ -36,3 +36,7 @@ export const pushSchema = z
 
 export const createRepoSchema = z.strictObject({ name: repoNameSchema, private: z.boolean() });
 export const createBranchSchema = z.strictObject({ repo: repoSchema, name: branchSchema, from: branchSchema });
+
+export const pullRequestSchema = z
+  .strictObject({ repo: repoSchema, head: branchSchema, base: branchSchema, title: z.string().trim().min(1).max(256), body: z.string().max(65536).optional() })
+  .refine((v) => v.head !== v.base, { message: "The pull request needs two different branches" });

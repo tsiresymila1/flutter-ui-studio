@@ -5,7 +5,7 @@ export async function GET(request: Request): Promise<Response> {
   const auth = authorize(request);
   if (auth instanceof Response) return auth;
   try {
-    return json({ repos: await clientOf(auth.session).repos() });
+    return json(await clientOf(auth.session).repos());
   } catch (error) {
     return failure(error);
   }

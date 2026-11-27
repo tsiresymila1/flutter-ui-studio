@@ -163,6 +163,9 @@ The toolbar's **GitHub** button (next to Export) opens the same dialog; once the
 1. **Sign in with GitHub** (the page goes to GitHub and comes back; the dialog reopens). The server keeps the token in an encrypted `httpOnly` cookie: the page never sees it. **Sign out** clears it.
 2. Pick a **repository** (or **＋ New repository…**: name, private or public; it starts with a first commit) and a **branch** (or **＋ New branch…**, created from the default branch).
 3. Type a commit message and press **Push**. One commit is created; the dialog shows how many files are new, changed and removed, with a link to the commit. Pushing again with no change says so and makes no commit.
+4. **Open a pull request** (optional): when the branch is not the repository's default branch, tick **Open a pull request into `main`** before pushing. The title defaults to the commit message and the description is optional. After the push the dialog links to the pull request; if one is already open for the branch it links to that one, and if the branch has nothing new compared to the base you get a clear message (the push itself still succeeded).
+
+With many repositories (more than 8) a **Filter repositories** box appears above the list. Up to 1000 repositories are listed, most recently pushed first; beyond that the dialog says the list was cut, and you can still create a new repository.
 
 What a push owns: `lib/`, `test/`, `assets/images/`, `pubspec.yaml`, `README.md`, `flutter_ui_studio_manifest.json` and `.studio/`. They are made equal to the export (stale files there are removed). Everything else in the repository (the platform folders from `flutter create .`, `.github/`, your own files) is never touched, and the server refuses to write anywhere else. `.studio/project.json` is the project document, so the repository carries the design.
 

@@ -28,7 +28,7 @@ Today: functions with Dart bodies (per feature, imports allowed). Next:
 - Risk: arbitrary Dart can break the build; diagnostics come from `flutter analyze` through Run (surface compile errors in the panel, see Phase E).
 - Size: 3 to 4 days.
 
-## Phase C: GitHub (needs a small server, still local-first) — *push done; open-from-GitHub and the PR option not yet*
+## Phase C: GitHub (needs a small server, still local-first) — *done: push, open-from-GitHub, pull request option, complete repository list with filter*
 Goal: sign in with GitHub, choose a repository and **branch**, press **Push** to commit the generated project, optionally open a pull request.
 - **Login page (done):** `AuthGate` is a GitHub-only login page; the default auth mode is `required` when GitHub is configured, `optional` otherwise (`STUDIO_AUTH` overrides). The first sign-in is the registration; the toolbar shows the user and Sign out.
 - **No user database.** "Authentication" = GitHub sign-in only; the studio keeps projects in the browser as now. The token lives in an encrypted httpOnly cookie. Cloud sync of projects is a later, separate decision.

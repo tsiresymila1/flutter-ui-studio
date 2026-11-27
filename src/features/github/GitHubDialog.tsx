@@ -15,9 +15,11 @@ import {
   listRepos,
   loadLink,
   openProject,
+  openPullRequest,
   pushFiles,
   saveLink,
   signOut,
+  type PullRequestInfo,
   type PushOutcome,
   type RepoInfo,
   type SessionInfo,
@@ -67,6 +69,12 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<PushOutcome | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [truncated, setTruncated] = useState(false);
+  const [wantPr, setWantPr] = useState(false);
+  const [prTitle, setPrTitle] = useState<string | null>(null);
+  const [prBody, setPrBody] = useState("");
+  const [pr, setPr] = useState<PullRequestInfo | null>(null);
 
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : "Something went wrong");
 
@@ -78,9 +86,10 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
         if (!live) return;
         setSession(info);
         if (!info.user) return;
-        const list = await listRepos();
+        const { repos: list, truncated: cut } = await listRepos();
         if (!live) return;
         setRepos(list);
+        setTruncated(cut === true);
         const link = opening ? null : loadLink(doc.id);
         if (link && list.some((r) => r.fullName === link.repo)) {
           setRepo(link.repo);
@@ -115,14 +124,17 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
     setBusy(true);
     setError(null);
     setOutcome(null);
+    setPr(null);
     setWarning(null);
     try {
       let target = repo;
       let targetBranch = branch;
+      let base = branches?.defaultBranch ?? "main";
       if (repo === NEW) {
         const created = await createRepo(newRepo.trim(), isPrivate);
         target = created.fullName;
         targetBranch = created.defaultBranch;
+        base = created.defaultBranch;
         setRepos((r) => [created, ...r]);
         setRepo(created.fullName);
         setBranch(created.defaultBranch);
@@ -137,12 +149,19 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
       setWarning(notes.join(" ") || null);
       setOutcome(await pushFiles(target, targetBranch, message.trim(), plan.files));
       saveLink(doc.id, { repo: target, branch: targetBranch });
+      if (wantPr && targetBranch !== base) {
+        try {
+          setPr(await openPullRequest(target, targetBranch, base, (prTitle ?? message).trim(), prBody));
+        } catch (e) {
+          setError(`Pushed, but the pull request could not be opened: ${e instanceof Error ? e.message : "unknown error"}`);
+        }
+      }
     } catch (e) {
       fail(e);
     } finally {
       setBusy(false);
     }
-  }, [repo, branch, newRepo, isPrivate, newBranch, message, branches, doc]);
+  }, [repo, branch, newRepo, isPrivate, newBranch, message, branches, doc, wantPr, prTitle, prBody]);
 
   const openIt = useCallback(async () => {
     setBusy(true);
@@ -165,7 +184,10 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
   }, [repo, branch, onOpened, onClose]);
 
   const ready = opening ? !busy && repo !== "" && repo !== NEW && branch !== "" && branch !== NEW : !busy && message.trim() !== "" && (repo === NEW ? newRepo.trim() !== "" : repo !== "" && (branch === NEW ? newBranch.trim() !== "" : branch !== ""));
-  const repoOptions = [...(opening ? [] : [{ value: NEW, label: "＋ New repository…" }]), ...repos.map((r) => ({ value: r.fullName, label: `${r.fullName}${r.private ? " · private" : ""}` }))];
+  const needle = filter.trim().toLowerCase();
+  const shown = needle ? repos.filter((r) => r.fullName.toLowerCase().includes(needle) || r.fullName === repo) : repos;
+  const repoOptions = [...(opening ? [] : [{ value: NEW, label: "＋ New repository…" }]), ...shown.map((r) => ({ value: r.fullName, label: `${r.fullName}${r.private ? " · private" : ""}` }))];
+  const canPr = !opening && repo !== "" && repo !== NEW && branch !== "" && (branch === NEW || branch !== branches?.defaultBranch);
   const branchOptions = [...(opening ? [] : [{ value: NEW, label: "＋ New branch…" }]), ...(branches?.names ?? []).map((n) => ({ value: n, label: n }))];
 
   return (
@@ -216,7 +238,11 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
 
           <div className="grid gap-1">
             <span className="text-[var(--studio-muted)]">{opening ? "Repository" : "Repository (one per project)"}</span>
+            {repos.length > 8 && (
+              <input type="search" className="studio-input" aria-label="Filter repositories" placeholder={`Filter ${repos.length} repositories…`} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            )}
             <SimpleSelect label="Repository" value={repo || undefined} options={repoOptions} placeholder="Choose a repository…" onValueChange={(v) => { setRepo(v); setBranch(""); setOutcome(null); }} />
+            {truncated && <p className="text-[11px] text-[var(--studio-muted)]">Only the {repos.length} most recently pushed repositories are listed. Filter by name, or create a new one.</p>}
             {repo === NEW && (
               <div className="grid gap-1.5">
                 <input className="studio-input font-mono" aria-label="New repository name" placeholder="my-flutter-app" value={newRepo} onChange={(e) => setNewRepo(e.target.value)} />
@@ -243,6 +269,19 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
             <span className="text-[var(--studio-muted)]">Commit message</span>
             <input className="studio-input" aria-label="Commit message" value={message} onChange={(e) => setMessage(e.target.value)} />
           </label>
+          {canPr && (
+            <div className="grid gap-1.5">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={wantPr} onChange={(e) => setWantPr(e.target.checked)} /> Open a pull request into {branches?.defaultBranch ?? "the default branch"}
+              </label>
+              {wantPr && (
+                <>
+                  <input className="studio-input" aria-label="Pull request title" value={prTitle ?? message} onChange={(e) => setPrTitle(e.target.value)} />
+                  <textarea className="studio-input h-16 py-1" aria-label="Pull request description" placeholder="Description (optional)" value={prBody} onChange={(e) => setPrBody(e.target.value)} />
+                </>
+              )}
+            </div>
+          )}
           <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
             One commit replaces <code>lib/</code>, <code>test/</code>, <code>assets/images/</code>, <code>pubspec.yaml</code>, <code>README.md</code> and <code>.studio/</code>. Anything else in the repository (platform folders, workflows) is left alone.
           </p>
@@ -254,7 +293,7 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
               {opening ? (busy ? "Opening…" : "Open project") : busy ? "Pushing…" : "Push"}
             </button>
             {!opening && outcome && (
-              <p role="status" className="min-w-0 truncate">
+              <p role="status" className="min-w-0">
                 {"unchanged" in outcome ? (
                   "Nothing changed since the last push."
                 ) : (
@@ -263,6 +302,14 @@ function Body({ onClose, mode, onOpened }: { onClose: () => void; mode: "push" |
                     <a className="inline-flex items-center gap-1 underline" href={outcome.url} target="_blank" rel="noreferrer">
                       View commit <ExternalLink size={11} aria-hidden />
                     </a>
+                    {pr && (
+                      <>
+                        {" · "}
+                        <a className="inline-flex items-center gap-1 underline" href={pr.url} target="_blank" rel="noreferrer">
+                          {pr.existing ? "Pull request" : "Opened pull request"} #{pr.number} <ExternalLink size={11} aria-hidden />
+                        </a>
+                      </>
+                    )}
                   </>
                 )}
               </p>
