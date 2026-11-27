@@ -1,10 +1,11 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Plug, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { addConnection, addEndpoint, removeConnection, removeEndpoint, updateConnection, updateEndpoint } from "@/core/commands";
 import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
+import { PanelSection, SectionEmpty, focusSoon } from "@/shared/ui";
 import { loadSecrets, saveSecret } from "./connection-secrets";
 import { selectDoc, useEditorStore } from "./store";
 
@@ -44,7 +45,7 @@ function Headers({ connection, projectId, apply }: { connection: ConnectionDefin
   const patch = (i: number, next: ConnectionHeader) => set(connection.headers.map((h, j) => (j === i ? next : h)));
   return (
     <div className="grid min-w-0 gap-1.5">
-      <span className="text-[11px] text-[var(--studio-muted)]">Headers sent with every call</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--studio-muted)]">Headers sent with every call</span>
       {connection.headers.map((h, i) => {
         const key = headerEnvKey(connection, h);
         return (
@@ -100,15 +101,17 @@ function Endpoint({ connection, endpoint, apply }: { connection: ConnectionDefin
   const [input, setInput] = useState("");
   const edit = (patch: Partial<Omit<EndpointDefinition, "id">>): boolean => apply((d) => updateEndpoint(d, connection.id, endpoint.id, patch));
   return (
-    <li aria-label={`Endpoint ${endpoint.name}`} className="grid min-w-0 gap-1.5 rounded border border-[var(--studio-border)] p-2">
+    <li aria-label={`Endpoint ${endpoint.name}`} className="grid min-w-0 gap-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-panel)] p-2">
       <div className="flex items-center gap-1.5">
         <CommitInput label={`Endpoint name ${endpoint.name}`} value={endpoint.name} className="flex-1" onCommit={(name) => edit({ name })} />
-        <SimpleSelect label={`Method of ${endpoint.name}`} value={endpoint.method} options={methodOptions} className="w-[84px]! shrink-0" onValueChange={(m) => edit({ method: m as HttpMethod })} />
         <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove endpoint ${endpoint.name}`} onClick={() => apply((d) => removeEndpoint(d, connection.id, endpoint.id))}>
           <Trash2 size={12} aria-hidden />
         </button>
       </div>
-      <CommitInput label={`Path of ${endpoint.name}`} value={endpoint.path} placeholder="/users/{id}" onCommit={(path) => edit({ path })} />
+      <div className="flex items-center gap-1.5">
+        <SimpleSelect label={`Method of ${endpoint.name}`} value={endpoint.method} options={methodOptions} className="w-[84px]! shrink-0" onValueChange={(m) => edit({ method: m as HttpMethod })} />
+        <CommitInput label={`Path of ${endpoint.name}`} value={endpoint.path} className="flex-1" placeholder="/users/{id}" onCommit={(path) => edit({ path })} />
+      </div>
       {endpoint.inputs.map((i) => (
         <div key={i.name} className="flex items-center gap-1.5">
           <code className="min-w-0 flex-1 truncate text-xs">{i.name}</code>
@@ -139,10 +142,10 @@ function SupabaseCard({ connection, projectId, apply }: { connection: Connection
   const key = supabaseEnvKey(connection);
   const [secrets, setSecrets] = useState(() => loadSecrets(projectId));
   return (
-    <li aria-label={`Connection ${connection.name}`} className="grid min-w-0 gap-2 rounded border border-[var(--studio-border)] p-2">
+    <li aria-label={`Connection ${connection.name}`} className="studio-card grid min-w-0 gap-2">
       <div className="flex items-center gap-1.5">
         <CommitInput label={`Connection name ${connection.name}`} value={connection.name} className="flex-1" onCommit={(n) => apply((d) => updateConnection(d, connection.id, { name: n }))} />
-        <span className="shrink-0 rounded bg-[var(--studio-hover,transparent)] px-1.5 text-[11px] text-[var(--studio-muted)]">Supabase</span>
+        <span className="shrink-0 rounded-full bg-[var(--studio-panel-2)] px-1.5 text-[10px] font-medium text-[var(--studio-muted)]">Supabase</span>
         <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove connection ${connection.name}`} onClick={() => apply((d) => removeConnection(d, connection.id))}>
           <Trash2 size={12} aria-hidden />
         </button>
@@ -172,7 +175,7 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
   const [method, setMethod] = useState<HttpMethod>("GET");
   const [path, setPath] = useState("");
   return (
-    <li aria-label={`Connection ${connection.name}`} className="grid min-w-0 gap-2 rounded border border-[var(--studio-border)] p-2">
+    <li aria-label={`Connection ${connection.name}`} className="studio-card grid min-w-0 gap-2">
       <div className="flex items-center gap-1.5">
         <CommitInput label={`Connection name ${connection.name}`} value={connection.name} className="flex-1" onCommit={(n) => apply((d) => updateConnection(d, connection.id, { name: n }))} />
         <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove connection ${connection.name}`} onClick={() => apply((d) => removeConnection(d, connection.id))}>
@@ -181,7 +184,7 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
       </div>
       <CommitInput label={`Base URL of ${connection.name}`} value={connection.baseUrl} onCommit={(baseUrl) => apply((d) => updateConnection(d, connection.id, { baseUrl }))} />
       <Headers key={connection.headers.map((h) => h.name).join("|")} connection={connection} projectId={projectId} apply={apply} />
-      <span className="text-[11px] text-[var(--studio-muted)]">Endpoints</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--studio-muted)]">Endpoints</span>
       <ul className="grid gap-1.5">
         {connection.endpoints.map((e) => (
           <Endpoint key={e.id} connection={connection} endpoint={e} apply={apply} />
@@ -231,16 +234,35 @@ export function ConnectionsSection() {
   const kinds: ConnectionKind[] = supabaseConnection(doc) ? ["rest"] : ["rest", "supabase"];
   const current: ConnectionKind = kinds.includes(kind) ? kind : "rest";
   return (
-    <section aria-label="Connections" className="mt-5">
-      <h3 className="studio-section-title mb-2">Connections</h3>
-      {connections.length === 0 && (
-        <p className="mb-2 text-xs leading-relaxed text-[var(--studio-muted)]">
-          A REST backend (base URL, headers and named endpoints, called from a flow with <b>Call endpoint</b>) or Supabase (sign in and table blocks). Tokens, API keys and the anon key are secrets: they are never saved in the project.
-        </p>
+    <PanelSection
+      title="Connections"
+      icon={Plug}
+      count={connections.length}
+      storageKey="studio.logic.connections"
+      action={({ expand }) => (
+        <button
+          type="button"
+          className="studio-btn studio-btn-border h-6 shrink-0 px-2"
+          aria-label="New connection"
+          onClick={() => {
+            expand();
+            focusSoon("connection-name-input");
+          }}
+        >
+          <Plus size={12} aria-hidden /> Add
+        </button>
       )}
-      <ul className="mb-2 grid gap-2">
-        {connections.map((c) => (c.kind === "supabase" ? <SupabaseCard key={c.id} connection={c} projectId={doc.id} apply={apply} /> : <Card key={c.id} connection={c} projectId={doc.id} apply={apply} />))}
-      </ul>
+    >
+      {connections.length === 0 && (
+        <SectionEmpty icon={Plug} title="No connections yet">
+          A REST backend (base URL, headers and named endpoints, called from a flow with <b>Call endpoint</b>) or Supabase (sign in and table blocks). Tokens, API keys and the anon key are secrets: they are never saved in the project.
+        </SectionEmpty>
+      )}
+      {connections.length > 0 && (
+        <ul className="grid gap-2" aria-label="Connection list">
+          {connections.map((c) => (c.kind === "supabase" ? <SupabaseCard key={c.id} connection={c} projectId={doc.id} apply={apply} /> : <Card key={c.id} connection={c} projectId={doc.id} apply={apply} />))}
+        </ul>
+      )}
       <form
         className="grid min-w-0 gap-1.5"
         onSubmit={(e) => {
@@ -253,7 +275,7 @@ export function ConnectionsSection() {
       >
         <div className="flex items-center gap-1.5">
           <SimpleSelect label="Connection type" value={current} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} className="w-[104px]! shrink-0" onValueChange={(k) => setKind(k as ConnectionKind)} />
-          <input className="studio-input min-w-0 flex-1 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="connection-name-input" className="studio-input min-w-0 flex-1 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="flex items-center gap-1.5">
           <input className="studio-input min-w-0 flex-1 font-mono" aria-label={current === "supabase" ? "Project URL" : "Base URL"} placeholder={current === "supabase" ? "https://xxxx.supabase.co" : "https://api.example.com/v1"} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
@@ -263,10 +285,10 @@ export function ConnectionsSection() {
         </div>
       </form>
       {error && (
-        <p role="alert" className="mt-1.5 text-[11px] text-[var(--studio-danger,#dc2626)]">
+        <p role="alert" className="text-[11px] text-[var(--studio-danger,#dc2626)]">
           {error}
         </p>
       )}
-    </section>
+    </PanelSection>
   );
 }

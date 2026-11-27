@@ -36,6 +36,7 @@ afterEach(cleanup);
 describe("Routing section", () => {
   it("adds a guard, scopes it to chosen screens, reorders and deletes it, with no native select", () => {
     render(<ScreensPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: /Guards/ }));
     expect(document.querySelectorAll("select")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: /Add guard/ }));
     expect(doc().routing?.guards).toHaveLength(1);
@@ -53,6 +54,7 @@ describe("Routing section", () => {
 
   it("sets the 404 and error screens", () => {
     render(<ScreensPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: /Routing/ }));
     pick(screen.getByLabelText("404 screen"), "Login");
     expect(doc().routing?.notFoundScreenId).toBe(doc().screens[1].id);
     pick(screen.getByLabelText("Error screen"), "Login");
