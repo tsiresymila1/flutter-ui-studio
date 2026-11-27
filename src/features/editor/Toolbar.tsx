@@ -8,6 +8,7 @@ import {
   Loader2,
   Maximize,
   Moon,
+  GitBranch,
   Sun,
   PanelBottom,
   PanelLeft,
@@ -188,8 +189,9 @@ export function Toolbar({
   const redoLabel = useEditorStore(selectRedoLabel);
   const zoom = useEditorStore((s) => s.zoom);
   const previewBrightness = useEditorStore((s) => s.previewBrightness);
+  const previewConditions = useEditorStore((s) => s.previewConditions);
   const bottomOpen = useEditorStore((s) => s.bottomOpen);
-  const { undo, redo, run, setZoom, requestFit, setBottomOpen, openBottom, setShortcutsOpen, setPreviewBrightness } = useEditorStore.getState();
+  const { undo, redo, run, setZoom, requestFit, setBottomOpen, openBottom, setShortcutsOpen, setPreviewBrightness, setPreviewConditions } = useEditorStore.getState();
   const shownBrightness = doc.theme.app ? (previewBrightness ?? (doc.theme.app.themeMode === "dark" ? "dark" : "light")) : "light";
 
   const deviceId = matchDevice(screen.width, screen.height);
@@ -258,6 +260,12 @@ export function Toolbar({
           disabled={!doc.theme.app}
           pressed={shownBrightness === "dark"}
           onClick={() => setPreviewBrightness(shownBrightness === "dark" ? "light" : "dark")}
+        />
+        <IconButton
+          label={previewConditions ? "Conditions are applied on the canvas (variables at their initial values). Show every widget instead" : "Show widgets as if their conditions held: apply conditions with initial values"}
+          icon={GitBranch}
+          pressed={previewConditions}
+          onClick={() => setPreviewConditions(!previewConditions)}
         />
       </div>
 

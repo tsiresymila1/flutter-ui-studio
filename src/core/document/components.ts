@@ -330,6 +330,8 @@ export function expandInstances(doc: Pick<ProjectDocument, "components">, root: 
     let resolved = prefixIds(resolveInstanceRoot(component, root.props.overrides, root.props.variant), root.id);
     resolved = fillSlots(resolved, slotAssignments(component, root, root.id));
     if (root.editor?.hidden) resolved = { ...resolved, editor: { ...resolved.editor, hidden: true } };
+    // The instance's own visibility condition wraps the component's (both must hold).
+    if (root.visibleWhen) resolved = { ...resolved, visibleWhen: resolved.visibleWhen ? { when: { type: "and", items: [root.visibleWhen.when, resolved.visibleWhen.when] }, else: root.visibleWhen.else } : root.visibleWhen };
     return expandInstances(doc, resolved, depth + 1);
   }
   let changed = false;

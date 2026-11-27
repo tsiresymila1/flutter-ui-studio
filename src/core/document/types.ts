@@ -5,6 +5,7 @@ import type { DependencyDefinition } from "./dependencies";
 import type { ConnectionDefinition } from "./connections";
 import type { CustomWidgetDefinition } from "./custom-widgets";
 import type { StateDefinition } from "./state";
+import type { PropRules, Visibility } from "./conditional";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
 
@@ -13,6 +14,10 @@ type NodeBase = {
   children: WidgetNode[];
   /** Authoring metadata. Never emitted to Dart. */
   editor?: NodeEditorMeta;
+  /** The widget is shown only while this holds (conditional UI); `else` says whether it is removed or keeps its space. */
+  visibleWhen?: Visibility;
+  /** Per prop path: `when <condition> → value` rules, first match wins; the prop's own value is the default. */
+  propRules?: PropRules;
 };
 
 export type KnownNode<T extends WidgetType = WidgetType> = T extends WidgetType

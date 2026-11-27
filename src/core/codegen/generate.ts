@@ -47,6 +47,9 @@ import {
   type Condition,
   type AnyFlow,
   type Operand,
+  type PropRule,
+  findProperty,
+  type WidgetType,
   type Step,
   dimensionSchema,
   edgeInsetsSchema,
@@ -57,6 +60,7 @@ import {
   resolveExposure,
   slotTakesList,
   slotTarget,
+  canKeepSpace,
   validateInvariants,
   type ColorValue,
   type ComponentDefinition,
@@ -70,7 +74,7 @@ import {
 } from "@/core/document";
 import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, customWidgetPath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
 import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, providerRef, stateLiteral } from "./state";
-import { call, list, named, positional, printExpr, raw, type DartArg, type DartExpr } from "./dart-ast";
+import { call, ifItem, list, named, positional, printExpr, raw, ternary, type DartArg, type DartExpr } from "./dart-ast";
 import {
   CLIP,
   CROSS_AXIS,
@@ -226,6 +230,8 @@ type Ctx = {
   params: Map<string, ParamSpec[]>;
   /** `${nodeId}\0${path}` → parameter name, only while generating a component body. */
   bindings: Map<string, string> | null;
+  /** `${nodeId}\0${path}` of every prop whose rules were written into the code (the others are reported). */
+  ruleUse: Set<string>;
 };
 
 const bindKey = (nodeId: string, path: string) => `${nodeId}\u0000${path}`;
@@ -315,12 +321,13 @@ function colorExpr(c: ColorValue, ctx: Ctx, nodeId: string): DartExpr {
   return raw(`AppColors.${name}`);
 }
 
-type Bind = (path: string) => string | undefined;
+/** The Dart expression a prop is bound to (a component parameter, or a conditional rule chain), if any; `make` builds the literal default a rule chain falls back to. */
+type Bind = (path: string, make?: () => DartExpr) => string | undefined;
 
 function textStyleArgs(style: Omit<TextStyleProps, "tokenId">, ctx: Ctx, nodeId: string, bind?: Bind): DartArg[] {
   const args: DartArg[] = [];
   const b = (field: string, make: () => DartExpr): DartExpr => {
-    const name = bind?.(`style.${field}`);
+    const name = bind?.(`style.${field}`, make);
     return name ? raw(name) : make();
   };
   if (style.fontSize !== undefined) args.push(named("fontSize", b("fontSize", () => dartNumber(style.fontSize as number))));
@@ -355,7 +362,7 @@ function childArg(node: WidgetNode, ctx: Ctx): DartArg[] {
   const own = node.children[0] ? genNode(node.children[0], ctx) : null;
   // A content slot: the instance's widget replaces the default content, if there is one.
   const slot = ctx.slots.get(node.id);
-  if (slot) return [named("child", own ? raw(`${slot.param} ?? ${printExpr(own, 0, 0)}`) : raw(slot.param))];
+  if (slot) return [named("child", own ? raw(`${slot.param} ?? ${own.kind === "ternary" ? `(${printExpr(own, 0, 0)})` : printExpr(own, 0, 0)}`) : raw(slot.param))];
   return own ? [named("child", own)] : [];
 }
 
@@ -364,8 +371,12 @@ function spaced(items: DartExpr[], gap: DartExpr | null): DartExpr[] {
   if (!gap) return items;
   const out: DartExpr[] = [];
   items.forEach((item, i) => {
-    if (i > 0) out.push(gap);
-    out.push(item);
+    // A removable item brings its own gap, so the gap goes away with it.
+    if (i > 0 && item.kind === "if") out.push(ifItem(item.test, raw(`...[${printExpr(gap, 0, 0)}, ${printExpr(item.then, 0, 0)}]`)));
+    else {
+      if (i > 0) out.push(gap);
+      out.push(item);
+    }
   });
   return out;
 }
@@ -375,15 +386,19 @@ function childrenArg(node: WidgetNode, ctx: Ctx, gap: DartExpr | null = null): D
   if (slot) {
     // A content slot: the instance's widgets follow the component's own children.
     if (node.children.length === 0) return [named("children", raw(slot.param))];
-    return [named("children", list([...spaced(node.children.map((c) => genNode(c, ctx)), gap), raw(`...${slot.param}`)]))];
+    return [named("children", list([...spaced(node.children.map((c) => genItem(c, ctx)), gap), raw(`...${slot.param}`)]))];
   }
   if (node.children.length === 0) return [];
-  return [named("children", list(spaced(node.children.map((c) => genNode(c, ctx)), gap)))];
+  return [named("children", list(spaced(node.children.map((c) => genItem(c, ctx)), gap)))];
 }
 
 function genDecoration(deco: BoxDecoration, ctx: Ctx, node: WidgetNode, bind: Bind): DartExpr | null {
   const d: DartArg[] = [];
-  if (deco.color) d.push(named("color", bind("decoration.color") ? raw(bind("decoration.color") as string) : colorExpr(deco.color, ctx, node.id)));
+  if (deco.color) {
+    const make = () => colorExpr(deco.color as ColorValue, ctx, node.id);
+    const bound = bind("decoration.color", make);
+    d.push(named("color", bound ? raw(bound) : make()));
+  }
   if (deco.gradient) {
     d.push(
       named(
@@ -792,7 +807,7 @@ function flowOperand(g: FlowGen, op: Operand, outputs: ReadonlyMap<string, FlowT
         diagnose(g.ctx, "error", "codegen/flow-json", `"${v.name}" is a JSON variable and cannot be used as a value; use Get from JSON.`, g.nodeId);
         return { expr: "''", type: "string" };
       }
-      return v ? { expr: readState(v, "read"), type: v.type as FlowType } : { expr: "''", type: "string" };
+      return v ? { expr: readState(v, g.ctx.readMode), type: v.type as FlowType } : { expr: "''", type: "string" };
     }
     case "event":
       return eventOperand(g) ?? { expr: "''", type: "string" };
@@ -1365,9 +1380,48 @@ function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): { args: DartArg
   return { args: [named("itemCount", raw(`${rows}.length`)), named("itemBuilder", raw(`(context, ${index}) => ${printExpr(built, 0, 0)}`))], wrap };
 }
 
-/** Widgets that can run an action when tapped (`onTap`): exported inside a `GestureDetector`. */
+/** The widget, wrapped so it only shows while its `visibleWhen` condition holds (no wrapper without one). */
 function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
+  return withVisibility(node, genTapped(node, ctx), ctx, false);
+}
+
+/** Like `genNode`, for a widget in a list of children: a removable widget becomes a collection-if (`if (cond) Widget(...)`). */
+function genItem(node: WidgetNode, ctx: Ctx): DartExpr {
+  return withVisibility(node, genTapped(node, ctx), ctx, true);
+}
+
+/** The Dart condition of a widget's visibility or of one prop rule: variables are read with `ref.watch`, so the widget rebuilds when they change. */
+function conditionExpr(c: Condition, ctx: Ctx, nodeId: string): string {
+  return flowCondition({ ctx, nodeId, signature: "", used: new Set(), loopDepth: 0, seq: 0 }, c, new Map());
+}
+
+function withVisibility(node: WidgetNode, expr: DartExpr, ctx: Ctx, inList: boolean): DartExpr {
+  const vis = node.visibleWhen;
+  if (!vis) return expr;
+  const test = conditionExpr(vis.when, ctx, node.id);
+  if (vis.else === "keepSpace") {
+    if (!canKeepSpace(node)) {
+      diagnose(ctx, "warning", "codegen/visibility-parent-data", `${node.type} must stay a direct child of its parent, so it is removed (not kept as space) while hidden.`, node.id);
+      return inList ? ifItem(test, expr) : ternary(test, expr, call("SizedBox.shrink"));
+    }
+    return call("Visibility", [named("visible", raw(test)), named("maintainState", raw("true")), named("maintainAnimation", raw("true")), named("maintainSize", raw("true")), named("child", expr)]);
+  }
+  return inList ? ifItem(test, expr) : ternary(test, expr, call("SizedBox.shrink"));
+}
+
+/** `when1 ? value1 : when2 ? value2 : fallback`: the first matching rule wins, the normal prop value is the fallback. */
+function ruleChain(rules: readonly PropRule[], fallback: string, makeValue: (value: unknown) => string, ctx: Ctx, nodeId: string): string {
+  return rules.reduceRight((otherwise, rule) => `${conditionExpr(rule.when, ctx, nodeId)} ? ${makeValue(rule.value)} : ${otherwise}`, fallback);
+}
+
+/** Widgets that can run an action when tapped (`onTap`): exported inside a `GestureDetector`. */
+function genTapped(node: WidgetNode, ctx: Ctx): DartExpr {
   const expr = genNodeBase(node, ctx);
+  for (const path of Object.keys(node.propRules ?? {})) {
+    if (!ctx.ruleUse.has(bindKey(node.id, path))) {
+      diagnose(ctx, "warning", "codegen/rule-not-applied", `The rules of "${node.type === "Unsupported" ? path : (findProperty(node.type, path)?.label ?? path)}" are not exported: the property has to be set on the widget first.`, node.id);
+    }
+  }
   if (node.type !== "Text" && node.type !== "Icon" && node.type !== "Container" && node.type !== "Image" && node.type !== "Card") return expr;
   if (!node.props.onTap) return expr;
   const own = actionExpr(node.props.onTap, "", "null", ctx, node.id);
@@ -1377,17 +1431,42 @@ function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
 }
 
 function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
-  const bind: Bind = (path) => ctx.bindings?.get(bindKey(node.id, path));
-  /** The bound parameter name when `path` is a component parameter, else the literal expression. */
+  const propRules = node.propRules ?? {};
+  const paramOf = (path: string): string | undefined => ctx.bindings?.get(bindKey(node.id, path));
+  /** The Dart source of one rule value, by the kind of control the property has. */
+  const ruleValue = (path: string, value: unknown): string => {
+    const kind = findProperty(node.type as WidgetType, path)?.control.kind;
+    const expr: DartExpr =
+      kind === "color" ? colorExpr(value as ColorValue, ctx, node.id)
+      : kind === "dimension" ? dartDimension(value as number)
+      : kind === "edgeInsets" ? dartEdgeInsets(value as Parameters<typeof dartEdgeInsets>[0])
+      : kind === "number" ? dartNumber(value as number)
+      : kind === "boolean" ? raw(String(value))
+      : itemString(String(value), ctx, node.id);
+    return printExpr(expr, 0, 0);
+  };
+  /** The component parameter or, when the prop has rules, the chain `when ? value : … : default` (`make` builds the default). */
+  const bind: Bind = (path, make) => {
+    const param = paramOf(path);
+    const rules = propRules[path];
+    if (!rules?.length) return param;
+    const fallback = param ?? (make ? printExpr(make(), 0, 0) : undefined);
+    if (fallback === undefined) return param;
+    ctx.ruleUse.add(bindKey(node.id, path));
+    return ruleChain(rules, fallback, (value) => ruleValue(path, value), ctx, node.id);
+  };
+  /** Whether the prop is replaced by a parameter or a rule chain (so it must be emitted even when its default would be omitted). */
+  const isBound = (path: string): boolean => paramOf(path) !== undefined || (propRules[path]?.length ?? 0) > 0;
+  /** The bound expression when `path` is a component parameter or has rules, else the literal expression. */
   const v = (path: string, make: () => DartExpr): DartExpr => {
-    const name = bind(path);
+    const name = bind(path, make);
     return name ? raw(name) : make();
   };
-  /** A boolean as Dart source: a literal, or the bound parameter. */
-  const flag = (path: string, value: boolean): string => bind(path) ?? String(value);
+  /** A boolean as Dart source: a literal, or the bound parameter / rule chain. */
+  const flag = (path: string, value: boolean): string => bind(path, () => raw(String(value))) ?? String(value);
   const handler = (path: string, value: boolean, closure: string): DartExpr => {
-    const name = bind(path);
-    return raw(name ? `${name} ? ${closure} : null` : value ? closure : "null");
+    const name = bind(path, () => raw(String(value)));
+    return raw(name ? `${/\s\?\s/.test(name) ? `(${name})` : name} ? ${closure} : null` : value ? closure : "null");
   };
   /** The Dart callback for an action, or `fallback` (an empty closure) when the widget has none. */
   /** `path` is the action property: when the component exposes it as a parameter, the parameter (or the default action) is used. */
@@ -1488,7 +1567,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.mainAxisAlignment !== "start") args.push(named("mainAxisAlignment", dartEnum("MainAxisAlignment", p.mainAxisAlignment, MAIN_AXIS)));
       if (p.crossAxisAlignment !== "center") args.push(named("crossAxisAlignment", dartEnum("CrossAxisAlignment", p.crossAxisAlignment, CROSS_AXIS)));
       if (p.mainAxisSize !== "max") args.push(named("mainAxisSize", dartEnum("MainAxisSize", p.mainAxisSize, MAIN_AXIS_SIZE)));
-      const spacingBound = bind("spacing");
+      const spacingBound = isBound("spacing");
       const useParam = ctx.options.spacing === "parameter";
       if ((p.spacing > 0 || spacingBound) && useParam) args.push(named("spacing", v("spacing", () => dartNumber(p.spacing))));
       const gap =
@@ -1541,16 +1620,16 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
     }
     case "Expanded": {
       const flex = node.props.flex;
-      return call("Expanded", [...(flex !== 1 || bind("flex") ? [named("flex", v("flex", () => dartNumber(flex)))] : []), ...childArg(node, ctx)]);
+      return call("Expanded", [...(flex !== 1 || isBound("flex") ? [named("flex", v("flex", () => dartNumber(flex)))] : []), ...childArg(node, ctx)]);
     }
     case "Flexible": {
       const args: DartArg[] = [];
-      if (node.props.flex !== 1 || bind("flex")) args.push(named("flex", v("flex", () => dartNumber(node.props.flex))));
+      if (node.props.flex !== 1 || isBound("flex")) args.push(named("flex", v("flex", () => dartNumber(node.props.flex))));
       if (node.props.fit === "tight") args.push(named("fit", raw("FlexFit.tight")));
       return call("Flexible", [...args, ...childArg(node, ctx)]);
     }
     case "Spacer":
-      return call("Spacer", node.props.flex !== 1 || bind("flex") ? [named("flex", v("flex", () => dartNumber(node.props.flex)))] : []);
+      return call("Spacer", node.props.flex !== 1 || isBound("flex") ? [named("flex", v("flex", () => dartNumber(node.props.flex)))] : []);
     case "Image": {
       const p = node.props;
       const args: DartArg[] = [];
@@ -1642,8 +1721,8 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const typedStyle = textStyleExpr(p.textStyle, ctx, node.id);
       if (typedStyle) args.push(named("style", typedStyle));
       if (d.length) args.push(named("decoration", call("InputDecoration", d)));
-      if (p.obscureText || bind("obscureText")) args.push(named("obscureText", raw(flag("obscureText", p.obscureText))));
-      if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
+      if (p.obscureText || isBound("obscureText")) args.push(named("obscureText", raw(flag("obscureText", p.obscureText))));
+      if (!p.enabled || isBound("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
       if (p.keyboardType) args.push(named("keyboardType", raw(KEYBOARD_TYPE_DART[p.keyboardType])));
       if (p.minLines !== undefined) args.push(named("minLines", v("minLines", () => dartNumber(p.minLines as number))));
       if (p.maxLines !== undefined) args.push(named("maxLines", v("maxLines", () => dartNumber(p.maxLines as number))));
@@ -1683,7 +1762,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.subtitle !== undefined) args.push(named("subtitle", call("Text", [positional(v("subtitle", () => itemString(p.subtitle as string, ctx, node.id)))])));
       if (p.trailingIcon) args.push(named("trailing", iconOf(p.trailingIcon)));
       if (p.dense) args.push(named("dense", raw("true")));
-      if (!p.enabled || bind("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
+      if (!p.enabled || isBound("enabled")) args.push(named("enabled", raw(flag("enabled", p.enabled))));
       if (p.onTap) args.push(named("onTap", raw(act("onTap", p.onTap, "", "null"))));
       return call("ListTile", args);
     }
@@ -1708,7 +1787,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const tiles = p.options.map((option) => {
         const t: DartArg[] = [named("value", dartString(option)), named("title", call("Text", [positional(v("options", () => itemString(option, ctx, node.id)))]))];
         if (p.activeColor) t.push(named("activeColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
-        if (!p.enabled || bind("enabled")) t.push(named("enabled", raw(flag("enabled", p.enabled))));
+        if (!p.enabled || isBound("enabled")) t.push(named("enabled", raw(flag("enabled", p.enabled))));
         return call("RadioListTile<String>", t);
       });
       const variable = bound(p.valueVariable);
@@ -1744,8 +1823,8 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.alignment !== "start") args.push(named("alignment", dartEnum("WrapAlignment", p.alignment, WRAP_ALIGNMENT)));
       if (p.runAlignment !== "start") args.push(named("runAlignment", dartEnum("WrapAlignment", p.runAlignment, WRAP_ALIGNMENT)));
       if (p.crossAxisAlignment !== "start") args.push(named("crossAxisAlignment", dartEnum("WrapCrossAlignment", p.crossAxisAlignment, WRAP_CROSS)));
-      if (p.spacing > 0 || bind("spacing")) args.push(named("spacing", v("spacing", () => dartNumber(p.spacing))));
-      if (p.runSpacing > 0 || bind("runSpacing")) args.push(named("runSpacing", v("runSpacing", () => dartNumber(p.runSpacing))));
+      if (p.spacing > 0 || isBound("spacing")) args.push(named("spacing", v("spacing", () => dartNumber(p.spacing))));
+      if (p.runSpacing > 0 || isBound("runSpacing")) args.push(named("runSpacing", v("runSpacing", () => dartNumber(p.runSpacing))));
       args.push(...childrenArg(node, ctx));
       return call("Wrap", args);
     }
@@ -1946,13 +2025,13 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
     const target = namedSlotTarget(component, content.props.slot);
     if (content.children.length === 0) continue;
     if (!target) diagnose(ctx, "error", "codegen/missing-slot", `Instance fills slot "${content.props.slot}", which "${component?.name ?? node.props.componentId}" does not have; the content was not exported.`, content.id);
-    else if (slotTakesList(target)) args.push(named(content.props.slot, list(content.children.map((c) => genNode(c, ctx)))));
+    else if (slotTakesList(target)) args.push(named(content.props.slot, list(content.children.map((c) => genItem(c, ctx)))));
     else args.push(named(content.props.slot, genNode(content.children[0], ctx)));
   }
   const own = defaultSlotChildren(node);
   if (own.length > 0) {
     if (!slot) diagnose(ctx, "error", "codegen/missing-slot", `Instance has content but "${component?.name ?? node.props.componentId}" has no content slot; the content was not exported.`, node.id);
-    else if (slotTakesList(slot)) args.push(named("children", list(own.map((c) => genNode(c, ctx)))));
+    else if (slotTakesList(slot)) args.push(named("children", list(own.map((c) => genItem(c, ctx)))));
     else args.push(named("child", genNode(own[0], ctx)));
   }
   const variant = component ? getVariant(component, node.props.variant) : undefined;
@@ -2890,6 +2969,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     classNames: names.components,
     params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),
     bindings: null,
+    ruleUse: new Set(),
   };
 
   const files: ExportFile[] = doc.screens.map((s) => generateScreenFile(s, names.screens.get(s.id) ?? "Screen", ctx));

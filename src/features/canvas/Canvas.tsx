@@ -48,7 +48,8 @@ function overlayCss(
   drop: { nodeId: string; valid: boolean } | null,
   slots: readonly string[],
 ): string {
-  const rules: string[] = [];
+  // Widgets with a visibility condition or prop rules carry a faint dotted outline so they are easy to spot.
+  const rules: string[] = [`[data-conditional="true"]{outline:1px dotted color-mix(in srgb, var(--studio-accent) 70%, transparent);outline-offset:-1px}`];
   // Nodes inside a component instance all carry the instance id; only the outermost element is highlighted.
   const sel = (id: string) => {
     const one = `[data-node-id="${CSS.escape(id)}"]`;
@@ -88,6 +89,7 @@ export function Canvas() {
   const select = useEditorStore((s) => s.select);
   const hover = useEditorStore((s) => s.hover);
   const setZoom = useEditorStore((s) => s.setZoom);
+  const previewConditions = useEditorStore((s) => s.previewConditions);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const spaceRef = useRef(false);
@@ -151,6 +153,7 @@ export function Canvas() {
           item: routeItem,
           variables: doc.state?.variables,
           customWidgets: doc.customWidgets,
+          conditions: previewConditions,
         },
       ),
     [
@@ -164,6 +167,7 @@ export function Canvas() {
       routeItem,
       doc.state?.variables,
       doc.customWidgets,
+      previewConditions,
     ],
   );
 

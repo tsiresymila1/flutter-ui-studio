@@ -48,6 +48,8 @@ export type EditorState = {
   zoom: number;
   /** Which theme brightness the canvas shows (`null` = the app theme's mode). Editor state, not part of the project. */
   previewBrightness: "light" | "dark" | null;
+  /** Whether the canvas applies conditional UI (visibility conditions and prop rules, with variables at their initial values). Editor state, not part of the project. */
+  previewConditions: boolean;
   /** Incremented to ask the canvas to fit the screen into the viewport. */
   fitRequest: number;
   leftTab: LeftTab;
@@ -71,6 +73,7 @@ export type EditorState = {
   setActiveComponent: (componentId: string | null) => void;
   setZoom: (zoom: number) => void;
   setPreviewBrightness: (brightness: "light" | "dark" | null) => void;
+  setPreviewConditions: (on: boolean) => void;
   requestFit: () => void;
   setLeftTab: (tab: LeftTab) => void;
   requestFlow: (request: FlowRequest | null) => void;
@@ -112,6 +115,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   dropFeedback: null,
   zoom: 1,
   previewBrightness: null,
+  previewConditions: true,
   fitRequest: 1,
   leftTab: "widgets",
   flowRequest: null,
@@ -176,6 +180,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   setZoom: (zoom) => set({ zoom: clampZoom(zoom) }),
   setPreviewBrightness: (previewBrightness) => set({ previewBrightness }),
+  setPreviewConditions: (previewConditions) => set({ previewConditions }),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
   setLeftTab: (leftTab) => set({ leftTab }),
   requestFlow: (flowRequest) => set({ flowRequest }),

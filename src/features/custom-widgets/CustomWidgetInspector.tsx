@@ -7,6 +7,7 @@ import { customNodeValue, customSlotBlocks, getCustomWidget, hexColorSchema, typ
 import { runInline } from "@/features/editor/actions";
 import { useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
+import { VisibilitySection } from "@/features/inspector/ConditionsSection";
 import { CustomWidgetDialog } from "./CustomWidgetDialog";
 
 type CustomNode = Extract<WidgetNode, { type: "CustomWidget" }>;
@@ -122,6 +123,7 @@ export function CustomWidgetInspector({ doc, node }: { doc: ProjectDocument; nod
         <p className="text-[11px] text-[var(--studio-muted)]">Custom widget {def.name} · {node.id}</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+        <VisibilitySection node={node} />
         {values.length > 0 && (
           <section aria-label="Props" className="border-b border-[var(--studio-border)] py-2">
             <h3 className="studio-section-title mb-1">Props</h3>

@@ -21,7 +21,7 @@ import {
   type WidgetNode,
   type WidgetType,
 } from "@/core/document";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   createComponentFromNode,
   detachInstance,
@@ -42,6 +42,7 @@ import { NothingSelected, ScreenInspector } from "./ScreenInspector";
 import { InstanceContent } from "./InstanceContent";
 import { SlotMenu } from "./SlotMenu";
 import { commitProp } from "./commit";
+import { PropRulesEditor, RulesButton, VisibilitySection, showsRulesButton } from "./ConditionsSection";
 import { ControlField } from "./control-field";
 import { ClearButton, useFieldId } from "./controls";
 import { getAtPath } from "./path";
@@ -83,19 +84,21 @@ function ExposeButton({ exposure, descriptor }: { exposure: ExposureContext; des
 }
 
 function PropertyField({
-  nodeId,
+  node,
   descriptor,
   props,
   theme,
   exposure,
 }: {
-  nodeId: string;
+  node: WidgetNode;
   descriptor: PropertyDescriptor;
   props: unknown;
   theme: ThemeDefinition;
   exposure?: ExposureContext;
 }) {
   const id = useFieldId();
+  const nodeId = node.id;
+  const [rulesOpen, setRulesOpen] = useState(false);
   const { path, label, control, optional, initial } = descriptor;
   const value = getAtPath(props, path);
   const commit = (v: unknown) => commitProp(nodeId, path, v);
@@ -153,7 +156,9 @@ function PropertyField({
         <div className="min-w-0 flex-1">{body}</div>
         {optional && isSet && <ClearButton label={`Clear ${label}`} onClick={() => void commit(undefined)} />}
         {exposure && isExposableControl(control) && <ExposeButton exposure={exposure} descriptor={descriptor} />}
+        {showsRulesButton(node, descriptor) && (isSet || !optional) && <RulesButton node={node} descriptor={descriptor} open={rulesOpen} onToggle={() => setRulesOpen((o) => !o)} />}
       </div>
+      {rulesOpen && <PropRulesEditor node={node} descriptor={descriptor} current={value} theme={theme} />}
     </div>
   );
 }
@@ -222,6 +227,7 @@ export function InspectorPanel() {
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+        <VisibilitySection node={node} />
         {GROUPS.map((g) => {
           const props = def.properties.filter((p) => p.group === g.id);
           if (props.length === 0) return null;
@@ -229,7 +235,7 @@ export function InspectorPanel() {
             <section key={g.id} aria-label={g.label} className="border-b border-[var(--studio-border)] py-2 last:border-b-0">
               <h3 className="studio-section-title mb-1">{g.label}</h3>
               {props.map((p) => (
-                <PropertyField key={p.path} nodeId={node.id} descriptor={p} props={node.props} theme={theme} exposure={exposure} />
+                <PropertyField key={p.path} node={node} descriptor={p} props={node.props} theme={theme} exposure={exposure} />
               ))}
             </section>
           );
@@ -289,6 +295,7 @@ function InstanceInspector({ doc, node }: { doc: ProjectDocument; node: Extract<
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+        <VisibilitySection node={node} />
         {(slotTarget(component) || (component.slots?.length ?? 0) > 0) && <InstanceContent node={node} component={component} />}
         {(component.variants?.length ?? 0) > 0 && (
           <section aria-label="Variant" className="border-b border-[var(--studio-border)] py-2">

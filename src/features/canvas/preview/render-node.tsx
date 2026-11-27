@@ -19,12 +19,14 @@ import {
   type CustomWidgetDefinition,
   customSlotBlocks,
   customNodeValue,
+  hasConditions,
   type ThemeDefinition,
   type WidgetNode,
 } from "@/core/document";
 import { childConstraints, measureFill, withFlexTightness, type Constraints } from "@/core/layout";
 import type { MaterialScheme } from "@/core/theme";
 import { PREVIEW_ICONS } from "./icons";
+import { applyPropRules, previewVisibility } from "./conditions";
 import { applyStateToNode } from "./state-props";
 
 export type RenderContext = {
@@ -39,6 +41,8 @@ export type RenderContext = {
   variables?: readonly StateVariable[];
   /** Custom widget definitions: an instance is drawn as a named box with its props. */
   customWidgets?: readonly CustomWidgetDefinition[];
+  /** Conditional UI: a widget whose visibility condition is false is left out (or keeps its space) and prop rules apply, with variables at their initial values. Off = every widget shows its normal value. */
+  conditions?: boolean;
 };
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
@@ -157,6 +161,7 @@ function common(node: WidgetNode): Record<string, unknown> {
     "data-node-type": node.type === "Unsupported" ? node.originalType : node.type,
     "data-hidden": node.editor?.hidden ? "true" : undefined,
     "data-locked": node.editor?.locked ? "true" : undefined,
+    "data-conditional": hasConditions(node) ? "true" : undefined,
   };
 }
 
@@ -182,7 +187,18 @@ function gridAlign(a: Alignment): CSSProperties {
 
 /** Pure projection of a document node to React/CSS. Never reads editor state; interaction is attached by the canvas. */
 export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContext, parentAxis?: "row" | "column"): ReactNode {
-  const node = applyStateToNode(source, ctx.variables ?? []);
+  const variables = ctx.variables ?? [];
+  const visibility = ctx.conditions ? previewVisibility(source, variables) : "shown";
+  if (visibility === "remove") return null;
+  if (visibility === "keepSpace") {
+    // The space stays: the widget is laid out as usual but invisible (and not clickable).
+    return (
+      <div key={source.id} data-conditional-hidden="true" style={{ display: "contents", visibility: "hidden", pointerEvents: "none" }}>
+        {renderNode({ ...source, visibleWhen: undefined }, c, ctx, parentAxis)}
+      </div>
+    );
+  }
+  const node = applyStateToNode(ctx.conditions ? applyPropRules(source, variables) : source, variables);
   const attrs = common(node);
   const hidden: CSSProperties = node.editor?.hidden ? { display: "none" } : {};
 

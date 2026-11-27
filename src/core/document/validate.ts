@@ -2,6 +2,7 @@ import type { ZodError } from "zod";
 import { projectStructureSchema, knownNodeBaseSchema, unknownNodeBaseSchema } from "./schema";
 import { isWidgetType, propsSchemas, type WidgetType } from "./props";
 import { getWidgetDefinition, overrideColorRefs, type NodeReferences } from "./registry";
+import { nodeConditionError } from "./conditional";
 import { scaffoldReferences } from "./scaffold";
 import { routeParams } from "./values";
 import { findNode, walkNodes } from "./tree";
@@ -90,6 +91,8 @@ function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodePars
     if (!children) return null;
     const node: Record<string, unknown> = { id: base.data.id, type, props: props.data, children };
     if (base.data.editor) node.editor = base.data.editor;
+    if (base.data.visibleWhen) node.visibleWhen = base.data.visibleWhen;
+    if (base.data.propRules) node.propRules = base.data.propRules;
     return node as unknown as WidgetNode;
   }
 
@@ -100,10 +103,12 @@ function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodePars
   }
   const children = parseChildren(base.data.children, path, ctx);
   if (!children) return null;
-  const { id, type: originalType, children: _children, editor, ...rest } = base.data;
+  const { id, type: originalType, children: _children, editor, visibleWhen, propRules, ...rest } = base.data;
   void _children;
   const node: WidgetNode = { id, type: "Unsupported", originalType, raw: rest, children };
   if (editor) node.editor = editor;
+  if (visibleWhen) node.visibleWhen = visibleWhen;
+  if (propRules) node.propRules = propRules;
   return node;
 }
 
@@ -133,6 +138,8 @@ export function nodeReferences(node: WidgetNode): NodeReferences {
     refs.assetIds.push(...(found.assetIds ?? []));
     refs.screenIds.push(...(found.screenIds ?? []));
   }
+  // Colors of conditional prop rules.
+  for (const rules of Object.values(node.propRules ?? {})) refs.colorTokenIds.push(...overrideColorRefs(Object.fromEntries(rules.map((r, i) => [String(i), r.value]))));
   return refs;
 }
 
@@ -287,6 +294,8 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         }
         const flowProblem = nodeFlowError(doc, node, owner.use);
         if (flowProblem) issues.push({ path: `${where}.props`, message: flowProblem });
+        const conditionProblem = nodeConditionError(doc, node, owner.use);
+        if (conditionProblem) issues.push({ path: where, message: conditionProblem });
       }
       node.children.forEach((child, i) => visit(child, [...path, "children", i], node));
     };
@@ -490,10 +499,14 @@ function serializeNode(node: WidgetNode): Record<string, unknown> {
   if (node.type === "Unsupported") {
     const out: Record<string, unknown> = { id: node.id, type: node.originalType, ...structuredClone(node.raw), children };
     if (node.editor) out.editor = { ...node.editor };
+    if (node.visibleWhen) out.visibleWhen = structuredClone(node.visibleWhen);
+    if (node.propRules) out.propRules = structuredClone(node.propRules);
     return out;
   }
   const out: Record<string, unknown> = { id: node.id, type: node.type, props: structuredClone(node.props), children };
   if (node.editor) out.editor = { ...node.editor };
+  if (node.visibleWhen) out.visibleWhen = structuredClone(node.visibleWhen);
+  if (node.propRules) out.propRules = structuredClone(node.propRules);
   return out;
 }
 

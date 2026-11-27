@@ -113,6 +113,13 @@ function checkCondition(doc: ProjectDocument, c: Condition, scope: Scope, ctx: F
   if (!comparable) errors.push(`Cannot compare ${l} ${OP_LABEL[c.op]} ${r}${relational ? " (only numbers can be ordered)" : ""}`);
 }
 
+/** Problems of a condition used outside a flow (a widget's visibility or a prop rule): variables only, no event value or call results. */
+export function conditionProblems(doc: ProjectDocument, c: Condition, owner: UseOwner): string[] {
+  const errors: string[] = [];
+  checkCondition(doc, c, { outputs: new Map() }, { owner, event: "none" }, errors);
+  return errors.map((m) => (m.startsWith("This event has no value") ? "A condition on a widget can only compare variables and values" : m.includes("is not the output of an earlier call") ? "A condition on a widget can only compare variables and values" : m));
+}
+
 function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, ctx: FlowContext, errors: string[]): boolean {
   const scope: Scope = { outputs: new Map(outer.outputs) };
   let terminated = false;

@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Copy, Eye, EyeOff, Layers, Lock, LockOpen, MoveDown, MoveUp, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Eye, EyeOff, GitBranch, Layers, Lock, LockOpen, MoveDown, MoveUp, Trash2 } from "lucide-react";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { deleteNode, duplicateNode, moveNodeBy, updateNodeEditor, type Command } from "@/core/commands";
-import { getNodePath, type WidgetNode } from "@/core/document";
+import { getNodePath, hasConditions, type WidgetNode } from "@/core/document";
 import { selectDoc, useActiveRoot, useEditorStore } from "@/features/editor/store";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
 import { EmptyState } from "@/shared/ui";
@@ -181,6 +181,12 @@ type LayerRowProps = {
   actions: RowActions;
 };
 
+/** Tooltip of the conditional icon: what depends on a condition. */
+function conditionalHint(node: WidgetNode): string {
+  const parts = [node.visibleWhen ? (node.visibleWhen.else === "remove" ? "shown only while a condition holds" : "hidden (keeps its space) while a condition fails") : null, node.propRules ? `conditional values: ${Object.keys(node.propRules).join(", ")}` : null];
+  return parts.filter(Boolean).join("; ");
+}
+
 const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, name, slotLabel, selected, hovered, tabbable, renaming, dropPlacement, dropValid, actions }: LayerRowProps) {
   const isRoot = depth === 0;
   const hint = nodeHint(node);
@@ -192,7 +198,7 @@ const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, na
       aria-level={depth + 1}
       aria-selected={selected}
       aria-expanded={hasChildren ? expanded : undefined}
-      aria-label={`${name}${node.editor?.hidden ? ", hidden" : ""}${node.editor?.locked ? ", locked" : ""}`}
+      aria-label={`${name}${node.editor?.hidden ? ", hidden" : ""}${node.editor?.locked ? ", locked" : ""}${hasConditions(node) ? ", conditional" : ""}`}
       tabIndex={tabbable ? 0 : -1}
       data-testid={`layer-${node.id}`}
       data-layer-id={node.id}
@@ -257,6 +263,11 @@ const LayerRow = memo(function LayerRow({ node, depth, hasChildren, expanded, na
           <span className="truncate font-medium">{name}</span>
           {slotLabel && <span className="shrink-0 rounded bg-[var(--studio-accent-soft)] px-1 text-[10px] text-[var(--studio-accent)]">{slotLabel === "slot" ? "slot" : `slot: ${slotLabel}`}</span>}
           {hint && <span className="truncate text-[var(--studio-muted)]">{hint}</span>}
+          {hasConditions(node) && (
+            <span className="shrink-0 text-[var(--studio-accent)]" role="img" aria-label="Conditional" title={conditionalHint(node)} data-testid={`conditional-${node.id}`}>
+              <GitBranch size={11} aria-hidden />
+            </span>
+          )}
         </span>
       )}
 

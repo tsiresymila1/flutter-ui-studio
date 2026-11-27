@@ -85,9 +85,21 @@ export function statePlaceholderNames(text: string): string[] {
 
 /** The state names a node displays through `{{state.x}}`. */
 export function nodeStateNames(node: WidgetNode): string[] {
-  if (node.type === "Text") return statePlaceholderNames(node.props.text);
-  if (node.type === "Button") return statePlaceholderNames(node.props.label);
-  return [];
+  const own = node.type === "Text" ? statePlaceholderNames(node.props.text) : node.type === "Button" ? statePlaceholderNames(node.props.label) : [];
+  // Conditions and prop rules read `{{state.x}}` in their texts too.
+  return [...own, ...conditionTexts(node).flatMap(statePlaceholderNames)];
+}
+
+/** Every text inside a node's visibility condition and prop rules (they can hold `{{state.x}}`). */
+function conditionTexts(node: WidgetNode, out: string[] = []): string[] {
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") out.push(value);
+    else if (Array.isArray(value)) value.forEach(visit);
+    else if (isRecord(value)) Object.values(value).forEach(visit);
+  };
+  visit(node.visibleWhen);
+  visit(node.propRules);
+  return out;
 }
 
 /* -------------------------------------------------------------------- uses */
@@ -123,7 +135,7 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
 /** Variable ids a node uses: its binding plus the actions in its props. */
 export function nodeVariableUses(node: WidgetNode): VariableUse[] {
   if (node.type === "Unsupported") return [];
-  const uses = actionVariableUses(node.props);
+  const uses = [...actionVariableUses(node.props), ...actionVariableUses(node.visibleWhen), ...actionVariableUses(node.propRules)];
   if (node.type === "ListView" || node.type === "GridView") {
     const source = node.props.data?.source;
     if (source) uses.push({ kind: "json", variableId: source.variableId });
@@ -243,6 +255,24 @@ export function remapVariables(node: WidgetNode, ids: ReadonlyMap<string, string
   const rewrite = (value: unknown): void => rewriteVariableIds(value, ids);
   const renameIn = (text: string) =>
     text.replace(STATE_PLACEHOLDER_PATTERN, (whole, name: string) => (names.has(name) ? `{{state.${names.get(name)}}}` : whole));
+  rewrite(node.visibleWhen);
+  rewrite(node.propRules);
+  const rename = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      value.forEach((v, i) => {
+        if (typeof v === "string") value[i] = renameIn(v);
+        else rename(v);
+      });
+    }
+    else if (isRecord(value)) {
+      for (const [k, v] of Object.entries(value)) {
+        if (typeof v === "string") value[k] = renameIn(v);
+        else rename(v);
+      }
+    }
+  };
+  rename(node.visibleWhen);
+  rename(node.propRules);
   if (node.type !== "Unsupported") {
     rewrite(node.props);
     if (node.type === "Text") node.props.text = renameIn(node.props.text);
