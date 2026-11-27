@@ -1,12 +1,14 @@
 "use client";
 
-import { GitBranch, Search } from "lucide-react";
+import { Code2, Component, GitBranch, LayoutPanelTop, MousePointerClick, Play, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { filterFlows, listFlows, type FlowEntry, type FlowFilter } from "@/core/document";
 import { FunctionEditorDialog } from "@/features/functions/FunctionEditorDialog";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { selectDoc, useEditorStore } from "./store";
+
+const KIND_ICON = { widget: MousePointerClick, screenEvent: Play, scaffold: LayoutPanelTop, component: Component, function: Code2 } as const;
 
 /**
  * Flows tab: every flow and function of the project, grouped by screen and a Global group. The list is derived from
@@ -68,16 +70,25 @@ export function FlowsPanel() {
         ) : (
           groups.map((g) => (
             <section key={g.key} aria-label={g.title} className="mb-3">
-              <h3 className="studio-section-title mb-1">{g.title}</h3>
-              <ul className="grid gap-0.5">
-                {g.entries.map((e) => (
-                  <li key={e.id}>
-                    <button type="button" className="flex w-full flex-col items-start rounded px-2 py-1 text-left hover:bg-[var(--studio-accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]" aria-label={`${e.title}, ${e.summary}`} onClick={() => open(e)}>
-                      <span className="w-full truncate text-xs">{e.title}</span>
-                      <span className="text-[11px] text-[var(--studio-muted)]">{e.summary}</span>
-                    </button>
-                  </li>
-                ))}
+              <h3 className="studio-section-title mb-1 flex items-center gap-1.5">
+                {g.title}
+                <span className="rounded bg-[var(--studio-panel-2)] px-1 text-[10px] font-normal normal-case tracking-normal">{g.entries.length}</span>
+              </h3>
+              <ul className="grid gap-1">
+                {g.entries.map((e) => {
+                  const Icon = KIND_ICON[e.kind];
+                  return (
+                    <li key={e.id}>
+                      <button type="button" className="flex w-full items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:border-[var(--studio-border)] hover:bg-[var(--studio-accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]" aria-label={`${e.title}, ${e.summary}`} onClick={() => open(e)}>
+                        <Icon size={14} aria-hidden className="shrink-0 text-[var(--studio-accent)]" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs">{e.title}</span>
+                          <span className="block truncate text-[11px] text-[var(--studio-muted)]">{e.summary}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))

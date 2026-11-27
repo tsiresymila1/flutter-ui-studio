@@ -97,29 +97,31 @@ function VariableCard({ variable: v, scopes }: { variable: StateVariable; scopes
           <Trash2 size={12} aria-hidden />
         </button>
       </div>
-      <div className="grid min-w-0 grid-cols-[92px_minmax(0,1fr)] gap-1.5">
+      <div className="grid min-w-0 grid-cols-[84px_minmax(0,1fr)] items-center gap-1.5">
         <SimpleSelect
           label={`Type of ${v.name}`}
           value={v.type}
           options={STATE_VARIABLE_TYPES.map((t) => ({ value: t, label: TYPE_LABELS[t] }))}
           onValueChange={(type) => run((d) => updateVariable(d, v.id, { type: type as StateVariableType, initial: defaultInitial(type as StateVariableType) }))}
         />
-        <SimpleSelect label={`Scope of ${v.name}`} value={scopeValue(v.scope)} options={scopes} onValueChange={(scope) => run((d) => updateVariable(d, v.id, { scope: parseScope(scope) }))} />
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="shrink-0 text-[11px] text-[var(--studio-muted)]">=</span>
+          <InitialInput variable={v} onCommit={(initial) => run((d) => updateVariable(d, v.id, { initial }))} />
+        </div>
       </div>
-      <div className="flex min-w-0 items-center gap-2 text-[11px] text-[var(--studio-muted)]">
-        <span className="w-9 shrink-0">Initial</span>
-        <InitialInput variable={v} onCommit={(initial) => run((d) => updateVariable(d, v.id, { initial }))} />
+      <SimpleSelect label={`Scope of ${v.name}`} value={scopeValue(v.scope)} options={scopes} onValueChange={(scope) => run((d) => updateVariable(d, v.id, { scope: parseScope(scope) }))} />
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[var(--studio-muted)]">
+        <span title={v.scope.type === "screen" ? "Resets when its screen closes" : v.scope.type === "component" ? "One copy per instance" : undefined}>
+          {uses === 0 ? "Not used yet" : `Used ${uses} time${uses === 1 ? "" : "s"}`}
+          {v.scope.type === "screen" ? " · resets when its screen closes" : v.scope.type === "component" ? " · one copy per instance" : ""}
+        </span>
+        {v.scope.type === "app" && v.type !== "json" && (
+          <label className="flex items-center gap-1.5" title="Kept between launches in secure storage">
+            <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-[var(--studio-accent)]" aria-label={`Keep ${v.name} between launches`} checked={v.persist === true} onChange={(e) => run((d) => updateVariable(d, v.id, { persist: e.target.checked }))} />
+            Persist
+          </label>
+        )}
       </div>
-      {v.scope.type === "app" && v.type !== "json" && (
-        <label className="flex items-start gap-2 text-[11px] leading-snug">
-          <input type="checkbox" className="mt-px h-3.5 w-3.5 shrink-0 accent-[var(--studio-accent)]" aria-label={`Keep ${v.name} between launches`} checked={v.persist === true} onChange={(e) => run((d) => updateVariable(d, v.id, { persist: e.target.checked }))} />
-          <span className="min-w-0">Keep between launches (secure storage)</span>
-        </label>
-      )}
-      <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
-        {uses === 0 ? "Not used yet" : `Used ${uses} time${uses === 1 ? "" : "s"}`}
-        {v.scope.type === "screen" ? " · resets when its screen closes" : v.scope.type === "component" ? " · one copy per instance" : ""}
-      </p>
     </li>
   );
 }

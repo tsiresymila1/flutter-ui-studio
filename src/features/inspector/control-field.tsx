@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Square, SquareDashed, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Square, SquareDashed, Trash2 } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
 import { BINDING_TYPES, singleNodeFlow, defaultInitial, eventValueType, functionsOf, isBindableWidget, routeParams, type FlowAction, type FlowValueType, type StateVariable } from "@/core/document";
 import { FlowEditor } from "@/features/flows/FlowEditor";
@@ -192,6 +192,31 @@ function ObjectFieldRow({ id, label, field, value, theme, commitField, rulePath 
   );
 }
 
+/** The first text an item holds (`Filter`, `Home`…), shown next to its number when it is collapsed. */
+function itemSummary(item: unknown): string {
+  if (!isObj(item)) return "";
+  for (const key of ["label", "title", "text", "name"]) if (typeof item[key] === "string" && item[key]) return item[key] as string;
+  return Object.values(item).find((v): v is string => typeof v === "string" && v !== "") ?? "";
+}
+
+/** One list item: a header (chevron, title, summary, actions) that collapses its fields. */
+function ListItemShell({ title, summary, defaultOpen, actions, children }: { title: string; summary: string; defaultOpen: boolean; actions: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="grid gap-1.5 rounded-md border border-[var(--studio-border)] p-1.5">
+      <div className="flex items-center justify-between gap-1">
+        <button type="button" className="flex h-6 min-w-0 flex-1 items-center gap-1 rounded text-left" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${title.toLowerCase()}`} onClick={() => setOpen(!open)}>
+          {open ? <ChevronDown size={12} aria-hidden className="shrink-0 text-[var(--studio-muted)]" /> : <ChevronRight size={12} aria-hidden className="shrink-0 text-[var(--studio-muted)]" />}
+          <span className="shrink-0 text-[11px] font-medium text-[var(--studio-muted)]">{title}</span>
+          {!open && summary && <span className="truncate text-[11px]">{summary}</span>}
+        </button>
+        {actions}
+      </div>
+      {open && children}
+    </div>
+  );
+}
+
 function ListControl({
   id,
   label,
@@ -218,6 +243,8 @@ function ListControl({
 }) {
   const [error, setError] = useState<string | null>(null);
   const conditionScope = useContext(ItemConditionScope);
+  // Long lists start collapsed (one summary line per item); an item added later opens so it can be filled in.
+  const [initialCount] = useState(value.length);
   const commit = (next: unknown[]) => {
     // An empty list is represented by removing the property, which keeps documents minimal.
     const err = onCommit(next.length === 0 ? undefined : next);
@@ -228,11 +255,7 @@ function ListControl({
     <div className="grid gap-1.5">
       {value.map((item, index) => {
         const row = (cond: { row: ReactNode; active: boolean } | null) => (
-          <div key={index} className="grid gap-1.5 rounded-md border border-[var(--studio-border)] p-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[var(--studio-muted)]">
-                {itemLabel} {index + 1}
-              </span>
+          <ListItemShell key={index} title={`${itemLabel} ${index + 1}`} summary={itemSummary(item)} defaultOpen={initialCount <= 3 || index >= initialCount} actions={
               <span className="flex items-center">
                 <button
                   type="button"
@@ -244,7 +267,7 @@ function ListControl({
                   <Trash2 size={12} aria-hidden />
                 </button>
               </span>
-            </div>
+            }>
             {cond?.row}
             <ObjectFields
               id={`${id}-${index}`}
@@ -255,7 +278,7 @@ function ListControl({
               onCommit={(v) => commit(value.map((existing, i) => (i === index ? v : existing)))}
               rulePath={rulePath === undefined ? undefined : `${rulePath}.${index}`}
             />
-          </div>
+          </ListItemShell>
         );
         return conditionScope && conditionKey ? (
           <ScaffoldItemCondition key={index} scope={conditionScope} listKey={conditionKey} index={index}>

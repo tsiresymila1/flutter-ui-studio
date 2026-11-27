@@ -43,6 +43,22 @@ textarea {
   outline-offset: 1px;
 }
 
+/* An editor, not a document: dragging and double-clicking must not select labels. Text you can edit or copy stays selectable. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input,
+textarea,
+[contenteditable="true"],
+pre,
+code,
+.monaco-editor,
+.studio-selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .studio-canvas-bg {
   background-color: var(--studio-bg);
   background-image: radial-gradient(circle, #2a2d35 1px, transparent 1px);
