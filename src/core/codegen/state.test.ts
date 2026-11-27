@@ -190,3 +190,15 @@ describe("shared field variable warning", () => {
     expect(generateDart(own, { project: true }).diagnostics.filter((d) => d.code === "codegen/shared-field-variable")).toEqual([]);
   });
 });
+
+describe("screen-scoped variables stay alive", () => {
+  it("listens to each screen variable in build, so a value written with ref.read is not dropped by autoDispose", () => {
+    let doc = createProject("P");
+    const screenId = doc.screens[0].id;
+    doc = ok(addVariable(doc, { name: "username", type: "string", initial: "", scope: { type: "screen", screenId } }));
+    doc = build(doc, [node("TextField", { onChanged: { type: "flow", steps: [{ type: "update", variableId: idOf(doc, "username"), op: "set", value: { type: "event" } }] } })]);
+    const screen = flat(generateDart(doc, { project: true }).files.find((f) => f.path.includes("/presentation/"))?.content ?? "");
+    expect(screen).toContain("ref.listen(usernameProvider, (previous, next) {});");
+    expect(screen.indexOf("ref.listen(usernameProvider")).toBeLessThan(screen.indexOf("return Scaffold"));
+  });
+});

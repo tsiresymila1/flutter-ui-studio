@@ -2282,6 +2282,8 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     "  @override",
     `  Widget build(BuildContext context${ctx.usesState && !stateful ? ", WidgetRef ref" : ""}) {`,
     ...aliases,
+    // A screen's variables are auto-disposed providers: without a listener a value written by a field or a flow (`ref.read`) would be dropped at once.
+    ...(ctx.usesState ? variablesOf(ctx.doc).filter((v) => v.scope.type === "screen" && v.scope.screenId === screen.id).map((v) => `    ref.listen(${providerRef(v)}, (previous, next) {});`) : []),
     `    return ${returnExpr};`,
     "  }",
     ...flowMethodLines(ctx),
