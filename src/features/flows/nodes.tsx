@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { AppWindow, Braces, ClipboardCheck, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, Link2, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, Variable, Vibrate, type LucideIcon } from "lucide-react";
+import { AppWindow, Braces, ClipboardCheck, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, Link2, LogIn, Table2, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, Variable, Vibrate, type LucideIcon } from "lucide-react";
 import { createContext, useContext } from "react";
 import { portsOf, type FlowPort, type NodeBody, type NodeKind } from "@/core/document";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -22,6 +22,8 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   sheet: PanelBottom,
   http: Globe,
   endpoint: Link2,
+  supabaseAuth: LogIn,
+  supabaseTable: Table2,
   storage: Database,
   openUrl: ExternalLink,
   copy: Copy,
@@ -37,7 +39,7 @@ export const KIND_GROUPS: { title: string; kinds: NodeKind[] }[] = [
   { title: "Logic", kinds: ["if", "repeat", "while", "wait", "terminate", "validateForm"] },
   { title: "Data", kinds: ["update", "call", "storage", "parseJson", "jsonGet"] },
   { title: "Screen", kinds: ["navigate", "back", "snackbar", "dialog", "sheet"] },
-  { title: "Network", kinds: ["http", "endpoint"] },
+  { title: "Network", kinds: ["http", "endpoint", "supabaseAuth", "supabaseTable"] },
   { title: "Device", kinds: ["openUrl", "copy", "share", "haptic"] },
 ];
 export const ALL_KINDS: NodeKind[] = KIND_GROUPS.flatMap((g) => g.kinds);

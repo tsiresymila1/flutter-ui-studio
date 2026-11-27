@@ -61,6 +61,20 @@ export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?
 /** A call to a connection's named endpoint: one argument per endpoint input. The response is kept like an HTTP block's. */
 export type EndpointSpec = { connectionId: string; endpointId: string; args: Record<string, Operand>; output?: { name: string }; status?: { name: string } };
 
+export const SUPABASE_AUTH_OPS = ["signUp", "signIn", "signOut"] as const;
+export type SupabaseAuthOp = (typeof SUPABASE_AUTH_OPS)[number];
+export const SUPABASE_TABLE_OPS = ["select", "insert", "update", "delete"] as const;
+export type SupabaseTableOp = (typeof SUPABASE_TABLE_OPS)[number];
+/** Supabase Auth with email and password (`signOut` takes none). Needs the project's Supabase connection. */
+export type SupabaseAuthSpec = { op: SupabaseAuthOp; email?: Operand; password?: Operand };
+/** `column = value` (every filter must match). */
+export type SupabaseFilter = { column: string; value: Operand };
+/**
+ * A table operation. `select` puts the rows (a JSON list) in the `json` variable; `insert` and `update` send `data` (JSON text: an object, or a list for insert);
+ * `update` and `delete` need at least one filter so they never touch the whole table.
+ */
+export type SupabaseTableSpec = { op: SupabaseTableOp; table: string; filters: SupabaseFilter[]; data?: Operand; variableId?: string };
+
 /** Decodes JSON text into a `json` variable; a text that is not JSON takes the error port. */
 export type ParseJsonSpec = { source: Operand; variableId: string };
 
@@ -98,6 +112,17 @@ const endpointShape = {
   output: httpShape.output,
   status: httpShape.status,
 };
+const SUPABASE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+export const supabaseNameError = (name: string): string | null => (SUPABASE_NAME.test(name) ? null : `"${name}" is not a table or column name (letters, digits, _)`);
+export const SUPABASE_FILTER_LIMIT = 8;
+const supabaseAuthShape = { op: z.enum(SUPABASE_AUTH_OPS), email: operandSchema.optional(), password: operandSchema.optional() };
+const supabaseTableShape = {
+  op: z.enum(SUPABASE_TABLE_OPS),
+  table: z.string().min(1).max(63),
+  filters: z.array(z.strictObject({ column: z.string().min(1).max(63), value: operandSchema })).max(SUPABASE_FILTER_LIMIT),
+  data: operandSchema.optional(),
+  variableId: z.string().min(1).optional(),
+};
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
   z.strictObject({ type: z.literal("sheet"), title: z.string().min(1).max(120).optional(), message: z.string().min(1).max(500) }),
@@ -129,6 +154,8 @@ export type Step =
   | { type: "validateForm"; then: Step[]; else?: Step[] }
   | ({ type: "http" } & HttpSpec & { onError?: Step[] })
   | ({ type: "endpoint" } & EndpointSpec & { onError?: Step[] })
+  | ({ type: "supabaseAuth" } & SupabaseAuthSpec & { onError?: Step[] })
+  | ({ type: "supabaseTable" } & SupabaseTableSpec & { onError?: Step[] })
   | ({ type: "parseJson" } & ParseJsonSpec & { onError?: Step[] })
   | LeafBlock;
 
@@ -156,6 +183,8 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("http"), ...httpShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("endpoint"), ...endpointShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("supabaseTable"), ...supabaseTableShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape, onError: stepsArray().optional() }),
     ...leafSchemas,
   ]),
@@ -179,6 +208,8 @@ export type NodeBody =
   | { type: "validateForm" }
   | ({ type: "http" } & HttpSpec)
   | ({ type: "endpoint" } & EndpointSpec)
+  | ({ type: "supabaseAuth" } & SupabaseAuthSpec)
+  | ({ type: "supabaseTable" } & SupabaseTableSpec)
   | ({ type: "parseJson" } & ParseJsonSpec)
   | LeafBlock;
 export type NodeKind = NodeBody["type"];
@@ -204,6 +235,8 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("validateForm") }),
   z.strictObject({ type: z.literal("http"), ...httpShape }),
   z.strictObject({ type: z.literal("endpoint"), ...endpointShape }),
+  z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape }),
+  z.strictObject({ type: z.literal("supabaseTable"), ...supabaseTableShape }),
   z.strictObject({ type: z.literal("parseJson"), ...parseJsonShape }),
   ...leafSchemas,
 ]);
@@ -258,6 +291,8 @@ export function portsOf(body: NodeBody): FlowPort[] {
       return body.await ? ["next", "error"] : ["next"];
     case "http":
     case "endpoint":
+    case "supabaseAuth":
+    case "supabaseTable":
     case "parseJson":
       return ["next", "error"];
     default:
@@ -300,6 +335,8 @@ const withBranches = (body: NodeBody, branch: (port: FlowPort) => Step[] | undef
     }
     case "http":
     case "endpoint":
+    case "supabaseAuth":
+    case "supabaseTable":
     case "parseJson": {
       const onError = branch("error");
       return { ...body, ...(onError ? { onError } : {}) };
@@ -372,6 +409,8 @@ const bodyOf = (step: Step): NodeBody => {
     case "call":
     case "http":
     case "endpoint":
+    case "supabaseAuth":
+    case "supabaseTable":
     case "parseJson": {
       const { onError: _drop, ...rest } = step;
       void _drop;
@@ -405,7 +444,7 @@ export function stepsToFlow(steps: readonly Step[]): FlowAction {
       edges.push({ from: parent, port: parentPort, to: id });
       cursor += ROW_H;
       const branches: [FlowPort, readonly Step[] | undefined][] =
-        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "parseJson" ? [["error", step.onError]] : [];
+        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "supabaseAuth" || step.type === "supabaseTable" || step.type === "parseJson" ? [["error", step.onError]] : [];
       // Branches go to the right of the chain (first free column), so the straight link down to the continuation stays clear.
       let next = col + 1;
       let bottom = cursor;

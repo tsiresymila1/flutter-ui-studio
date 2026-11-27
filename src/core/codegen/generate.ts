@@ -28,6 +28,9 @@ import {
   connectionsOf,
   getEndpoint,
   getConnection,
+  connectionSecrets,
+  supabaseConnection,
+  supabaseEnvField,
   secretHeaders,
   pathParams,
   type ConnectionDefinition,
@@ -549,6 +552,7 @@ const FLOW_PACKAGES = {
   storage: { package: "shared_preferences", import: "import 'package:shared_preferences/shared_preferences.dart';" },
   secure: { package: "flutter_secure_storage", import: "import 'package:flutter_secure_storage/flutter_secure_storage.dart';" },
   url: { package: "url_launcher", import: "import 'package:url_launcher/url_launcher.dart';" },
+  supabase: { package: "supabase_flutter", import: "import 'package:supabase_flutter/supabase_flutter.dart';" },
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
@@ -635,8 +639,9 @@ const connectionClass = (c: ConnectionDefinition): string => `${toPascalCase(c.n
 /** `lib/api.dart` (one client class per connection, one static method per endpoint) and `lib/env.dart` (secret header values, read from `--dart-define`). */
 function generateApiFiles(doc: ProjectDocument): ExportFile[] {
   const secrets = secretHeaders(doc);
+  const rest = connectionsOf(doc).filter((c) => c.kind !== "supabase");
   const lines = ["import 'dart:convert';", "", "import 'package:http/http.dart' as http;", ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
-  for (const c of connectionsOf(doc)) {
+  for (const c of rest) {
     lines.push(`/// REST connection "${c.name}": ${c.baseUrl.replace(/[\r\n]/g, " ")}`, `class ${connectionClass(c)} {`, `  const ${connectionClass(c)}._();`, "", `  static const String _baseUrl = ${printExpr(dartString(c.baseUrl), 0, 0)};`);
     const headers = c.headers.map((h) => `${printExpr(dartString(h.name), 0, 0)}: ${h.secret ? `Env.${secrets.find((s) => s.connection === c.name && s.header === h.name)?.field ?? "unknown"}` : printExpr(dartString(h.value ?? ""), 0, 0)}`);
     lines.push(`  static Map<String, String> get _headers => ${headers.length > 0 ? `{${headers.join(", ")}}` : "<String, String>{}"};`);
@@ -654,16 +659,17 @@ function generateApiFiles(doc: ProjectDocument): ExportFile[] {
     }
     lines.push("}", "");
   }
-  const files: ExportFile[] = [{ path: API_PATH, content: `${lines.join("\n")}` }];
-  if (secrets.length > 0) {
+  const files: ExportFile[] = rest.length > 0 ? [{ path: API_PATH, content: `${lines.join("\n")}` }] : [];
+  const all = connectionSecrets(doc);
+  if (all.length > 0) {
     files.push({
       path: ENV_PATH,
       content: [
         "/// Secret values of the connections. None is stored in the project: pass them when you run or build the app, e.g.",
-        ...secrets.map((s) => `///   --dart-define=${s.key}=...`),
+        ...all.map((s) => `///   --dart-define=${s.key}=...`),
         "class Env {",
         "  const Env._();",
-        ...secrets.map((s) => `  static const String ${s.field} = String.fromEnvironment('${s.key}');`),
+        ...all.map((s) => `  static const String ${s.field} = String.fromEnvironment('${s.key}');`),
         "}",
         "",
       ].join("\n"),
@@ -1027,6 +1033,44 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         } else emit(`${request};`);
         guard = true;
         for (const k of keeps) scope.set(k.name, k.type);
+        break;
+      }
+      case "supabaseAuth":
+      case "supabaseTable": {
+        if (!supabaseConnection(g.ctx.doc)) {
+          diagnose(g.ctx, "error", "codegen/supabase-missing", "A Supabase block needs a Supabase connection, which the project does not have; it was skipped.", g.nodeId);
+          break;
+        }
+        requirePackage(g, "supabase");
+        const client = "Supabase.instance.client";
+        const text = (op: Operand | undefined) => asText(op ? flowOperand(g, op, scope) : { expr: "''", type: "string" });
+        // The statements of the block, without indentation; with an error branch they run inside `try`.
+        const stmts: string[] = [];
+        if (step.type === "supabaseAuth") {
+          stmts.push(step.op === "signOut" ? `await ${client}.auth.signOut();` : `await ${client}.auth.${step.op === "signUp" ? "signUp" : "signInWithPassword"}(email: ${text(step.email)}, password: ${text(step.password)});`);
+        } else {
+          const n = ++g.seq;
+          const filters = step.filters.map((f) => `.eq(${printExpr(dartString(f.column), 0, 0)}, ${flowOperand(g, f.value, scope).expr})`).join("");
+          const table = `${client}.from(${printExpr(dartString(step.table), 0, 0)})`;
+          if (step.op === "insert" || step.op === "update") g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+          const data = `jsonDecode(${text(step.data)})`;
+          if (step.op === "select") {
+            const target = claimVariable(g.ctx, step.variableId ? getVariable(g.ctx.doc, step.variableId) : undefined, "A Supabase select", g.nodeId);
+            if (!target) break;
+            stmts.push(`final rows${n} = await ${table}.select()${filters};`, "if (!context.mounted) return;", `${writeState(target, `rows${n}`)};`);
+          } else if (step.op === "insert") stmts.push(`await ${table}.insert(${data});`);
+          else if (step.op === "update") stmts.push(`await ${table}.update(${data} as Map<String, dynamic>)${filters};`);
+          else stmts.push(`await ${table}.delete()${filters};`);
+        }
+        if (step.onError) {
+          emit("try {");
+          for (const line of stmts) out.push(`${pad(level + 1)}${line}`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else for (const line of stmts) emit(line);
+        guard = true;
         break;
       }
       case "parseJson": {
@@ -2450,21 +2494,25 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
   const errorId = doc.routing?.errorScreenId;
   const errorClass = errorId ? screenNames.get(errorId) : undefined;
   const persisted = hasPersistedState(doc);
+  const supabase = supabaseConnection(doc);
   const local = [
     "app.dart",
+    ...(supabase ? ["env.dart"] : []),
     ...(errorClass && errorId ? [relativeImport("lib/main.dart", ctx.screenPaths.get(errorId) ?? "")] : []),
     ...(persisted ? ["shared/state/persistence.dart"] : []),
   ].sort();
   const lines = [
     ...(errorClass ? ["import 'package:flutter/foundation.dart' show kReleaseMode;"] : []),
     `import '${MATERIAL_IMPORT}';`,
+    ...(supabase ? ["import 'package:supabase_flutter/supabase_flutter.dart';"] : []),
     "",
     ...local.map((i) => `import '${i}';`),
     "",
   ];
-  if (!persisted && !errorClass) lines.push("void main() => runApp(const App());");
+  if (!persisted && !errorClass && !supabase) lines.push("void main() => runApp(const App());");
   else {
-    lines.push(persisted ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    lines.push(persisted || supabase ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    if (supabase) lines.push(`  await Supabase.initialize(url: ${printExpr(dartString(supabase.baseUrl), 0, 0)}, publishableKey: Env.${supabaseEnvField(supabase)});`);
     if (persisted) lines.push("  await Persistence.load();");
     if (errorClass) lines.push("  // Release builds show the app's error screen instead of the red build-error widget.", `  if (kReleaseMode) ErrorWidget.builder = (FlutterErrorDetails details) => const ${errorClass}();`);
     lines.push("  runApp(const App());", "}");
@@ -2517,6 +2565,9 @@ function minFlutter(ctx: Ctx): string {
 /** Dart SDK shipped with a Flutter version (the pubspec constraint). */
 const DART_FOR_FLUTTER: [number, string][] = [[3.32, "3.8.0"], [3.27, "3.6.0"], [3.1, "3.0.0"]];
 
+/** Constraints for packages whose API the generated code depends on; the others are `any` unless the Packages panel pins a version. */
+const PACKAGE_CONSTRAINTS: Readonly<Record<string, string>> = { supabase_flutter: "^2.15.0" };
+
 function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: boolean, flutterMin: string, withState: boolean, extraPackages: readonly string[]): ExportFile {
   const declared = new Map(dependenciesOf(doc).map((d) => [d.name, d.version.trim()]));
   const sdk = DART_FOR_FLUTTER.find(([f]) => Number(flutterMin) >= f)?.[1] ?? "3.0.0";
@@ -2535,7 +2586,7 @@ function generatePubspec(doc: ProjectDocument, withRouter: boolean, hasAssets: b
     "    sdk: flutter",
     ...(withState ? ["  flutter_riverpod: ^3.0.0"] : []),
     ...(withRouter ? ["  go_router: ^14.6.0"] : []),
-    ...[...new Set([...declared.keys(), ...extraPackages])].sort().map((p) => `  ${p}: ${declared.get(p) ?? "any"}`),
+    ...[...new Set([...declared.keys(), ...extraPackages])].sort().map((p) => `  ${p}: ${declared.get(p) ?? PACKAGE_CONSTRAINTS[p] ?? "any"}`),
     "",
     "dev_dependencies:",
     "  flutter_test:",
@@ -2774,10 +2825,9 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const hasState = stateFiles.length > 0 || actionFiles.length > 0 || guardsOf(doc).length > 0; // guards live in a provider
   if (hasState) ctx.needsFlutter = Math.max(ctx.needsFlutter, 3.32);
   if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
-  if (connectionsOf(doc).length > 0) {
-    ctx.flowPackages.add("http");
-    files.push(...generateApiFiles(doc));
-  }
+  if (connectionsOf(doc).some((c) => c.kind !== "supabase")) ctx.flowPackages.add("http");
+  if (supabaseConnection(doc)) ctx.flowPackages.add("supabase_flutter");
+  files.push(...generateApiFiles(doc));
   if (ctx.usesJson) files.push(jsonUtilFile());
   if (ctx.usesSyncedText) files.push(syncedTextFile());
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
@@ -2851,7 +2901,9 @@ function readme(doc: ProjectDocument, names: ReturnType<typeof uniqueClassNames>
     hasAssets ? (project ? "Images are in `assets/images/` and registered in `pubspec.yaml`." : "Images use `assets/images/` (copy that folder and register it in `pubspec.yaml`: `flutter:` → `assets:` → `- assets/images/`).") : "",
     hasState ? "State variables are Riverpod providers in `lib/shared/state/app_state.dart` (and `features/<screen>/application/<screen>_state.dart` for screen-scope ones); wrap your app in `ProviderScope` (`App` in `lib/app.dart` already does)." : "",
     "Functions called by actions are in `features/<screen>/application/<screen>_actions.dart` (or `lib/shared/actions/shared_actions.dart` when several screens or components call them). Their bodies are written in the studio; functions without one are `// TODO` stubs.",
-    connectionsOf(doc).length > 0 ? `REST connections are in \`lib/api.dart\` (${connectionsOf(doc).map((c) => `\`${connectionClass(c)}\``).join(", ")}).${secretHeaders(doc).length > 0 ? ` Secret header values are read from \`--dart-define\` (\`lib/env.dart\`), never stored in the project: run with ${secretHeaders(doc).map((s) => `\`--dart-define=${s.key}=...\``).join(" ")}.` : ""}` : "",
+    ...(connectionsOf(doc).some((c) => c.kind !== "supabase") ? [`REST connections are in \`lib/api.dart\` (${connectionsOf(doc).filter((c) => c.kind !== "supabase").map((c) => `\`${connectionClass(c)}\``).join(", ")}).`] : []),
+    ...(supabaseConnection(doc) ? ["Supabase is initialised in `lib/main.dart` (`supabase_flutter`); the flow blocks use `Supabase.instance.client`."] : []),
+    ...(connectionSecrets(doc).length > 0 ? [`Secret values (header tokens, the Supabase anon key) are read from \`--dart-define\` (\`lib/env.dart\`), never stored in the project: run with ${connectionSecrets(doc).map((s) => `\`--dart-define=${s.key}=...\``).join(" ")}.`] : []),
     "",
   ].join("\n");
 }

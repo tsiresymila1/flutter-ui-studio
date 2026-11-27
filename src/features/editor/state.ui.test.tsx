@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addFunction, addVariable, setNodeProp } from "@/core/commands";
+import { addConnection, addFunction, addVariable, setNodeProp } from "@/core/commands";
 import { createSampleProject, functionsOf, locateNodeInProject, variablesOf } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
@@ -257,6 +257,19 @@ describe("Connections section", () => {
     expect(doc().connections?.[0].endpoints[0]).toMatchObject({ name: "getUser", method: "GET", path: "/users", inputs: [{ name: "limit", type: "string" }] });
 
     fireEvent.click(screen.getByLabelText("Remove connection api"));
+    expect(doc().connections).toBeUndefined();
+  });
+  it("shows a Supabase connection with the anon key kept in the browser only, and hides the Supabase type once there is one", () => {
+    act(() => void store().run((d) => addConnection(d, { name: "supabase", baseUrl: "https://abc.supabase.co", kind: "supabase" })));
+    render(<StatePanel />);
+    expect(screen.getByLabelText("Project URL of supabase")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Anon key of supabase"), { target: { value: "eyJ-secret" } });
+    expect(JSON.stringify(doc())).not.toContain("eyJ-secret");
+    expect(localStorage.getItem(`studio.secrets.${doc().id}`)).toContain("SUPABASE_ANON_KEY");
+    fireEvent.change(screen.getByLabelText("Project URL of supabase"), { target: { value: "https://xyz.supabase.co" } });
+    fireEvent.blur(screen.getByLabelText("Project URL of supabase"));
+    expect(doc().connections?.[0]).toMatchObject({ kind: "supabase", baseUrl: "https://xyz.supabase.co" });
+    fireEvent.click(screen.getByLabelText("Remove connection supabase"));
     expect(doc().connections).toBeUndefined();
   });
 });

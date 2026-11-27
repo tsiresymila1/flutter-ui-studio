@@ -7,6 +7,9 @@ import {
   createId,
   endpointInUse,
   getConnection,
+  supabaseInUse,
+  supabaseConnection,
+  type ConnectionKind,
   type ConnectionDefinition,
   type ConnectionHeader,
   type EndpointDefinition,
@@ -27,9 +30,10 @@ function change(doc: ProjectDocument, label: string, edit: (list: ConnectionDefi
   return problem ? fail("invalid-props", problem.message) : succeed(next, { label, ...(coalesceKey ? { coalesceKey } : {}) });
 }
 
-export function addConnection(doc: ProjectDocument, args: { name: string; baseUrl: string }): CommandResult {
+export function addConnection(doc: ProjectDocument, args: { name: string; baseUrl: string; kind?: ConnectionKind }): CommandResult {
   if (connectionsOf(doc).length >= CONNECTION_LIMIT) return fail("invalid-props", `At most ${CONNECTION_LIMIT} connections`);
-  const connection: ConnectionDefinition = { id: createId("connection"), name: args.name.trim(), baseUrl: args.baseUrl.trim().replace(/\/+$/, ""), headers: [], endpoints: [] };
+  if (args.kind === "supabase" && supabaseConnection(doc)) return fail("invalid-props", "A project has at most one Supabase connection");
+  const connection: ConnectionDefinition = { id: createId("connection"), name: args.name.trim(), ...(args.kind === "supabase" ? { kind: "supabase" as const } : {}), baseUrl: args.baseUrl.trim().replace(/\/+$/, ""), headers: [], endpoints: [] };
   return change(doc, "Add connection", (list) => void list.push(connection));
 }
 
@@ -47,7 +51,9 @@ export function updateConnection(doc: ProjectDocument, id: string, patch: { name
 
 export function removeConnection(doc: ProjectDocument, id: string): CommandResult {
   if (!getConnection(doc, id)) return fail("not-found", "Connection not found");
-  if (endpointInUse(doc, id)) return fail("in-use", "An endpoint block still uses this connection");
+  if (getConnection(doc, id)?.kind === "supabase") {
+    if (supabaseInUse(doc)) return fail("in-use", "A Supabase block still uses this connection");
+  } else if (endpointInUse(doc, id)) return fail("in-use", "An endpoint block still uses this connection");
   return change(doc, "Remove connection", (list) => void list.splice(0, list.length, ...list.filter((c) => c.id !== id)));
 }
 

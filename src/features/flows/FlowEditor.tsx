@@ -32,6 +32,7 @@ import {
   removeNode,
   updateBody,
   connectionsOf,
+  supabaseConnection,
   type ProjectDocument,
   type FlowAction,
   type FlowPort,
@@ -113,12 +114,12 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
       ALL_KINDS.map((kind) => ({
         kind,
         disabled:
-          (kind === "parseJson" || kind === "jsonGet") && !variables.some((v) => v.type === "json") ? "Create a JSON variable in the Logic tab first" : kind === "jsonGet" && !variables.some((v) => v.type !== "json") ? "Create a text, number or yes/no variable to fill first" : kind === "update" && variables.filter((v) => v.type !== "json").length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : kind === "endpoint" && !firstEndpoint(doc) ? "Add a connection with an endpoint in the Logic tab first" : undefined,
+          (kind === "parseJson" || kind === "jsonGet") && !variables.some((v) => v.type === "json") ? "Create a JSON variable in the Logic tab first" : kind === "jsonGet" && !variables.some((v) => v.type !== "json") ? "Create a text, number or yes/no variable to fill first" : kind === "update" && variables.filter((v) => v.type !== "json").length === 0 ? "Create a variable in the Logic tab first" : kind === "navigate" && doc.screens.length === 0 ? "No screen to go to" : kind === "endpoint" && !firstEndpoint(doc) ? "Add a connection with an endpoint in the Logic tab first" : (kind === "supabaseAuth" || kind === "supabaseTable") && !supabaseConnection(doc) ? "Add a Supabase connection in the Logic tab first" : kind === "supabaseTable" && !variables.some((v) => v.type === "json") ? "Create a JSON variable in the Logic tab first" : undefined,
       })),
     [variables, doc],
   );
 
-  const bodyFor = useCallback((kind: NodeKind): NodeBody | null => defaultBody(kind, { variableId: variables.find((v) => v.type !== "json")?.id, screenId: doc.screens[0]?.id, jsonVariableId: variables.find((v) => v.type === "json")?.id, scalarVariableId: variables.find((v) => v.type !== "json")?.id, endpoint: firstEndpoint(doc) }), [variables, doc]);
+  const bodyFor = useCallback((kind: NodeKind): NodeBody | null => defaultBody(kind, { variableId: variables.find((v) => v.type !== "json")?.id, screenId: doc.screens[0]?.id, jsonVariableId: variables.find((v) => v.type === "json")?.id, scalarVariableId: variables.find((v) => v.type !== "json")?.id, endpoint: firstEndpoint(doc), hasSupabase: supabaseConnection(doc) !== undefined }), [variables, doc]);
 
   const free = (id: string, ports: FlowPort[]) => ports.filter((p) => !flow.edges.some((e) => e.from === id && e.port === p));
 

@@ -111,7 +111,7 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
   else if (isRecord(value)) {
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
     if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
-    if ((value.type === "parseJson" || value.type === "jsonGet") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
+    if ((value.type === "parseJson" || value.type === "jsonGet" || value.type === "supabaseTable") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
     if (value.type === "jsonGet" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
     // A `variable` operand: a call argument, a flow condition side, a value to write…
     if (value.type === "variable" && typeof value.variableId === "string") out.push({ kind: "arg", variableId: value.variableId });

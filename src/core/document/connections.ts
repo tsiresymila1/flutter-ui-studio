@@ -13,7 +13,12 @@ export type EndpointInputType = (typeof ENDPOINT_INPUT_TYPES)[number];
 export type EndpointInput = { name: string; type: EndpointInputType };
 /** Path `{name}`s are replaced by the input; the other inputs go to the query (GET, DELETE) or to a JSON body (POST, PUT, PATCH). */
 export type EndpointDefinition = { id: string; name: string; method: HttpMethod; path: string; inputs: EndpointInput[] };
-export type ConnectionDefinition = { id: string; name: string; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
+/**
+ * `kind` unset = REST. `"supabase"`: `baseUrl` is the (public) project URL, there are no headers or endpoints, and the anon key is a secret
+ * read from `--dart-define` (see `supabaseEnvKey`); the project has at most one.
+ */
+export type ConnectionKind = "rest" | "supabase";
+export type ConnectionDefinition = { id: string; name: string; kind?: "supabase"; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
 
 export const CONNECTION_LIMIT = 10;
 export const HEADER_LIMIT = 10;
@@ -42,6 +47,7 @@ const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNam
 export const connectionSchema = z.strictObject({
   id: z.string().min(1),
   name: functionNameSchema,
+  kind: z.literal("supabase").optional(),
   baseUrl: z.string(),
   headers: z.array(headerSchema).max(HEADER_LIMIT),
   endpoints: z.array(endpointSchema).max(ENDPOINT_LIMIT),
@@ -58,14 +64,30 @@ const headerWord = (name: string): string => name.split("-").map((w) => (w ? w[0
 export const headerEnvKey = (connection: ConnectionDefinition, header: ConnectionHeader): string => `${connection.name.replace(/([a-z0-9])([A-Z])/g, "$1_$2")}_${header.name.replace(/-/g, "_")}`.toUpperCase();
 export const headerEnvField = (connection: ConnectionDefinition, header: ConnectionHeader): string => `${connection.name}${headerWord(header.name)}`;
 
+/** The project's Supabase connection, if it has one. */
+export const supabaseConnection = (doc: ProjectDocument): ConnectionDefinition | undefined => connectionsOf(doc).find((c) => c.kind === "supabase");
+const snakeUpper = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase();
+/** The `--dart-define` key (`SUPABASE_ANON_KEY`) and the `Env` field (`supabaseAnonKey`) of the anon key of a Supabase connection. */
+export const supabaseEnvKey = (connection: ConnectionDefinition): string => `${snakeUpper(connection.name)}_ANON_KEY`;
+export const supabaseEnvField = (connection: ConnectionDefinition): string => `${connection.name}AnonKey`;
+
 export type SecretHeader = { key: string; field: string; connection: string; header: string };
 export const secretHeaders = (doc: ProjectDocument): SecretHeader[] =>
   connectionsOf(doc).flatMap((c) => c.headers.filter((h) => h.secret).map((h) => ({ key: headerEnvKey(c, h), field: headerEnvField(c, h), connection: c.name, header: h.name })));
+
+/** Every secret the generated app reads from `--dart-define`: secret headers of REST connections and the anon key of the Supabase one. */
+export type ConnectionSecret = { key: string; field: string; connection: string; label: string };
+export function connectionSecrets(doc: ProjectDocument): ConnectionSecret[] {
+  const out: ConnectionSecret[] = secretHeaders(doc).map((s) => ({ key: s.key, field: s.field, connection: s.connection, label: s.header }));
+  for (const c of connectionsOf(doc)) if (c.kind === "supabase") out.push({ key: supabaseEnvKey(c), field: supabaseEnvField(c), connection: c.name, label: "anon key" });
+  return out;
+}
 
 /** Why this connection (alone) is not valid, or `null`. Names are checked for uniqueness in `connectionProblems`. */
 export function connectionError(c: ConnectionDefinition): string | null {
   const bad = baseUrlError(c.baseUrl);
   if (bad) return `Connection "${c.name}": ${bad}`;
+  if (c.kind === "supabase" && (c.headers.length > 0 || c.endpoints.length > 0)) return `Connection "${c.name}": a Supabase connection has no headers or endpoints`;
   const headers = new Set<string>();
   for (const h of c.headers) {
     const hb = headerNameError(h.name);
@@ -110,9 +132,10 @@ export function connectionProblems(doc: ProjectDocument): { path: string; messag
     const bad = connectionError(c);
     if (bad) out.push({ path: `connections[${i}]`, message: bad });
   });
+  if (connectionsOf(doc).filter((c) => c.kind === "supabase").length > 1) out.push({ path: "connections", message: "A project has at most one Supabase connection" });
   const keys = new Set<string>();
-  for (const s of secretHeaders(doc)) {
-    if (keys.has(s.key)) out.push({ path: "connections", message: `two secret headers map to the same key ${s.key}` });
+  for (const s of connectionSecrets(doc)) {
+    if (keys.has(s.key)) out.push({ path: "connections", message: `two secrets map to the same key ${s.key}` });
     keys.add(s.key);
   }
   return out;
@@ -125,6 +148,17 @@ export function endpointInUse(doc: ProjectDocument, connectionId: string, endpoi
     if (Array.isArray(v)) return v.some(scan);
     if (!isRecord(v)) return false;
     if (v.type === "endpoint" && v.connectionId === connectionId && (endpointId === undefined || v.endpointId === endpointId)) return true;
+    return Object.values(v).some(scan);
+  };
+  return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);
+}
+
+/** Whether a Supabase block (sign in/up/out, table operation) of the project needs the Supabase connection. */
+export function supabaseInUse(doc: ProjectDocument): boolean {
+  const scan = (v: unknown): boolean => {
+    if (Array.isArray(v)) return v.some(scan);
+    if (!isRecord(v)) return false;
+    if (v.type === "supabaseAuth" || v.type === "supabaseTable") return true;
     return Object.values(v).some(scan);
   };
   return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);

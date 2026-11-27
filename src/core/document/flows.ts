@@ -1,7 +1,7 @@
 import { getVariable, type ScalarType, type StateVariableType, type UseOwner } from "./state";
 
-import { getConnection, getEndpoint, type EndpointInputType } from "./connections";
-import { flowStructure, type AnyFlow } from "./flow-model";
+import { getConnection, getEndpoint, supabaseConnection, type EndpointInputType } from "./connections";
+import { flowStructure, supabaseNameError, type AnyFlow } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
@@ -49,13 +49,13 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
-    if (step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "parseJson") walkSteps(step.onError ?? [], visit);
+    if (step.type === "call" || step.type === "http" || step.type === "endpoint" || step.type === "supabaseAuth" || step.type === "supabaseTable" || step.type === "parseJson") walkSteps(step.onError ?? [], visit);
     if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
   }
 }
 
 /** Blocks that always await (the widget may be gone afterwards). */
-const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "storage", "openUrl", "copy", "share"]);
+const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "supabaseAuth", "supabaseTable", "storage", "openUrl", "copy", "share"]);
 export const isAsyncBlock = (type: string): boolean => ASYNC_BLOCKS.has(type);
 
 /** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */
@@ -217,6 +217,53 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (step.onError) sub(step.onError);
         if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, "string");
         if (step.status && !functionNameError(step.status.name)) scope.outputs.set(step.status.name, "int");
+        break;
+      }
+      case "supabaseAuth": {
+        if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
+        if (step.op === "signOut") {
+          if (step.email || step.password) fail("sign out takes no email or password");
+        } else {
+          for (const [label, operand] of [["email", step.email], ["password", step.password]] as const) {
+            if (!operand) {
+              fail(`${step.op}: the ${label} needs a value`);
+              continue;
+            }
+            const t = operandType(doc, operand, scope, ctx, errors);
+            if (t && t !== "string") fail(`the ${label} must be text, but it is a ${t}`);
+          }
+        }
+        if (step.onError) sub(step.onError);
+        break;
+      }
+      case "supabaseTable": {
+        if (!supabaseConnection(doc)) fail("add a Supabase connection in the Logic tab first");
+        const tableBad = supabaseNameError(step.table);
+        if (tableBad) fail(`table: ${tableBad}`);
+        const seen = new Set<string>();
+        for (const f of step.filters) {
+          const bad = supabaseNameError(f.column);
+          if (bad) fail(`filter: ${bad}`);
+          else if (seen.has(f.column)) fail(`the filter column "${f.column}" is listed twice`);
+          seen.add(f.column);
+          operandType(doc, f.value, scope, ctx, errors);
+        }
+        if (step.op === "insert" && step.filters.length > 0) fail("insert takes no filters");
+        if ((step.op === "update" || step.op === "delete") && step.filters.length === 0) fail(`${step.op} needs at least one filter, so it never touches the whole table`);
+        if (step.op === "select" || step.op === "delete") {
+          if (step.data) fail(`${step.op} takes no data`);
+        } else if (!step.data) fail(`${step.op} needs the data to write (JSON text)`);
+        else {
+          const t = operandType(doc, step.data, scope, ctx, errors);
+          if (t && t !== "string") fail(`the data must be JSON text, but it is a ${t}`);
+        }
+        if (step.op === "select") {
+          const target = step.variableId ? getVariable(doc, step.variableId) : undefined;
+          if (!step.variableId) fail("select needs a JSON variable to put the rows in");
+          else if (!target) fail("the variable to fill does not exist");
+          else if (target.type !== "json") fail(`"${target.name}" is ${target.type}, not a JSON variable`);
+        } else if (step.variableId) fail(`${step.op} takes no variable`);
+        if (step.onError) sub(step.onError);
         break;
       }
       case "parseJson": {

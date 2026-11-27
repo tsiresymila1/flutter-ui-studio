@@ -56,7 +56,7 @@ export function disconnect(flow: FlowAction, from: string, port: FlowPort): Flow
 }
 
 /** A fresh node body of `kind`, with values that are valid as they are. */
-export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
+export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string; hasSupabase?: boolean; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
   switch (kind) {
     case "update":
       return ctx.variableId ? { type: "update", variableId: ctx.variableId, op: "reset" } : null;
@@ -90,6 +90,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.endpoint
         ? { type: "endpoint", connectionId: ctx.endpoint.connectionId, endpointId: ctx.endpoint.endpointId, args: Object.fromEntries(ctx.endpoint.inputs.map((i) => [i.name, { type: "value", value: i.type === "number" ? 0 : i.type === "bool" ? false : "" } as const])), output: { name: "response" } }
         : null;
+    case "supabaseAuth":
+      return ctx.hasSupabase ? { type: "supabaseAuth", op: "signIn", email: { type: "value", value: "" }, password: { type: "value", value: "" } } : null;
+    case "supabaseTable":
+      return ctx.hasSupabase && ctx.jsonVariableId ? { type: "supabaseTable", op: "select", table: "todos", filters: [], variableId: ctx.jsonVariableId } : null;
     case "storage":
       return { type: "storage", op: "save", key: "key", value: { type: "value", value: "" }, secure: true };
     case "openUrl":

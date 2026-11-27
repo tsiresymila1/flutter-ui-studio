@@ -4,7 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { addConnection, addEndpoint, removeConnection, removeEndpoint, updateConnection, updateEndpoint } from "@/core/commands";
-import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
+import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
 import { loadSecrets, saveSecret } from "./connection-secrets";
 import { selectDoc, useEditorStore } from "./store";
 
@@ -132,6 +132,39 @@ function Endpoint({ connection, endpoint, apply }: { connection: ConnectionDefin
   );
 }
 
+/** A Supabase connection: the project URL (public) and the anon key, which is a secret kept in this browser and sent to Run only. */
+function SupabaseCard({ connection, projectId, apply }: { connection: ConnectionDefinition; projectId: string; apply: Apply }) {
+  const key = supabaseEnvKey(connection);
+  const [secrets, setSecrets] = useState(() => loadSecrets(projectId));
+  return (
+    <li aria-label={`Connection ${connection.name}`} className="grid gap-2 rounded border border-[var(--studio-border)] p-2">
+      <div className="flex items-center gap-1.5">
+        <CommitInput label={`Connection name ${connection.name}`} value={connection.name} className="flex-1" onCommit={(n) => apply((d) => updateConnection(d, connection.id, { name: n }))} />
+        <span className="shrink-0 rounded bg-[var(--studio-hover,transparent)] px-1.5 text-[11px] text-[var(--studio-muted)]">Supabase</span>
+        <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove connection ${connection.name}`} onClick={() => apply((d) => removeConnection(d, connection.id))}>
+          <Trash2 size={12} aria-hidden />
+        </button>
+      </div>
+      <CommitInput label={`Project URL of ${connection.name}`} value={connection.baseUrl} placeholder="https://xxxx.supabase.co" onCommit={(baseUrl) => apply((d) => updateConnection(d, connection.id, { baseUrl }))} />
+      <input
+        className="studio-input min-w-0 font-mono"
+        type="password"
+        autoComplete="off"
+        aria-label={`Anon key of ${connection.name}`}
+        placeholder="Anon key for Run (kept in this browser)"
+        value={secrets[key] ?? ""}
+        onChange={(e) => {
+          saveSecret(projectId, key, e.target.value);
+          setSecrets(loadSecrets(projectId));
+        }}
+      />
+      <p className="text-[11px] text-[var(--studio-muted)]">
+        The anon key is secret here: not saved in the project, read from <code>--dart-define={key}</code>. Use it in flows with the Supabase blocks (Network).
+      </p>
+    </li>
+  );
+}
+
 function Card({ connection, projectId, apply }: { connection: ConnectionDefinition; projectId: string; apply: Apply }) {
   const [name, setName] = useState("");
   const [method, setMethod] = useState<HttpMethod>("GET");
@@ -173,12 +206,15 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
   );
 }
 
-/** REST backends: base URL, headers (tokens as secrets) and named endpoints, called by the "Call endpoint" flow block. */
+const kindLabel = (k: ConnectionKind) => (k === "supabase" ? "Supabase" : "REST");
+
+/** Backends: REST (base URL, headers, named endpoints) and Supabase (project URL, anon key). */
 export function ConnectionsSection() {
   const doc = useEditorStore(selectDoc);
   const run = useEditorStore((s) => s.run);
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [kind, setKind] = useState<ConnectionKind>("rest");
   const [error, setError] = useState<string | null>(null);
   const apply: Apply = (fn) => {
     const result = run(fn);
@@ -186,31 +222,32 @@ export function ConnectionsSection() {
     return result.ok;
   };
   const connections = connectionsOf(doc);
+  const kinds: ConnectionKind[] = supabaseConnection(doc) ? ["rest"] : ["rest", "supabase"];
+  const current: ConnectionKind = kinds.includes(kind) ? kind : "rest";
   return (
     <section aria-label="Connections" className="mt-5">
       <h3 className="studio-section-title mb-2">Connections</h3>
       {connections.length === 0 && (
         <p className="mb-2 text-xs leading-relaxed text-[var(--studio-muted)]">
-          A REST backend: base URL, headers and named endpoints, called from a flow with <b>Call endpoint</b>. Tokens go in secret headers: they are never saved in the project.
+          A REST backend (base URL, headers and named endpoints, called from a flow with <b>Call endpoint</b>) or Supabase (sign in and table blocks). Tokens, API keys and the anon key are secrets: they are never saved in the project.
         </p>
       )}
       <ul className="mb-2 grid gap-2">
-        {connections.map((c) => (
-          <Card key={c.id} connection={c} projectId={doc.id} apply={apply} />
-        ))}
+        {connections.map((c) => (c.kind === "supabase" ? <SupabaseCard key={c.id} connection={c} projectId={doc.id} apply={apply} /> : <Card key={c.id} connection={c} projectId={doc.id} apply={apply} />))}
       </ul>
       <form
         className="flex items-center gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (apply((d) => addConnection(d, { name, baseUrl }))) {
+          if (apply((d) => addConnection(d, { name, baseUrl, kind: current }))) {
             setName("");
             setBaseUrl("");
           }
         }}
       >
-        <input className="studio-input w-24 shrink-0 font-mono" aria-label="Connection name" placeholder="api" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="studio-input min-w-0 flex-1 font-mono" aria-label="Base URL" placeholder="https://api.example.com/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+        <SimpleSelect label="Connection type" value={current} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} onValueChange={(k) => setKind(k as ConnectionKind)} />
+        <input className="studio-input w-24 shrink-0 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="studio-input min-w-0 flex-1 font-mono" aria-label={current === "supabase" ? "Project URL" : "Base URL"} placeholder={current === "supabase" ? "https://xxxx.supabase.co" : "https://api.example.com/v1"} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
         <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label="Add connection" disabled={name.trim() === "" || baseUrl.trim() === ""}>
           <Plus size={13} aria-hidden /> Add
         </button>

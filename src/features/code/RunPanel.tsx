@@ -7,7 +7,7 @@ import { useBrightness, useCanvasScheme } from "@/features/canvas/useScheme";
 import { SAFE_AREA } from "@/core/layout/constants";
 import { useEditorStore } from "@/features/editor/store";
 import { generateDart } from "@/core/codegen";
-import { secretHeaders, type ProjectDocument } from "@/core/document";
+import { connectionSecrets, type ProjectDocument } from "@/core/document";
 import { secretEnv } from "@/features/editor/connection-secrets";
 import { getAssetStore } from "@/features/projects/asset-service";
 import { blobToBase64 } from "@/shared/base64";
@@ -218,7 +218,7 @@ function Running({ doc, target, hidden, onClose, onForget }: { doc: ProjectDocum
     const current = docRef.current;
     const view = viewRef.current;
     sent.current = { doc: current, view: `${view.startScreenId}:${view.brightness}` };
-    const res = await fetch(target.base, { method: "POST", headers: { "Content-Type": "application/json", ...target.headers }, body: JSON.stringify({ projectId: current.id, files: await projectFiles(current, view), env: secretEnv(current.id, secretHeaders(current).map((s) => s.key)) }) });
+    const res = await fetch(target.base, { method: "POST", headers: { "Content-Type": "application/json", ...target.headers }, body: JSON.stringify({ projectId: current.id, files: await projectFiles(current, view), env: secretEnv(current.id, connectionSecrets(current).map((s) => s.key)) }) });
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     setProblem(res.ok ? null : (body.error ?? "Could not start"));
   };

@@ -59,3 +59,20 @@ describe("connection commands", () => {
     expect(doc.connections).toBeUndefined();
   });
 });
+
+describe("Supabase connections", () => {
+  it("adds one Supabase connection (no headers or endpoints), refuses a second, and keeps the anon key out of the document", () => {
+    let doc = ok(addConnection(createProject("S"), { name: "supabase", baseUrl: "https://abc.supabase.co/", kind: "supabase" }));
+    const id = connectionsOf(doc)[0].id;
+    expect(connectionsOf(doc)[0]).toMatchObject({ kind: "supabase", baseUrl: "https://abc.supabase.co", headers: [], endpoints: [] });
+    expect(validateInvariants(doc)).toEqual([]);
+    expect(parseProject(JSON.parse(JSON.stringify(doc))).ok).toBe(true);
+    expect(refused(addConnection(doc, { name: "second", baseUrl: "https://def.supabase.co", kind: "supabase" }))).toContain("at most one Supabase");
+    expect(refused(updateConnection(doc, id, { headers: [{ name: "X-Key", value: "1" }] }))).toContain("no headers or endpoints");
+    expect(refused(addEndpoint(doc, id, { name: "go", method: "GET", path: "/go" }))).toContain("no headers or endpoints");
+    expect(refused(updateConnection(doc, id, { baseUrl: "not a url" }))).toContain("http(s) address");
+    doc = ok(addConnection(doc, { name: "api", baseUrl: "https://api.test" }));
+    expect(connectionsOf(doc)).toHaveLength(2);
+    expect(ok(removeConnection(doc, id)).connections).toHaveLength(1);
+  });
+});
