@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSampleProject } from "@/core/document";
 import { useEditorStore } from "@/features/editor/store";
 import { AuthGate } from "./AuthGate";
+import { UserMenu } from "./UserMenu";
 import { GitHubDialog } from "./GitHubDialog";
 import { buildPushFiles } from "./push-files";
 
@@ -160,5 +161,41 @@ describe("push files", () => {
     expect(paths).toEqual(expect.arrayContaining(["pubspec.yaml", "lib/main.dart", ".studio/project.json"]));
     expect(paths.every((p) => p === "pubspec.yaml" || p === "README.md" || p === "flutter_ui_studio_manifest.json" || /^(lib|test|assets\/images|\.studio)\//.test(p))).toBe(true);
     expect(JSON.parse(plan.files.find((f) => f.path === ".studio/project.json")?.content ?? "{}")).toMatchObject({ schemaVersion: 1 });
+  });
+});
+
+describe("UserMenu", () => {
+  const withUser = (avatar = "") => mockFetch((u) => (u === "/api/auth/session" ? reply({ ...signedIn, user: { login: "octo", name: "Octo Cat", avatar } }) : undefined), (u) => (u === "/api/auth/logout" ? reply({ ok: true }) : undefined));
+
+  it("renders nothing when signed out", async () => {
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "optional", configured: true, user: null }) : undefined));
+    const { container } = render(<UserMenu />);
+    await act(async () => {});
+    expect(container.textContent).toBe("");
+  });
+
+  it("opens a menu with the profile link and asks before signing out", async () => {
+    const calls = withUser();
+    render(<UserMenu />);
+    fireEvent.click(await screen.findByRole("button", { name: /Account: octo/ }));
+    const profile = await screen.findByRole("menuitem", { name: /View GitHub profile/ });
+    expect(profile.getAttribute("href")).toBe("https://github.com/octo");
+    expect(profile.getAttribute("target")).toBe("_blank");
+    expect(profile.getAttribute("rel")).toContain("noopener");
+    expect(screen.getByText("@octo")).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Sign out/ }));
+    expect(await screen.findByText("Your projects stay in this browser.")).toBeTruthy();
+    expect(calls.some((c) => c.url === "/api/auth/logout")).toBe(false);
+  });
+
+  it("falls back to initials when the avatar fails", async () => {
+    withUser("https://example.test/a.png");
+    const { container } = render(<UserMenu />);
+    await screen.findByRole("button", { name: /Account: octo/ });
+    const img = container.querySelector("img");
+    expect(img).toBeTruthy();
+    fireEvent.error(img!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("Oc");
   });
 });

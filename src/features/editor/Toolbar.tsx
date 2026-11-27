@@ -16,12 +16,13 @@ import {
   Redo2,
   Undo2,
   Download,
+  Github,
   ZoomIn,
   ZoomOut,
   Keyboard,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { REOPEN_KEY } from "@/features/github/api";
+import { useEffect, useMemo, useState } from "react";
+import { REOPEN_KEY, loadLink, type GitHubLink } from "@/features/github/api";
 import { GitHubDialog } from "@/features/github/GitHubDialog";
 import { UserMenu } from "@/features/github/UserMenu";
 import { renameProject, setScreenSize } from "@/core/commands";
@@ -71,6 +72,26 @@ function SaveIndicator() {
         </button>
       )}
     </div>
+  );
+}
+
+/** Top-level GitHub entry: shows the repository this project pushes to, or just "GitHub" until it is linked. */
+function GitHubButton() {
+  const doc = useEditorStore(selectDoc);
+  const [open, setOpen] = useState(false);
+  const [closed, setClosed] = useState(0);
+  // Read again when the dialog closes: a push may have linked a repository.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const link: GitHubLink | null = useMemo(() => loadLink(doc.id), [doc.id, closed]);
+  const label = link ? `${link.repo} \u00b7 ${link.branch}` : "GitHub";
+  return (
+    <>
+      <button type="button" className="studio-btn studio-btn-border" aria-label={link ? `GitHub: ${label}` : "GitHub"} title={link ? `Linked to ${label}. Click to push.` : "Push this project to GitHub"} onClick={() => setOpen(true)}>
+        <Github size={13} aria-hidden />
+        <span className={link ? "hidden max-w-36 truncate xl:inline" : "hidden xl:inline"}>{label}</span>
+      </button>
+      <GitHubDialog open={open} onClose={() => { setOpen(false); setClosed((n) => n + 1); }} />
+    </>
   );
 }
 
@@ -253,6 +274,7 @@ export function Toolbar({
         </button>
         {runOpen && <RunPanel doc={doc} hidden={runHidden} onClose={() => { setRunOpen(false); setRunHidden(false); }} />}
         <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />
+        <GitHubButton />
         <ExportMenu />
         <UserMenu />
       </div>

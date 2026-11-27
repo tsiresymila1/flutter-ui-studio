@@ -939,7 +939,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           </div>
         );
       }
-      const accent = "#7c6cf0";
+      const accent = "#4da3ff";
       const values = def.props.filter((p) => p.type !== "widget");
       const slots = def.props.filter((p) => p.type === "widget");
       return (

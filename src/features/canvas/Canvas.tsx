@@ -353,7 +353,7 @@ export function Canvas() {
                 transform: `scale(${zoom})`,
                 transformOrigin: "0 0",
                 background: scheme.surface,
-                outline: "1px dashed #8b7cff",
+                outline: "1px dashed #4da3ff",
                 outlineOffset: 6,
                 display: "flex",
                 flexDirection: "column",
