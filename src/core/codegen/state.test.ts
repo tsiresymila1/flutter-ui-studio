@@ -175,3 +175,18 @@ describe("component-scope state", () => {
     expect(screenSrc).toContain("Counter()");
   });
 });
+
+describe("shared field variable warning", () => {
+  const writer = (variableId: string) => ({ type: "flow", steps: [{ type: "update", variableId, op: "set", value: { type: "event" } }] });
+  it("warns when two fields' change flows write the same variable, not when each has its own", () => {
+    let doc = createProject("P");
+    doc = ok(addVariable(doc, { name: "username", type: "string", initial: "" }));
+    doc = ok(addVariable(doc, { name: "password", type: "string", initial: "" }));
+    const shared = build(doc, [node("TextField", { onChanged: writer(idOf(doc, "password")) }), node("TextField", { onChanged: writer(idOf(doc, "password")) })]);
+    const warned = generateDart(shared, { project: true }).diagnostics.filter((d) => d.code === "codegen/shared-field-variable");
+    expect(warned).toHaveLength(1);
+    expect(warned[0].message).toContain('"password"');
+    const own = build(doc, [node("TextField", { onChanged: writer(idOf(doc, "username")) }), node("TextField", { onChanged: writer(idOf(doc, "password")) })]);
+    expect(generateDart(own, { project: true }).diagnostics.filter((d) => d.code === "codegen/shared-field-variable")).toEqual([]);
+  });
+});

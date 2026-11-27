@@ -11,6 +11,7 @@ import {
   conditionVariableIds,
   flowIsAsync,
   flowStructure,
+  walkSteps,
   flowToSteps,
   isLegacyFlow as isLegacy,
   FLOW_WHILE_MAX,
@@ -177,6 +178,8 @@ type Ctx = {
   usesForm: boolean;
   /** Some bound text field uses `SyncedText`: the project gets `lib/shared/widgets/synced_text.dart`. */
   usesSyncedText: boolean;
+  /** `${owner}\0${variableId}` → the field whose change flow writes that variable (to warn when two fields share one). */
+  eventWriters: Map<string, string>;
   /** Some file reads JSON paths: the project gets `lib/shared/utils/json_path.dart`. */
   usesJson: boolean;
   /** Packages flow blocks need (`http`, `shared_preferences`…): declared in the pubspec. */
@@ -225,6 +228,20 @@ type Ctx = {
 };
 
 const bindKey = (nodeId: string, path: string) => `${nodeId}\u0000${path}`;
+
+/** Two fields whose change flows both `set` the same variable from the typed text: the usual result of copy-pasting a field. */
+function warnSharedEventWriter(ctx: Ctx, nodeId: string, flow: Parameters<typeof flowStructure>[0]): void {
+  const written = new Set<string>();
+  walkSteps(flowStructure(flow).steps, (step) => {
+    if (step.type === "update" && step.op === "set" && step.value?.type === "event") written.add(step.variableId);
+  });
+  for (const variableId of written) {
+    const key = `${ctx.componentId ?? ctx.screenId}\u0000${variableId}`;
+    const other = ctx.eventWriters.get(key);
+    if (other === undefined) ctx.eventWriters.set(key, nodeId);
+    else if (other !== nodeId) diagnose(ctx, "warning", "codegen/shared-field-variable", `Two fields write the typed text into "${getVariable(ctx.doc, variableId)?.name ?? "the same variable"}": the last one typed wins and the other variable stays empty. Point each field's change flow at its own variable, or bind it with Value.`, nodeId);
+  }
+}
 
 function diagnose(ctx: Ctx, severity: Diagnostic["severity"], code: string, message: string, nodeId?: string): void {
   ctx.diagnostics.push({ severity, code, message, nodeId, screenId: ctx.componentId ?? ctx.screenId });
@@ -1611,6 +1628,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.filled) d.push(named("filled", raw("true")));
       if (p.fillColor) d.push(named("fillColor", v("fillColor", () => colorExpr(p.fillColor as ColorValue, ctx, node.id))));
       const variable = bound(p.valueVariable);
+      if (!variable && p.onChanged?.type === "flow") warnSharedEventWriter(ctx, node.id, p.onChanged);
       const args: DartArg[] = [];
       const rules = p.validation && (p.validation.required || p.validation.minLength || p.validation.email) ? p.validation : undefined;
       // A bound field follows its variable through a controller (`SyncedText`), so a flow that sets or clears the variable
@@ -2783,6 +2801,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     flowScope: null,
     usesForm: false,
     usesSyncedText: false,
+    eventWriters: new Map(),
     routes: routePaths(doc, names.screens),
     routerUsed: false,
     assetPaths: assetPaths(doc),
