@@ -23,7 +23,7 @@ You are implementing **Flutter UI Studio**, a visual-first Flutter interface des
 - Do not mutate project documents in-place outside the command/store layer.
 - Keep components accessible: keyboard support, visible focus, semantic labels.
 - Avoid giant components, premature abstraction, and unnecessary dependencies.
-- Do not add a backend, auth, Redis, or cloud sync unless the current task requires it.
+- Do not add a database, Redis, or cloud sync unless the current task requires it. The only server code is the GitHub integration (`src/server/github`, `src/app/api`), with no storage; keep any new server code small, validated with Zod, and free of secrets in responses.
 - Never commit secrets or real credentials. Update `.env.example` for new env vars.
 
 ## UI quality

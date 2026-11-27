@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSampleProject } from "@/core/document";
+import { useEditorStore } from "@/features/editor/store";
+import { AuthGate } from "./AuthGate";
+import { GitHubDialog } from "./GitHubDialog";
+import { buildPushFiles } from "./push-files";
+
+HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+};
+HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+};
+
+const store = () => useEditorStore.getState();
+const reply = (data: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status }));
+
+type Route = (url: string, init?: RequestInit) => Promise<Response> | undefined;
+function mockFetch(...routes: Route[]) {
+  const calls: { url: string; body?: unknown }[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    for (const route of routes) {
+      const r = route(url, init);
+      if (r) return r;
+    }
+    return reply({ error: `unexpected ${url}` }, 500);
+  });
+  return calls;
+}
+const signedIn = { mode: "optional", configured: true, user: { login: "octo", name: null, avatar: "" } };
+
+const memoryStorage = (): Storage => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), clear: () => m.clear(), key: () => null, length: 0 } as Storage;
+};
+
+beforeEach(() => {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+  vi.stubGlobal("localStorage", memoryStorage());
+  vi.stubGlobal("sessionStorage", memoryStorage());
+  act(() => store().loadProject(createSampleProject()));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Push to GitHub dialog", () => {
+  it("explains a missing server configuration", async () => {
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "optional", configured: false, user: null }) : undefined));
+    render(<GitHubDialog open onClose={() => {}} />);
+    expect(await screen.findByText(/GitHub is not set up on this server/)).toBeTruthy();
+  });
+
+  it("offers sign-in when configured but signed out", async () => {
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "optional", configured: true, user: null }) : undefined));
+    render(<GitHubDialog open onClose={() => {}} />);
+    const link = (await screen.findByText("Sign in with GitHub")) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/api/auth/github/login");
+    fireEvent.click(link);
+    expect(sessionStorage.getItem("studio-github-reopen")).toBe("1");
+  });
+
+  it("creates a repository and pushes the project, then remembers the link", async () => {
+    const calls = mockFetch(
+      (u) => (u === "/api/auth/session" ? reply(signedIn) : undefined),
+      (u) => (u === "/api/github/repos" && calls.at(-1)?.body === undefined ? reply({ repos: [] }) : undefined),
+      (u, init) => (u === "/api/github/repos" && init?.method === "POST" ? reply({ repo: { fullName: "octo/app", private: true, defaultBranch: "main" } }, 201) : undefined),
+      (u) => (u === "/api/github/push" ? reply({ commitSha: "abc", url: "https://github.com/octo/app/commit/abc", branch: "main", added: 5, changed: 0, removed: 0 }) : undefined),
+    );
+    render(<GitHubDialog open onClose={() => {}} />);
+    await screen.findByText(/Signed in as/);
+    const trigger = screen.getByLabelText("Repository");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("option", { name: /New repository/ }));
+    fireEvent.change(screen.getByLabelText("New repository name"), { target: { value: "app" } });
+    fireEvent.click(screen.getByRole("button", { name: "Push" }));
+    expect(await screen.findByText(/5 new, 0 changed, 0 removed/)).toBeTruthy();
+
+    const create = calls.find((c) => c.url === "/api/github/repos" && c.body !== undefined);
+    expect(create?.body).toEqual({ name: "app", private: true });
+    const push = calls.find((c) => c.url === "/api/github/push")?.body as { repo: string; branch: string; message: string; files: { path: string }[] };
+    expect(push).toMatchObject({ repo: "octo/app", branch: "main", message: "Update from Flutter UI Studio" });
+    expect(push.files.map((f) => f.path)).toEqual(expect.arrayContaining(["pubspec.yaml", "lib/main.dart", ".studio/project.json"]));
+    expect(JSON.parse(localStorage.getItem(`studio-github:${store().history.present.id}`) ?? "null")).toEqual({ repo: "octo/app", branch: "main" });
+  });
+
+  it("shows a GitHub error instead of failing silently", async () => {
+    mockFetch(
+      (u) => (u === "/api/auth/session" ? reply(signedIn) : undefined),
+      (u) => (u === "/api/github/repos" ? reply({ repos: [{ fullName: "octo/app", private: false, defaultBranch: "main" }] }) : undefined),
+      (u) => (u.startsWith("/api/github/branches") ? reply({ names: ["main"], defaultBranch: "main" }) : undefined),
+      (u) => (u === "/api/github/push" ? reply({ error: "Resource not accessible by integration" }, 403) : undefined),
+    );
+    localStorage.setItem(`studio-github:${store().history.present.id}`, JSON.stringify({ repo: "octo/app", branch: "main" }));
+    render(<GitHubDialog open onClose={() => {}} />);
+    const push = await screen.findByRole("button", { name: "Push" });
+    await waitFor(() => expect((push as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(push);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Resource not accessible/);
+  });
+});
+
+describe("AuthGate", () => {
+  it("lets the editor through unless sign-in is required and nobody is signed in", async () => {
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "optional", configured: false, user: null }) : undefined));
+    const { unmount } = render(<AuthGate>editor</AuthGate>);
+    expect(await screen.findByText("editor")).toBeTruthy();
+    unmount();
+
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "required", configured: true, user: null }) : undefined));
+    const gated = render(<AuthGate>editor</AuthGate>);
+    expect(await screen.findByText("Sign in with GitHub")).toBeTruthy();
+    expect(screen.queryByText("editor")).toBeNull();
+    gated.unmount();
+
+    mockFetch((u) => (u === "/api/auth/session" ? reply({ mode: "required", configured: true, user: { login: "o", name: null, avatar: "" } }) : undefined));
+    render(<AuthGate>editor</AuthGate>);
+    expect(await screen.findByText("editor")).toBeTruthy();
+  });
+
+  it("opens the editor when the session endpoint cannot be reached", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    render(<AuthGate>editor</AuthGate>);
+    expect(await screen.findByText("editor")).toBeTruthy();
+  });
+});
+
+describe("push files", () => {
+  it("contains the generated project, the document for the round trip and nothing outside a studio project", async () => {
+    const plan = await buildPushFiles(createSampleProject());
+    const paths = plan.files.map((f) => f.path);
+    expect(paths).toEqual(expect.arrayContaining(["pubspec.yaml", "lib/main.dart", ".studio/project.json"]));
+    expect(paths.every((p) => p === "pubspec.yaml" || p === "README.md" || p === "flutter_ui_studio_manifest.json" || /^(lib|test|assets\/images|\.studio)\//.test(p))).toBe(true);
+    expect(JSON.parse(plan.files.find((f) => f.path === ".studio/project.json")?.content ?? "{}")).toMatchObject({ schemaVersion: 1 });
+  });
+});

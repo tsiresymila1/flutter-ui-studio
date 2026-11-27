@@ -20,7 +20,9 @@ import {
   ZoomOut,
   Keyboard,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { REOPEN_KEY } from "@/features/github/api";
+import { GitHubDialog } from "@/features/github/GitHubDialog";
 import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
@@ -73,6 +75,9 @@ function SaveIndicator() {
 
 function ExportMenu() {
   const [open, setOpen] = useState(false);
+  // Back from GitHub's sign-in page: reopen the dialog where the user left it.
+  const [github, setGithub] = useState(() => sessionStorage.getItem(REOPEN_KEY) !== null);
+  useEffect(() => sessionStorage.removeItem(REOPEN_KEY), []);
   const doc = useEditorStore(selectDoc);
   const openBottom = useEditorStore((s) => s.openBottom);
   const notify = useEditorStore((s) => s.notify);
@@ -135,8 +140,13 @@ function ExportMenu() {
           >
             Project JSON (.flutter-ui-studio.json)
           </button>
+          <div className="my-1 border-t border-[var(--studio-border)]" role="separator" />
+          <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); setGithub(true); }}>
+            Push to GitHub…
+          </button>
         </PopoverContent>
       )}
+      <GitHubDialog open={github} onClose={() => setGithub(false)} />
     </Popover>
   );
 }

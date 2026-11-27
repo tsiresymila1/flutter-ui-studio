@@ -144,5 +144,16 @@ Ctrl/⌘+Z and Ctrl/⌘+Shift+Z, or the toolbar buttons (tooltips name the actio
 - **Projects ▸ Import JSON…** validates the file first. Invalid files list their errors and change nothing. A valid file is imported as a **new** project after you confirm; it never overwrites an existing one.
 - The bottom **Dart code** panel shows the generated code live; **Diagnostics** lists layout and export problems (click one to jump to the widget).
 
+## Pushing to GitHub
+
+**Export → Push to GitHub…** commits the generated Flutter project to a repository. One repository per project: the choice is remembered in this browser.
+1. **Sign in with GitHub** (the page goes to GitHub and comes back; the dialog reopens). The server keeps the token in an encrypted `httpOnly` cookie: the page never sees it. **Sign out** clears it.
+2. Pick a **repository** (or **＋ New repository…**: name, private or public; it starts with a first commit) and a **branch** (or **＋ New branch…**, created from the default branch).
+3. Type a commit message and press **Push**. One commit is created; the dialog shows how many files are new, changed and removed, with a link to the commit. Pushing again with no change says so and makes no commit.
+
+What a push owns: `lib/`, `test/`, `assets/images/`, `pubspec.yaml`, `README.md`, `flutter_ui_studio_manifest.json` and `.studio/`. They are made equal to the export (stale files there are removed). Everything else in the repository (the platform folders from `flutter create .`, `.github/`, your own files) is never touched, and the server refuses to write anywhere else. `.studio/project.json` is the project document, so the repository carries the design. (Opening a project back from GitHub is not built yet.)
+
+Set up (the person running the studio): create a GitHub **OAuth App** with the callback `<studio URL>/api/auth/github/callback` and set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `STUDIO_SESSION_SECRET` (see `.env.example`). Without them the dialog says GitHub is not set up. `STUDIO_AUTH=required` makes the studio ask for the sign-in before showing the editor (default `optional`: only needed to push). `GITHUB_SCOPE=public_repo` limits access to public repositories.
+
 ## Using the exported code
 Copy `lib/` into a Flutter project (Flutter 3.27+, Dart 3). Screens are `StatelessWidget`s wrapped in `Scaffold` + `SafeArea`. Button handlers are empty `() {}` stubs.

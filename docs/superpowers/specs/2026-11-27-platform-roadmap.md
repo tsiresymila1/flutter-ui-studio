@@ -28,7 +28,7 @@ Today: functions with Dart bodies (per feature, imports allowed). Next:
 - Risk: arbitrary Dart can break the build; diagnostics come from `flutter analyze` through Run (surface compile errors in the panel, see Phase E).
 - Size: 3 to 4 days.
 
-## Phase C: GitHub (needs a small server, still local-first)
+## Phase C: GitHub (needs a small server, still local-first) — *push done; open-from-GitHub and the PR option not yet*
 Goal: sign in with GitHub, choose a repository and **branch**, press **Push** to commit the generated project, optionally open a pull request.
 - **No user database.** "Authentication" = GitHub sign-in only; the studio keeps projects in the browser as now. The token lives in an encrypted httpOnly cookie. Cloud sync of projects is a later, separate decision.
 - **Push** uses the GitHub Git Data API (blobs → tree → commit → update ref), so no `git` binary: text files and images (base64), stale files removed with a tree that deletes them, one commit per push with a message you type. Branch picker (existing / create from another), repo picker (existing / create).

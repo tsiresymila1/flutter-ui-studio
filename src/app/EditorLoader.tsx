@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { AuthGate } from "@/features/github/AuthGate";
 
 /** The editor is browser-only (IndexedDB, random IDs), so it is never server-rendered. */
 const EditorShell = dynamic(() => import("@/features/editor/EditorShell").then((m) => m.EditorShell), {
@@ -13,5 +14,9 @@ const EditorShell = dynamic(() => import("@/features/editor/EditorShell").then((
 });
 
 export function EditorLoader() {
-  return <EditorShell />;
+  return (
+    <AuthGate>
+      <EditorShell />
+    </AuthGate>
+  );
 }

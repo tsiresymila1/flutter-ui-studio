@@ -1,0 +1,250 @@
+"use client";
+
+import { ExternalLink, LogOut, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SimpleSelect } from "@/components/ui/select";
+import { selectDoc, useEditorStore } from "@/features/editor/store";
+import {
+  REOPEN_KEY,
+  createBranch,
+  createRepo,
+  getSession,
+  listBranches,
+  listRepos,
+  loadLink,
+  pushFiles,
+  saveLink,
+  signOut,
+  type PushOutcome,
+  type RepoInfo,
+  type SessionInfo,
+} from "./api";
+import { buildPushFiles } from "./push-files";
+
+const NEW = "__new__";
+
+/** One repository per project: choose (or create) the repository and branch, then push the generated project as one commit. */
+export function GitHubDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    if (!open && el.open) el.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="github-title"
+      className="m-auto w-[min(520px,96vw)] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60"
+      onClose={onClose}
+    >
+      {open && <Body onClose={onClose} />}
+    </dialog>
+  );
+}
+
+function Body({ onClose }: { onClose: () => void }) {
+  const doc = useEditorStore(selectDoc);
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [repos, setRepos] = useState<RepoInfo[]>([]);
+  const [fetched, setFetched] = useState<{ repo: string; names: string[]; defaultBranch: string } | null>(null);
+  const [repo, setRepo] = useState<string>("");
+  const [branch, setBranch] = useState<string>("");
+  const branches = fetched && fetched.repo === repo ? fetched : null;
+  const [newRepo, setNewRepo] = useState("");
+  const [isPrivate, setPrivate] = useState(true);
+  const [newBranch, setNewBranch] = useState("");
+  const [message, setMessage] = useState("Update from Flutter UI Studio");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<PushOutcome | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : "Something went wrong");
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const info = await getSession();
+        if (!live) return;
+        setSession(info);
+        if (!info.user) return;
+        const list = await listRepos();
+        if (!live) return;
+        setRepos(list);
+        const link = loadLink(doc.id);
+        if (link && list.some((r) => r.fullName === link.repo)) {
+          setRepo(link.repo);
+          setBranch(link.branch);
+        }
+      } catch (e) {
+        if (live) fail(e);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [doc.id]);
+
+  useEffect(() => {
+    if (!repo || repo === NEW) return;
+    let live = true;
+    listBranches(repo)
+      .then((b) => {
+        if (!live) return;
+        setFetched({ repo, ...b });
+        setBranch((current) => (current === NEW || b.names.includes(current) ? current : b.defaultBranch));
+      })
+      .catch((e) => live && fail(e));
+    return () => {
+      live = false;
+    };
+  }, [repo]);
+
+  const push = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setOutcome(null);
+    setWarning(null);
+    try {
+      let target = repo;
+      let targetBranch = branch;
+      if (repo === NEW) {
+        const created = await createRepo(newRepo.trim(), isPrivate);
+        target = created.fullName;
+        targetBranch = created.defaultBranch;
+        setRepos((r) => [created, ...r]);
+        setRepo(created.fullName);
+        setBranch(created.defaultBranch);
+      } else if (branch === NEW) {
+        await createBranch(repo, newBranch.trim(), branches?.defaultBranch ?? "main");
+        targetBranch = newBranch.trim();
+        setFetched((b) => (b ? { ...b, names: [...b.names, targetBranch] } : b));
+        setBranch(targetBranch);
+      }
+      const plan = await buildPushFiles(doc);
+      const notes = [plan.errors ? `${plan.errors} export error${plan.errors === 1 ? "" : "s"} (see Diagnostics): the code was pushed anyway.` : "", plan.missingAssets.length ? `Not pushed, the image data is gone from this browser: ${plan.missingAssets.join(", ")}.` : ""].filter(Boolean);
+      setWarning(notes.join(" ") || null);
+      setOutcome(await pushFiles(target, targetBranch, message.trim(), plan.files));
+      saveLink(doc.id, { repo: target, branch: targetBranch });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }, [repo, branch, newRepo, isPrivate, newBranch, message, branches, doc]);
+
+  const ready = !busy && message.trim() !== "" && (repo === NEW ? newRepo.trim() !== "" : repo !== "" && (branch === NEW ? newBranch.trim() !== "" : branch !== ""));
+  const repoOptions = [{ value: NEW, label: "＋ New repository…" }, ...repos.map((r) => ({ value: r.fullName, label: `${r.fullName}${r.private ? " · private" : ""}` }))];
+  const branchOptions = [{ value: NEW, label: "＋ New branch…" }, ...(branches?.names ?? []).map((n) => ({ value: n, label: n }))];
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 whitespace-normal p-4 text-xs [overflow-wrap:anywhere]">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="github-title" className="text-sm font-semibold">
+          Push to GitHub
+        </h2>
+        <button type="button" className="studio-btn studio-icon-btn" aria-label="Close" onClick={onClose}>
+          <X size={15} aria-hidden />
+        </button>
+      </div>
+
+      {!session && !error && <p role="status" className="text-[var(--studio-muted)]">Checking your GitHub connection…</p>}
+
+      {session && !session.configured && (
+        <p className="leading-relaxed text-[var(--studio-muted)]">
+          GitHub is not set up on this server. Create a GitHub OAuth App, then set <code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code> and <code>STUDIO_SESSION_SECRET</code> (see <code>.env.example</code>) and restart.
+        </p>
+      )}
+
+      {session?.configured && !session.user && (
+        <div className="grid gap-2">
+          <p className="leading-relaxed text-[var(--studio-muted)]">Sign in with GitHub to push this project to a repository. Your project stays here; only the generated Flutter files are sent when you press Push.</p>
+          {/* A plain link: the sign-in is a full-page redirect to GitHub and back. */}
+          <a className="studio-btn studio-btn-primary justify-self-start" href="/api/auth/github/login" onClick={() => sessionStorage.setItem(REOPEN_KEY, "1")}>
+            Sign in with GitHub
+          </a>
+        </div>
+      )}
+
+      {session?.user && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {session.user.avatar && <img src={session.user.avatar} alt="" width={20} height={20} className="rounded-full" />}
+              <span className="truncate">Signed in as <b>{session.user.login}</b></span>
+            </span>
+            <button
+              type="button"
+              className="studio-btn studio-btn-border"
+              onClick={() => void signOut().then(() => { setSession({ ...session, user: null }); setRepos([]); setRepo(""); })}
+            >
+              <LogOut size={12} aria-hidden /> Sign out
+            </button>
+          </div>
+
+          <div className="grid gap-1">
+            <span className="text-[var(--studio-muted)]">Repository (one per project)</span>
+            <SimpleSelect label="Repository" value={repo || undefined} options={repoOptions} placeholder="Choose a repository…" onValueChange={(v) => { setRepo(v); setBranch(""); setOutcome(null); }} />
+            {repo === NEW && (
+              <div className="grid gap-1.5">
+                <input className="studio-input font-mono" aria-label="New repository name" placeholder="my-flutter-app" value={newRepo} onChange={(e) => setNewRepo(e.target.value)} />
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private repository
+                </label>
+              </div>
+            )}
+          </div>
+
+          {repo !== "" && repo !== NEW && (
+            <div className="grid gap-1">
+              <span className="text-[var(--studio-muted)]">Branch</span>
+              <SimpleSelect label="Branch" value={branch || undefined} options={branchOptions} placeholder="Choose a branch…" onValueChange={(v) => { setBranch(v); setOutcome(null); }} />
+              {branch === NEW && (
+                <input className="studio-input font-mono" aria-label="New branch name" placeholder={`from ${branches?.defaultBranch ?? "main"}`} value={newBranch} onChange={(e) => setNewBranch(e.target.value)} />
+              )}
+            </div>
+          )}
+
+          <label className="grid gap-1">
+            <span className="text-[var(--studio-muted)]">Commit message</span>
+            <input className="studio-input" aria-label="Commit message" value={message} onChange={(e) => setMessage(e.target.value)} />
+          </label>
+          <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
+            One commit replaces <code>lib/</code>, <code>test/</code>, <code>assets/images/</code>, <code>pubspec.yaml</code>, <code>README.md</code> and <code>.studio/</code>. Anything else in the repository (platform folders, workflows) is left alone.
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button type="button" className="studio-btn studio-btn-primary" disabled={!ready} onClick={() => void push()}>
+              {busy ? "Pushing…" : "Push"}
+            </button>
+            {outcome && (
+              <p role="status" className="min-w-0 truncate">
+                {"unchanged" in outcome ? (
+                  "Nothing changed since the last push."
+                ) : (
+                  <>
+                    Pushed to <b>{outcome.branch}</b>: {outcome.added} new, {outcome.changed} changed, {outcome.removed} removed ·{" "}
+                    <a className="inline-flex items-center gap-1 underline" href={outcome.url} target="_blank" rel="noreferrer">
+                      View commit <ExternalLink size={11} aria-hidden />
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
+      {warning && <p className="text-[11px]" style={{ color: "var(--studio-warning, #d97706)" }}>{warning}</p>}
+      {error && (
+        <p role="alert" style={{ color: "var(--studio-danger)" }}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
