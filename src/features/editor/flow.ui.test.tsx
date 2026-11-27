@@ -178,6 +178,7 @@ describe("node form (Radix selects)", () => {
       { id: "v-rows", name: "rows", type: "json", initial: "null", scope: { type: "app" } },
       { id: "v-text", name: "email", type: "string", initial: "", scope: { type: "app" } },
       { id: "v-bool", name: "ready", type: "bool", initial: false, scope: { type: "app" } },
+      { id: "v-count", name: "index", type: "int", initial: 0, scope: { type: "app" } },
     ],
     streamKeys: ["todos", "events"],
   });
@@ -256,6 +257,10 @@ describe("node form (Radix selects)", () => {
       { type: "supabaseUser", emailInto: "v-text", signedInInto: "v-bool" },
       { type: "supabaseStream", key: "todos", table: "todos", filters: [], primaryKey: "id", variableId: "v-rows" },
       { type: "supabaseStreamStop", key: "todos" },
+      { type: "elseIf", condition: { type: "compare", left: { type: "value", value: "a" }, op: "eq", right: { type: "value", value: "a" } } },
+      { type: "forEach", listVariableId: "v-rows", itemVariableId: "v-rows" },
+      { type: "setMany", changes: [{ variableId: "v-text", op: "set", value: { type: "value", value: "x" } }] },
+      { type: "log", message: { type: "value", value: "hi" } },
     ];
     for (const body of bodies) {
       const { container } = sbForm(body, () => {});
@@ -305,5 +310,36 @@ describe("node form (Radix selects)", () => {
     sbForm({ type: "supabaseStreamStop", key: "todos" }, () => {});
     expect(screen.getByLabelText("Stream to stop")).toBeTruthy();
     pick(screen.getByLabelText("Stream to stop"), "events");
+  });
+
+  it("for-each form offers a different item variable and an integer index", () => {
+    let body: NodeBody = { type: "forEach", listVariableId: "v-rows", itemVariableId: "v-rows" };
+    const { rerender } = sbForm(body, (b) => (body = b));
+    expect(screen.getByLabelText("Item variable")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Max items"), { target: { value: "20" } });
+    expect(body).toMatchObject({ max: 20 });
+    rerender(<NodeForm body={body} ctx={sbCtx()} outputs={[]} onChange={(b) => (body = b)} />);
+    pick(screen.getByLabelText("Index variable"), "index");
+    expect(body).toMatchObject({ indexVariableId: "v-count" });
+  });
+
+  it("bulk-update form adds, edits and removes changes", () => {
+    let body: NodeBody = { type: "setMany", changes: [{ variableId: "v-text", op: "reset" }] };
+    const { rerender } = sbForm(body, (b) => (body = b));
+    fireEvent.click(screen.getByLabelText("Add a variable to update"));
+    expect(body).toMatchObject({ changes: [{ variableId: "v-text" }, { variableId: "v-bool", op: "reset" }] });
+    rerender(<NodeForm body={body} ctx={sbCtx()} outputs={[]} onChange={(b) => (body = b)} />);
+    expect(screen.getAllByLabelText("Operation 1")[0]).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Remove update 1"));
+    expect(body).toMatchObject({ changes: [{ variableId: "v-bool" }] });
+  });
+
+  it("else-if and log forms expose their condition and message", () => {
+    let body: NodeBody = { type: "elseIf", condition: { type: "compare", left: { type: "value", value: "a" }, op: "eq", right: { type: "value", value: "a" } } };
+    sbForm(body, (b) => (body = b));
+    expect(screen.getByLabelText("Condition left value")).toBeTruthy();
+    cleanup();
+    sbForm({ type: "log", message: { type: "value", value: "hi" } }, () => {});
+    expect(screen.getByLabelText("Message value")).toBeTruthy();
   });
 });

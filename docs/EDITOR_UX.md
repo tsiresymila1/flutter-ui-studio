@@ -55,3 +55,8 @@ Manual keyboard walkthrough (no mouse): Tab to the Widgets tab → arrow to a wi
 
 ## Narrow desktops (T020)
 Below ~1100px the inspector starts collapsed and below ~900px the left dock too; toolbar toggles reopen them as resizable panels (no overlap). Not verified in a real narrow viewport.
+
+## Flow editor palette (T021)
+The node palette and the `+` menu on a free port both have a search box. Groups (Logic, Data, Screen, Network, Supabase, Device) collapse and show how many nodes they contain. By default only nodes that can be added now are listed — a node needing a variable or a connection is hidden until "Show unavailable nodes" is pressed; its reason is then shown with the entry. Labels wrap instead of being truncated, and the hint stays pinned at the bottom. Below the desktop breakpoint the palette, canvas and settings stack vertically.
+
+To build `if / else if / else`, add an If, then an Else if on its ✗ port and chain more Else if nodes the same way; the last ✗ port can hold the final else. For each needs two JSON variables (the list and the current item), and offers an optional whole-number index. Update several variables keeps up to eight writes in one node; add a new write chooses a variable not already listed. Print to console shows an operand while previewing.

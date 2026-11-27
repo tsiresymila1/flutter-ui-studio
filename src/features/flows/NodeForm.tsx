@@ -14,7 +14,7 @@ import {
   type StateVariableType,
 } from "@/core/document";
 import {
-  HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS,
+  FLOW_REPEAT_MAX, SET_MANY_LIMIT, HAPTIC_KINDS, HTTP_METHODS, STORAGE_OPS,
   SUPABASE_AUTH_OPS, SUPABASE_FILTER_LIMIT, SUPABASE_FILTER_OPS, SUPABASE_OAUTH_PROVIDERS, SUPABASE_ORDER_LIMIT, SUPABASE_ROW_LIMIT, SUPABASE_STORAGE_OPS, SUPABASE_STREAM_FILTER_OPS, SUPABASE_TABLE_OPS,
   type SupabaseAuthOp, type SupabaseFilter, type SupabaseFilterOp, type SupabaseOAuthProvider, type SupabaseOrder, type SupabaseTableOp,
 } from "@/core/document";
@@ -36,14 +36,18 @@ export type FlowCtx = {
 
 export const KIND_LABEL: Record<NodeBody["type"], string> = {
   update: "Update variable",
+  setMany: "Update several variables",
   call: "Call function",
   if: "Condition (if / else)",
+  elseIf: "Else if",
+  forEach: "For each item",
   repeat: "Repeat",
   while: "While",
   navigate: "Navigate to screen",
   back: "Go back",
   snackbar: "Show snackbar",
   wait: "Wait",
+  log: "Print to console",
   terminate: "Stop the flow",
   dialog: "Show dialog",
   sheet: "Show bottom sheet",
@@ -97,10 +101,16 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       const v = body.value ? opText(body.value, ctx) : "";
       return body.op === "set" ? `${name} = ${v}` : body.op === "increment" ? `${name} + ${v || 1}` : body.op === "decrement" ? `${name} − ${v || 1}` : body.op === "toggle" ? `toggle ${name}` : `reset ${name}`;
     }
+    case "setMany":
+      return `${body.changes.map((c) => `${varName(ctx, c.variableId)} ${c.op === "set" ? "=" : c.op === "increment" ? "+=" : c.op === "decrement" ? "−=" : c.op === "toggle" ? "toggle" : "reset"}`).join(", ")}`;
     case "call":
       return `${body.name}(${(body.args ?? []).map((a) => opText(a, ctx)).join(", ")})${body.output ? ` → ${body.output.name}` : ""}${body.await ? " · await" : ""}`;
     case "if":
       return conditionText(body.condition, ctx);
+    case "elseIf":
+      return `else if ${conditionText(body.condition, ctx)}`;
+    case "forEach":
+      return `each of ${varName(ctx, body.listVariableId)} → ${varName(ctx, body.itemVariableId)}${body.indexVariableId ? ` (#${varName(ctx, body.indexVariableId)})` : ""}${body.max ? ` · max ${body.max}` : ""}`;
     case "repeat":
       return `${opText(body.count, ctx)} times`;
     case "while":
@@ -111,6 +121,8 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return `"${body.message}"`;
     case "wait":
       return `${body.ms} ms`;
+    case "log":
+      return opText(body.message, ctx);
     case "back":
       return "previous screen";
     case "terminate":
@@ -305,6 +317,62 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
         </div>
       );
     }
+    case "setMany": {
+      const setChange = (i: number, change: (typeof body.changes)[number]) => onChange({ ...body, changes: body.changes.map((c, j) => (j === i ? change : c)) });
+      return (
+        <div className="grid gap-3">
+          {body.changes.map((change, i) => {
+            const v = ctx.variables.find((x) => x.id === change.variableId);
+            return (
+              <div key={i} className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
+                <div className="flex items-center gap-1">
+                  <div className="min-w-0 flex-1">
+                    <SimpleSelect
+                      label={`Variable ${i + 1}`}
+                      value={change.variableId}
+                      options={[...ctx.variables.filter((x) => x.type !== "json").map((x) => ({ value: x.id, label: x.name })), ...(v ? [] : [{ value: change.variableId, label: "Unavailable variable" }])]}
+                      onValueChange={(variableId) => {
+                        const next = ctx.variables.find((x) => x.id === variableId);
+                        if (next) setChange(i, { variableId, op: "reset" });
+                      }}
+                    />
+                  </div>
+                  <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove update ${i + 1}`} onClick={() => onChange({ ...body, changes: body.changes.filter((_, j) => j !== i) })}>
+                    <Trash2 size={12} aria-hidden />
+                  </button>
+                </div>
+                <SimpleSelect
+                  label={`Operation ${i + 1}`}
+                  value={change.op}
+                  options={OPS_FOR(v?.type)}
+                  onValueChange={(op) => {
+                    const o = op as (typeof change.op);
+                    setChange(i, { ...change, op: o, ...(o === "set" && v ? { value: { type: "value", value: defaultInitial(v.type) } } : o === "increment" || o === "decrement" ? { value: { type: "value", value: 1 } } : { value: undefined }) });
+                  }}
+                />
+                {change.value && (
+                  <OperandEditor label={`Value ${i + 1}`} value={change.value} scope={scope} onChange={(value) => setChange(i, { ...change, value })} />
+                )}
+              </div>
+            );
+          })}
+          {body.changes.length < SET_MANY_LIMIT && (
+            <button
+              type="button"
+              className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
+              aria-label="Add a variable to update"
+              onClick={() => {
+                const first = ctx.variables.find((x) => x.type !== "json" && !body.changes.some((c) => c.variableId === x.id));
+                if (first) onChange({ ...body, changes: [...body.changes, { variableId: first.id, op: "reset" }] });
+              }}
+            >
+              <Plus size={12} aria-hidden /> Add a variable to update
+            </button>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Writes happen top to bottom in one step, up to {SET_MANY_LIMIT} variables. Only variables that fit the operation are offered.</p>
+        </div>
+      );
+    }
     case "call":
       return (
         <div className="grid gap-3">
@@ -367,6 +435,34 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <p className="text-[11px] text-[var(--studio-muted)]">✓ runs when true, ✗ when false, “next” runs after either.</p>
         </Field>
       );
+    case "elseIf":
+      return (
+        <Field label="Else if">
+          <ConditionEditor label="Condition" value={body.condition} scope={scope} onChange={(condition) => onChange({ ...body, condition })} />
+          <p className="text-[11px] text-[var(--studio-muted)]">Connect this to the ✗ port of an If (or another Else if). ✓ runs when this condition holds; the last ✗ can hold the final else.</p>
+        </Field>
+      );
+    case "forEach": {
+      const jsonVars = ctx.variables.filter((v) => v.type === "json");
+      const intVars = ctx.variables.filter((v) => v.type === "int");
+      return (
+        <div className="grid gap-3">
+          <Field label="List to walk (JSON variable)">
+            <SimpleSelect label="List variable" value={body.listVariableId} options={jsonVars.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(listVariableId) => onChange({ ...body, listVariableId, ...(listVariableId === body.itemVariableId ? { itemVariableId: jsonVars.find((v) => v.id !== listVariableId)?.id ?? "" } : {}) })} />
+          </Field>
+          <Field label="Current item (JSON variable)">
+            <SimpleSelect label="Item variable" value={body.itemVariableId} options={jsonVars.filter((v) => v.id !== body.listVariableId).map((v) => ({ value: v.id, label: v.name }))} onValueChange={(itemVariableId) => onChange({ ...body, itemVariableId })} />
+          </Field>
+          <Field label="Position (optional)">
+            <SimpleSelect label="Index variable" value={body.indexVariableId} placeholder="Don't save the position" options={intVars.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(id) => onChange({ ...body, indexVariableId: id || undefined })} />
+          </Field>
+          <Field label="Max items (optional)">
+            <input type="number" min={1} max={FLOW_REPEAT_MAX} className="studio-input h-7" aria-label="Max items" placeholder={`all (up to ${FLOW_REPEAT_MAX})`} value={body.max ?? ""} onChange={(e) => onChange({ ...body, max: e.target.value === "" ? undefined : Math.min(FLOW_REPEAT_MAX, Math.max(1, Math.round(Number(e.target.value)))) })} />
+          </Field>
+          <p className="text-[11px] text-[var(--studio-muted)]">The item variable is replaced on each turn; “body” runs once per item and “next” runs after the loop. Use Get from JSON to read a field out of the item.</p>
+        </div>
+      );
+    }
     case "while":
       return (
         <Field label="While">
@@ -421,6 +517,13 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
       return (
         <Field label="Wait (milliseconds)">
           <input type="number" min={1} max={60000} className="studio-input h-7" aria-label="Milliseconds" value={body.ms} onChange={(e) => e.target.value !== "" && onChange({ ...body, ms: Math.min(60000, Math.max(1, Math.round(Number(e.target.value)))) })} />
+        </Field>
+      );
+    case "log":
+      return (
+        <Field label="Message">
+          <OperandEditor label="Message" value={body.message} scope={scope} onChange={(message) => onChange({ ...body, message })} />
+          <p className="text-[11px] text-[var(--studio-muted)]">Prints the value to the console while the app runs. Use # to insert a variable or a result.</p>
         </Field>
       );
     case "dialog":

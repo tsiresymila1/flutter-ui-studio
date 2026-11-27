@@ -56,7 +56,7 @@ export function disconnect(flow: FlowAction, from: string, port: FlowPort): Flow
 }
 
 /** A fresh node body of `kind`, with values that are valid as they are. */
-export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; scalarVariableId?: string; textVariableId?: string; hasSupabase?: boolean; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
+export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId?: string; jsonVariableId?: string; jsonVariableIds?: string[]; scalarVariableId?: string; textVariableId?: string; hasSupabase?: boolean; endpoint?: { connectionId: string; endpointId: string; inputs: readonly { name: string; type: "string" | "number" | "bool" }[] } } = {}): NodeBody | null {
   switch (kind) {
     case "update":
       return ctx.variableId ? { type: "update", variableId: ctx.variableId, op: "reset" } : null;
@@ -64,6 +64,16 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return { type: "call", name: "myFunction" };
     case "if":
       return { type: "if", condition: { type: "compare", left: { type: "value", value: "" }, op: "eq", right: { type: "value", value: "" } } };
+    case "elseIf":
+      return { type: "elseIf", condition: { type: "compare", left: { type: "value", value: "" }, op: "eq", right: { type: "value", value: "" } } };
+    case "forEach": {
+      const ids = ctx.jsonVariableIds ?? (ctx.jsonVariableId ? [ctx.jsonVariableId] : []);
+      return ids.length >= 2 ? { type: "forEach", listVariableId: ids[0], itemVariableId: ids[1] } : null;
+    }
+    case "setMany":
+      return ctx.variableId ? { type: "setMany", changes: [{ variableId: ctx.variableId, op: "reset" }] } : null;
+    case "log":
+      return { type: "log", message: { type: "value", value: "Hello from the flow" } };
     case "repeat":
       return { type: "repeat", count: { type: "value", value: 3 } };
     case "while":

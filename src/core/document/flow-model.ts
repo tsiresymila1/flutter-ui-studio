@@ -44,6 +44,15 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
 export const UPDATE_OPS = ["set", "increment", "decrement", "toggle", "reset"] as const;
 export type UpdateOp = (typeof UPDATE_OPS)[number];
 
+/** An extra branch chained from an `if` (or another `elseIf`) `else` port. */
+export type ElseIfSpec = { condition: Condition };
+/** Iterates a JSON list variable, writing the current item (and an optional index) before running `body`. */
+export type ForEachSpec = { listVariableId: string; itemVariableId: string; indexVariableId?: string; max?: number };
+/** A batch of variable writes, equivalent to consecutive `update` steps. */
+export type SetManySpec = { changes: { variableId: string; op: UpdateOp; value?: Operand }[] };
+/** Prints a value to the console while previewing the app. */
+export type LogSpec = { message: Operand };
+
 /* -------------------------------------------------- UI, network, device blocks */
 
 export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -207,6 +216,17 @@ const leafSchemas = [
   z.strictObject({ type: z.literal("jsonGet"), variableId: z.string().min(1), path: z.union([z.literal(""), jsonPathSchema]), into: z.string().min(1) }),
 ] as const;
 const parseJsonShape = { source: operandSchema, variableId: z.string().min(1) };
+export const SET_MANY_LIMIT = 8;
+const changeShape = z.strictObject({ variableId: z.string().min(1), op: z.enum(UPDATE_OPS), value: operandSchema.optional() });
+const setManyShape = { changes: z.array(changeShape).min(1).max(SET_MANY_LIMIT) };
+const elseIfShape = { condition: conditionSchema };
+const forEachShape = {
+  listVariableId: z.string().min(1),
+  itemVariableId: z.string().min(1),
+  indexVariableId: z.string().min(1).optional(),
+  max: z.number().int().min(1).max(FLOW_REPEAT_MAX).optional(),
+};
+const logShape = { message: operandSchema };
 
 /* ------------------------------------------------------- structured steps */
 
@@ -215,12 +235,16 @@ export type Step =
   | { type: "navigate"; screenId: string; mode: "push" | "replace"; params?: Record<string, string> }
   | { type: "back" }
   | { type: "update"; variableId: string; op: UpdateOp; value?: Operand }
+  | ({ type: "setMany" } & SetManySpec)
   | { type: "call"; name: string; args?: Operand[]; output?: { name: string; type: FlowValueType }; await?: boolean; onError?: Step[] }
   | { type: "if"; condition: Condition; then: Step[]; else?: Step[] }
+  | ({ type: "elseIf" } & ElseIfSpec & { then: Step[]; else?: Step[] })
+  | ({ type: "forEach" } & ForEachSpec & { body: Step[] })
   | { type: "repeat"; count: Operand; body: Step[] }
   | { type: "while"; condition: Condition; body: Step[] }
   | { type: "snackbar"; message: string }
   | { type: "wait"; ms: number }
+  | ({ type: "log" } & LogSpec)
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec & { then: Step[]; else?: Step[] })
   /** Runs the screen's field validators; `then` = every field is valid, `else` = at least one is not. */
@@ -244,6 +268,7 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("navigate"), screenId: z.string().min(1), mode: z.enum(["push", "replace"]), params: z.record(z.string(), z.string()).optional() }),
     z.strictObject({ type: z.literal("back") }),
     z.strictObject({ type: z.literal("update"), variableId: z.string().min(1), op: z.enum(UPDATE_OPS), value: operandSchema.optional() }),
+    z.strictObject({ type: z.literal("setMany"), ...setManyShape }),
     z.strictObject({
       type: z.literal("call"),
       name: functionNameSchema,
@@ -253,10 +278,13 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
       onError: stepsArray().optional(),
     }),
     z.strictObject({ type: z.literal("if"), condition: conditionSchema, then: stepsArray(), else: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("elseIf"), ...elseIfShape, then: stepsArray(), else: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("forEach"), ...forEachShape, body: stepsArray() }),
     z.strictObject({ type: z.literal("repeat"), count: operandSchema, body: stepsArray() }),
     z.strictObject({ type: z.literal("while"), condition: conditionSchema, body: stepsArray() }),
     z.strictObject({ type: z.literal("snackbar"), message: z.string().min(1).max(500) }),
     z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
+    z.strictObject({ type: z.literal("log"), ...logShape }),
     z.strictObject({ type: z.literal("terminate") }),
     z.strictObject({ type: z.literal("dialog"), ...dialogShape, then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
@@ -282,12 +310,16 @@ export type NodeBody =
   | { type: "navigate"; screenId: string; mode: "push" | "replace"; params?: Record<string, string> }
   | { type: "back" }
   | { type: "update"; variableId: string; op: UpdateOp; value?: Operand }
+  | ({ type: "setMany" } & SetManySpec)
   | { type: "call"; name: string; args?: Operand[]; output?: { name: string; type: FlowValueType }; await?: boolean }
   | { type: "if"; condition: Condition }
+  | ({ type: "elseIf" } & ElseIfSpec)
+  | ({ type: "forEach" } & ForEachSpec)
   | { type: "repeat"; count: Operand }
   | { type: "while"; condition: Condition }
   | { type: "snackbar"; message: string }
   | { type: "wait"; ms: number }
+  | ({ type: "log" } & LogSpec)
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec)
   | { type: "validateForm" }
@@ -309,6 +341,7 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("navigate"), screenId: z.string().min(1), mode: z.enum(["push", "replace"]), params: z.record(z.string(), z.string()).optional() }),
   z.strictObject({ type: z.literal("back") }),
   z.strictObject({ type: z.literal("update"), variableId: z.string().min(1), op: z.enum(UPDATE_OPS), value: operandSchema.optional() }),
+  z.strictObject({ type: z.literal("setMany"), ...setManyShape }),
   z.strictObject({
     type: z.literal("call"),
     name: functionNameSchema,
@@ -317,10 +350,13 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
     await: z.boolean().optional(),
   }),
   z.strictObject({ type: z.literal("if"), condition: conditionSchema }),
+  z.strictObject({ type: z.literal("elseIf"), ...elseIfShape }),
+  z.strictObject({ type: z.literal("forEach"), ...forEachShape }),
   z.strictObject({ type: z.literal("repeat"), count: operandSchema }),
   z.strictObject({ type: z.literal("while"), condition: conditionSchema }),
   z.strictObject({ type: z.literal("snackbar"), message: z.string().min(1).max(500) }),
   z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
+  z.strictObject({ type: z.literal("log"), ...logShape }),
   z.strictObject({ type: z.literal("terminate") }),
   z.strictObject({ type: z.literal("dialog"), ...dialogShape }),
   z.strictObject({ type: z.literal("validateForm") }),
@@ -378,11 +414,13 @@ export function portsOf(body: NodeBody): FlowPort[] {
     case "terminate":
       return [];
     case "if":
+    case "elseIf":
     case "dialog":
     case "validateForm":
       return ["then", "else", "next"];
     case "repeat":
     case "while":
+    case "forEach":
       return ["body", "next"];
     case "call":
       return body.await ? ["next", "error"] : ["next"];
@@ -407,10 +445,13 @@ export type FlowStructure = {
 
 const withBranches = (body: NodeBody, branch: (port: FlowPort) => Step[] | undefined): Step => {
   switch (body.type) {
-    case "if": {
+    case "if":
+    case "elseIf": {
       const els = branch("else");
-      return { type: "if", condition: body.condition, then: branch("then") ?? [], ...(els ? { else: els } : {}) };
+      return { type: body.type, condition: body.condition, then: branch("then") ?? [], ...(els ? { else: els } : {}) };
     }
+    case "forEach":
+      return { ...body, body: branch("body") ?? [] };
     case "repeat":
       return { type: "repeat", count: body.count, body: branch("body") ?? [] };
     case "while":
@@ -488,6 +529,13 @@ const bodyOf = (step: Step): NodeBody => {
   switch (step.type) {
     case "if":
       return { type: "if", condition: step.condition };
+    case "elseIf":
+      return { type: "elseIf", condition: step.condition };
+    case "forEach": {
+      const { body: _b, ...rest } = step;
+      void _b;
+      return rest;
+    }
     case "repeat":
       return { type: "repeat", count: step.count };
     case "while":
@@ -529,7 +577,7 @@ export function stepsToFlow(steps: readonly Step[]): FlowAction {
       edges.push({ from: parent, port: parentPort, to: id });
       cursor += ROW_H;
       const branches: [FlowPort, readonly Step[] | undefined][] =
-        step.type === "if" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" ? [["body", step.body]] : step.type === "call" || hasErrorPort(step.type) ? [["error", (step as { onError?: Step[] }).onError]] : [];
+        step.type === "if" || step.type === "elseIf" || step.type === "dialog" || step.type === "validateForm" ? [["then", step.then], ["else", step.else]] : step.type === "repeat" || step.type === "while" || step.type === "forEach" ? [["body", step.body]] : step.type === "call" || hasErrorPort(step.type) ? [["error", (step as { onError?: Step[] }).onError]] : [];
       // Branches go to the right of the chain (first free column), so the straight link down to the continuation stays clear.
       let next = col + 1;
       let bottom = cursor;

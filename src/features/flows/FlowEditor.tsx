@@ -88,7 +88,8 @@ function disabledReason(kind: NodeKind, doc: ProjectDocument, variables: readonl
   if (kind === "parseJson" && !has("json")) return "Create a JSON variable in the Logic tab first";
   if (kind === "jsonGet" && !has("json")) return "Create a JSON variable in the Logic tab first";
   if (kind === "jsonGet" && !has("string") && !has("int") && !has("double") && !has("bool")) return "Create a text, number or yes/no variable to fill first";
-  if (kind === "update" && !variables.some((v) => v.type !== "json")) return "Create a variable in the Logic tab first";
+  if ((kind === "update" || kind === "setMany") && !variables.some((v) => v.type !== "json")) return "Create a variable in the Logic tab first";
+  if (kind === "forEach" && variables.filter((v) => v.type === "json").length < 2) return "Create two JSON variables in the Logic tab first";
   if (kind === "navigate" && doc.screens.length === 0) return "No screen to go to";
   if (kind === "endpoint" && !hasEndpoint) return "Add a connection with an endpoint in the Logic tab first";
   return undefined;
@@ -146,6 +147,7 @@ function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flo
     variableId: variables.find((v) => v.type !== "json")?.id,
     screenId: doc.screens[0]?.id,
     jsonVariableId: variables.find((v) => v.type === "json")?.id,
+    jsonVariableIds: variables.filter((v) => v.type === "json").map((v) => v.id),
     scalarVariableId: variables.find((v) => v.type !== "json")?.id,
     textVariableId: variables.find((v) => v.type === "string")?.id,
     endpoint: firstEndpoint(doc),

@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { AppWindow, Braces, CircleStop, ClipboardCheck, CloudCog, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitFork, Globe, HardDrive, Link2, LogIn, Radio, Search, ServerCog, Table2, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, UserRound, Variable, Vibrate, type LucideIcon } from "lucide-react";
+import { AppWindow, Braces, CircleStop, ClipboardCheck, CloudCog, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitBranch, GitFork, Globe, HardDrive, Link2, ListChecks, ListPlus, LogIn, Radio, Search, ServerCog, Table2, Terminal, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, UserRound, Variable, Vibrate, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useState } from "react";
 import { portsOf, type FlowPort, type NodeBody, type NodeKind } from "@/core/document";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -9,14 +9,18 @@ import { KIND_LABEL, nodeSummary, type FlowCtx } from "./NodeForm";
 
 export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   update: Variable,
+  setMany: ListPlus,
   call: FunctionSquare,
   if: GitFork,
+  elseIf: GitBranch,
+  forEach: ListChecks,
   repeat: Repeat,
   while: RotateCw,
   navigate: Compass,
   back: ArrowLeftCircle,
   snackbar: MessageSquare,
   wait: Clock,
+  log: Terminal,
   terminate: Ban,
   dialog: AppWindow,
   sheet: PanelBottom,
@@ -42,8 +46,8 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
 
 /** The palette, by what the blocks do. Every kind appears once. */
 export const KIND_GROUPS: { title: string; kinds: NodeKind[] }[] = [
-  { title: "Logic", kinds: ["if", "repeat", "while", "wait", "terminate", "validateForm"] },
-  { title: "Data", kinds: ["update", "call", "storage", "parseJson", "jsonGet"] },
+  { title: "Logic", kinds: ["if", "elseIf", "repeat", "forEach", "while", "wait", "terminate", "validateForm", "log"] },
+  { title: "Data", kinds: ["update", "setMany", "call", "storage", "parseJson", "jsonGet"] },
   { title: "Screen", kinds: ["navigate", "back", "snackbar", "dialog", "sheet"] },
   { title: "Network", kinds: ["http", "endpoint"] },
   { title: "Supabase", kinds: ["supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "supabaseUser", "supabaseStream", "supabaseStreamStop"] },

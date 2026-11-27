@@ -991,6 +991,34 @@ function flowCondition(g: FlowGen, c: Condition, outputs: ReadonlyMap<string, Fl
 
 const pad = (level: number) => "  ".repeat(level);
 
+type BranchStep = Extract<Step, { type: "if" | "elseIf" }>;
+/**
+ * Dart statements for `if`, folding a leading chain of `elseIf` steps into real `else if` clauses.
+ * A standalone `elseIf` becomes a plain `if` (validation still checks its condition).
+ */
+function ifChain(g: FlowGen, step: BranchStep, level: number, outputs: Map<string, FlowType>, startGuard: boolean): { lines: string[]; guard: boolean } {
+  const out: string[] = [];
+  const indent = pad(level);
+  const emit = (node: BranchStep, keyword: "if" | "else if", closePrevious: boolean): boolean => {
+    out.push(`${indent}${closePrevious ? "} " : ""}${keyword} (${flowCondition(g, node.condition, outputs)}) {`);
+    const yes = flowSteps(g, node.then, level + 1, outputs, startGuard);
+    out.push(...yes.lines);
+    let after = yes.guard;
+    const otherwise = node.else;
+    if (otherwise && otherwise.length === 1 && otherwise[0].type === "elseIf") {
+      after = emit(otherwise[0], "else if", true) || after;
+    } else if (otherwise) {
+      out.push(`${indent}} else {`);
+      const no = flowSteps(g, otherwise, level + 1, outputs, startGuard);
+      out.push(...no.lines);
+      after = after || no.guard;
+    }
+    out.push(`${indent}}`);
+    return after;
+  };
+  return { lines: out, guard: emit(step, "if", false) };
+}
+
 /**
  * Dart statements of `steps`, indented `level` times. `outputs` are the call outputs visible so far (branches see a copy);
  * `guard` says an await ran just before (the widget may be gone), and is returned for what follows.
@@ -1061,19 +1089,40 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         if (keep) scope.set(keep.name, keep.type);
         break;
       }
-      case "if": {
-        emit(`if (${flowCondition(g, step.condition, scope)}) {`);
-        const then = flowSteps(g, step.then, level + 1, scope, guard);
-        out.push(...then.lines);
-        let after = then.guard;
-        if (step.else) {
-          emit("} else {");
-          const other = flowSteps(g, step.else, level + 1, scope, guard);
-          out.push(...other.lines);
-          after = after || other.guard;
-        }
-        emit("}");
-        guard = step.else ? after : guard || after;
+      case "if":
+      case "elseIf": {
+        const chain = ifChain(g, step, level, scope, guard);
+        out.push(...chain.lines);
+        guard = chain.guard;
+        break;
+      }
+      case "forEach": {
+        const list = getVariable(g.ctx.doc, step.listVariableId);
+        const item = getVariable(g.ctx.doc, step.itemVariableId);
+        const index = step.indexVariableId ? getVariable(g.ctx.doc, step.indexVariableId) : undefined;
+        if (!list || !item) break;
+        const n = ++g.seq;
+        const loopVar = `i${n}`;
+        const cap = Math.min(step.max ?? FLOW_REPEAT_MAX, FLOW_REPEAT_MAX);
+        out.push(`${pad(level)}final items${n} = (${readState(list, "read")} as List?) ?? const <Object?>[];`);
+        out.push(`${pad(level)}for (var ${loopVar} = 0; ${loopVar} < items${n}.length.clamp(0, ${cap}); ${loopVar}++) {`);
+        out.push(`${pad(level + 1)}${writeState(item, `items${n}[${loopVar}]`)};`);
+        if (index) out.push(`${pad(level + 1)}${writeState(index, loopVar)};`);
+        const inner = flowSteps(g, step.body, level + 1, scope, flowIsAsync(step.body) || guard);
+        out.push(...inner.lines);
+        out.push(`${pad(level)}}`);
+        guard = guard || inner.guard;
+        break;
+      }
+      case "setMany": {
+        const inner = flowSteps(g, step.changes.map((change): Step => ({ type: "update", ...change })), level, scope, guard);
+        out.push(...inner.lines);
+        guard = guard || inner.guard;
+        break;
+      }
+      case "log": {
+        g.ctx.flowImports.add("import 'package:flutter/foundation.dart';");
+        emit(`debugPrint(${asText(flowOperand(g, step.message, scope))});`);
         break;
       }
       case "repeat": {

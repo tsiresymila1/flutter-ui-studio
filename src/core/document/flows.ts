@@ -1,7 +1,7 @@
 import { getVariable, type ScalarType, type StateVariableType, type UseOwner } from "./state";
 
 import { getConnection, getEndpoint, supabaseConnection, type EndpointInputType } from "./connections";
-import { SUPABASE_STREAM_FILTER_OPS, flowStructure, hasErrorPort, supabaseNameError, type AnyFlow, type SupabaseFilter, type SupabaseOrder } from "./flow-model";
+import { SUPABASE_STREAM_FILTER_OPS, UPDATE_OPS, flowStructure, hasErrorPort, supabaseNameError, type AnyFlow, type SupabaseFilter, type SupabaseOrder } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
@@ -45,12 +45,12 @@ export function navigationTargets(value: unknown, out: string[] = []): string[] 
 export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): void {
   for (const step of steps) {
     visit(step);
-    if (step.type === "if" || step.type === "dialog" || step.type === "validateForm") {
+    if (step.type === "if" || step.type === "elseIf" || step.type === "dialog" || step.type === "validateForm") {
       walkSteps(step.then, visit);
       walkSteps(step.else ?? [], visit);
     }
     if (step.type === "call" || hasErrorPort(step.type)) walkSteps((step as { onError?: Step[] }).onError ?? [], visit);
-    if (step.type === "repeat" || step.type === "while") walkSteps(step.body, visit);
+    if (step.type === "repeat" || step.type === "while" || step.type === "forEach") walkSteps(step.body, visit);
   }
 }
 
@@ -160,6 +160,23 @@ function checkJsonTarget(doc: ProjectDocument, id: string | undefined, fail: (m:
   else if (target.type !== "json") fail(`"${target.name}" is ${target.type}, not a JSON variable`);
 }
 
+/** The type rules of an `update`, shared with `setMany` so both refuse the same writes. */
+function checkUpdate(doc: ProjectDocument, change: { variableId: string; op: (typeof UPDATE_OPS)[number]; value?: Operand }, scope: Scope, ctx: FlowContext, errors: string[], fail: (m: string) => void): void {
+  const v = getVariable(doc, change.variableId);
+  const t = change.value ? operandType(doc, change.value, scope, ctx, errors) : undefined;
+  if (!v) return fail("the variable to update does not exist");
+  if (change.op === "set") {
+    if (!change.value) fail(`set "${v.name}" needs a value`);
+    else if (t && !assignable(v.type, t)) fail(`cannot set ${v.type} "${v.name}" to a ${t}`);
+  } else if (change.op === "increment" || change.op === "decrement") {
+    if (!numeric(v.type)) fail(`${change.op} needs a number variable, but "${v.name}" is ${v.type}`);
+    else if (t && !assignable(v.type, t)) fail(`cannot ${change.op} ${v.type} "${v.name}" by a ${t}`);
+  } else if (change.op === "toggle") {
+    if (v.type !== "bool") fail(`toggle needs a yes/no variable, but "${v.name}" is ${v.type}`);
+    if (change.value) fail("toggle takes no value");
+  } else if (change.value) fail("reset takes no value");
+}
+
 function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, ctx: FlowContext, errors: string[]): boolean {
   const scope: Scope = { outputs: new Map(outer.outputs) };
   let terminated = false;
@@ -175,19 +192,12 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
     };
     switch (step.type) {
       case "update": {
-        const v = getVariable(doc, step.variableId);
-        const t = step.value ? operandType(doc, step.value, scope, ctx, errors) : undefined;
-        if (!v) break;
-        if (step.op === "set") {
-          if (!step.value) fail(`set "${v.name}" needs a value`);
-          else if (t && !assignable(v.type, t)) fail(`cannot set ${v.type} "${v.name}" to a ${t}`);
-        } else if (step.op === "increment" || step.op === "decrement") {
-          if (!numeric(v.type)) fail(`${step.op} needs a number variable, but "${v.name}" is ${v.type}`);
-          else if (t && !assignable(v.type, t)) fail(`cannot ${step.op} ${v.type} "${v.name}" by a ${t}`);
-        } else if (step.op === "toggle") {
-          if (v.type !== "bool") fail(`toggle needs a yes/no variable, but "${v.name}" is ${v.type}`);
-          if (step.value) fail("toggle takes no value");
-        } else if (step.value) fail("reset takes no value");
+        if (!getVariable(doc, step.variableId)) break;
+        checkUpdate(doc, step, scope, ctx, errors, fail);
+        break;
+      }
+      case "setMany": {
+        for (const change of step.changes) checkUpdate(doc, change, scope, ctx, errors, fail);
         break;
       }
       case "call": {
@@ -423,11 +433,30 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
       case "share":
         operandType(doc, step.text, scope, ctx, errors);
         break;
-      case "if": {
+      case "if":
+      case "elseIf": {
         checkCondition(doc, step.condition, scope, ctx, errors);
         const a = sub(step.then);
         const b = step.else ? sub(step.else) : false;
         if (a && b) terminated = true;
+        break;
+      }
+      case "forEach": {
+        const list = getVariable(doc, step.listVariableId);
+        const item = getVariable(doc, step.itemVariableId);
+        if (!list) fail("the list variable does not exist");
+        else if (list.type !== "json") fail(`"${list.name}" is ${list.type}, not a JSON variable`);
+        if (!item) fail("the item variable does not exist");
+        else if (item.type !== "json") fail(`"${item.name}" is ${item.type}, not a JSON variable`);
+        if (step.listVariableId === step.itemVariableId) fail("the item must go into a different JSON variable than the list");
+        const index = step.indexVariableId ? getVariable(doc, step.indexVariableId) : undefined;
+        if (step.indexVariableId && !index) fail("the index variable does not exist");
+        else if (index && index.type !== "int") fail(`"${index.name}" is ${index.type}: the index needs a whole-number variable`);
+        sub(step.body);
+        break;
+      }
+      case "log": {
+        operandType(doc, step.message, scope, ctx, errors);
         break;
       }
       case "repeat": {
@@ -493,7 +522,7 @@ export function scaffoldFlowError(doc: ProjectDocument, scaffold: unknown, owner
 }
 
 /** Steps an `onDispose` flow may use: they run synchronously and need neither a `BuildContext` nor an awaited result. */
-const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "call", "if", "repeat", "while", "terminate", "haptic", "jsonGet", "supabaseStreamStop"]);
+const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "setMany", "call", "if", "elseIf", "repeat", "while", "terminate", "haptic", "jsonGet", "log", "supabaseStreamStop"]);
 
 /**
  * `State.dispose()` cannot look anything up through `context` and cannot await: an `onDispose` flow may only use

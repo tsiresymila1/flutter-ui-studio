@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addScreen, addVariable, insertNode } from "@/core/commands";
-import { addNode, createProject, createWidgetNode, stepsToFlow, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
+import { addNode, createProject, createWidgetNode, flowErrors, stepsToFlow, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
 const ok = (r: unknown): ProjectDocument => {
@@ -188,5 +188,80 @@ describe("loops and graph flows", () => {
     expect(src).toContain("from graph");
     expect(src).not.toContain("context.pop()");
     expect(out.diagnostics.some((d) => d.code === "codegen/flow-orphans" && d.severity === "info")).toBe(true);
+  });
+});
+
+describe("flow control nodes", () => {
+  const cond = (text: string) => ({ type: "compare", left: { type: "value", value: text }, op: "eq", right: { type: "value", value: text } }) as const;
+  const withLists = () => {
+    let doc = vars();
+    doc = ok(addVariable(doc, { name: "rows", type: "json", initial: "[]" }));
+    doc = ok(addVariable(doc, { name: "item", type: "json", initial: "null" }));
+    doc = ok(addVariable(doc, { name: "idx", type: "int", initial: 0 }));
+    return doc;
+  };
+
+  it("exports if / else if / else as real Dart clauses", () => {
+    let doc = vars();
+    doc = put(doc, btn({
+      type: "if", condition: cond("first"),
+      then: [{ type: "snackbar", message: "one" }],
+      else: [{ type: "elseIf", condition: cond("second"), then: [{ type: "snackbar", message: "two" }], else: [{ type: "snackbar", message: "three" }] }],
+    }));
+    const src = home(doc);
+    expect(src).toContain("if ('first' == 'first') {");
+    expect(src).toContain("} else if ('second' == 'second') {");
+    expect(src).toContain("} else {");
+    expect(src.match(/else if/g)).toHaveLength(1);
+    expect(generateDart(doc).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports a standalone else-if as a plain if", () => {
+    let doc = vars();
+    doc = put(doc, btn({ type: "elseIf", condition: cond("only"), then: [{ type: "snackbar", message: "ok" }] }));
+    const src = home(doc);
+    expect(src).toContain("if ('only' == 'only') {");
+    expect(src).not.toContain("else if");
+  });
+
+  it("iterates a JSON list into an item variable with an index", () => {
+    let doc = withLists();
+    doc = put(doc, btn({
+      type: "forEach", listVariableId: idOf(doc, "rows"), itemVariableId: idOf(doc, "item"), indexVariableId: idOf(doc, "idx"), max: 5,
+      body: [{ type: "snackbar", message: "{{state.status}}" }],
+    }));
+    const src = home(doc);
+    expect(src).toContain("final items1 = (ref.read(rowsProvider) as List?) ?? const <Object?>[];");
+    expect(src).toContain("for (var i1 = 0; i1 < items1.length.clamp(0, 5); i1++) {");
+    expect(src).toContain("ref.read(itemProvider.notifier).set(items1[i1]);");
+    expect(src).toContain("ref.read(idxProvider.notifier).set(i1);");
+    expect(generateDart(doc).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports bulk updates and a debug log", () => {
+    let doc = vars();
+    doc = put(doc, btn(
+      { type: "setMany", changes: [{ variableId: idOf(doc, "status"), op: "set", value: { type: "value", value: "ok" } }, { variableId: idOf(doc, "count"), op: "increment" }] },
+      { type: "log", message: { type: "value", value: "hello" } },
+    ));
+    const src = home(doc);
+    expect(src).toContain("ref.read(statusProvider.notifier).set('ok');");
+    expect(src).toContain("ref.read(countProvider.notifier).set(ref.read(countProvider) + 1);");
+    expect(src).toContain("import 'package:flutter/foundation.dart';");
+    expect(src).toContain("debugPrint('hello');");
+    expect(generateDart(doc).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("validates loops, bulk writes and logs", () => {
+    const doc = withLists();
+    const rows = idOf(doc, "rows"), item = idOf(doc, "item"), status = idOf(doc, "status"), count = idOf(doc, "count");
+    const err = (step: Step) => flowErrors(doc, flow(step), { owner: { screenId: doc.screens[0].id }, event: "none" });
+    expect(err({ type: "forEach", listVariableId: rows, itemVariableId: item, body: [] })).toEqual([]);
+    expect(err({ type: "forEach", listVariableId: rows, itemVariableId: rows, body: [] })[0]).toContain("different JSON variable");
+    expect(err({ type: "forEach", listVariableId: status, itemVariableId: item, body: [] })[0]).toContain("not a JSON variable");
+    expect(err({ type: "forEach", listVariableId: rows, itemVariableId: item, indexVariableId: status, body: [] })[0]).toContain("whole-number variable");
+    expect(err({ type: "setMany", changes: [{ variableId: status, op: "set", value: { type: "value", value: 5 } }] })[0]).toContain("cannot set string");
+    expect(err({ type: "setMany", changes: [{ variableId: count, op: "set" }] })[0]).toContain("needs a value");
+    expect(err({ type: "log", message: { type: "value", value: "hi" } })).toEqual([]);
   });
 });

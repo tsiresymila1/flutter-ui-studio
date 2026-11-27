@@ -123,6 +123,11 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
   else if (isRecord(value)) {
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
     if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
+    if (value.type === "setMany" && Array.isArray(value.changes)) for (const change of value.changes) actionVariableUses({ ...(isRecord(change) ? change : {}), type: "update" }, out);
+    if (value.type === "forEach") {
+      for (const key of ["listVariableId", "itemVariableId"]) if (typeof value[key] === "string") out.push({ kind: "json", variableId: value[key] as string });
+      if (typeof value.indexVariableId === "string") out.push({ kind: "update", variableId: value.indexVariableId });
+    }
     if ((value.type === "parseJson" || value.type === "jsonGet" || value.type === "supabaseTable" || value.type === "supabaseRpc" || value.type === "supabaseFunction" || value.type === "supabaseStream") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
     if (value.type === "jsonGet" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
     if (value.type === "supabaseStorage" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
