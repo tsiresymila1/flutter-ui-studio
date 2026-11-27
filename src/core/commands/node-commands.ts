@@ -11,6 +11,10 @@ import {
   locateNodeInProject,
   nodeReferences,
   projectVariableError,
+  pruneRules,
+  reindexRules,
+  ruleTargetOf,
+  ruleValueError,
   subtreeFlowError,
   subtreeVariableError,
   propsSchemas,
@@ -185,9 +189,20 @@ export function setNodeProps(doc: ProjectDocument, nodeId: string, props: unknow
     if (roleValued) return fail("exposed-prop", `"${roleValued.label}" is a component parameter and its default must be a constant color; use a custom color or token instead of a theme role`);
   }
 
+  // Conditional values follow their list items (a removed shadow takes its rules along) and go when what they set no longer fits.
+  let rules = node.propRules;
+  if (rules && node.type !== "ComponentInstance" && node.type !== "CustomWidget") {
+    const after = { ...node, props: parsed.data } as WidgetNode;
+    rules = pruneRules(reindexRules(rules, node.props, parsed.data), (path, rule) => (typeof ruleTargetOf(doc, after, path) === "string" ? "gone" : ruleValueError(doc, after, path, rule.value)));
+  }
   const next = produce(doc, (draft) => {
     const target = locateNodeInProject(draft, nodeId);
-    if (target && target.node.type !== "Unsupported") (target.node as { props: unknown }).props = parsed.data;
+    if (!target || target.node.type === "Unsupported") return;
+    (target.node as { props: unknown }).props = parsed.data;
+    if (rules !== undefined) {
+      if (Object.keys(rules).length > 0) target.node.propRules = rules;
+      else delete target.node.propRules;
+    }
   });
   return succeed(next, { label: `Edit ${nodeLabel(node)}`, coalesceKey });
 }

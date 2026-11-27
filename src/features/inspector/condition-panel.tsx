@@ -1,8 +1,8 @@
 "use client";
 
-import { GitBranch, Plus, Trash2 } from "lucide-react";
+import { GitBranch } from "lucide-react";
 import { useMemo } from "react";
-import { ELSE_MODES, ELSE_MODE_LABEL, type Condition, type ElseMode, type StateVariable, type Visibility } from "@/core/document";
+import { COMPARE_OPS, ELSE_MODES, ELSE_MODE_LABEL, type Condition, type ElseMode, type Operand, type StateVariable, type Visibility } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
 import { ConditionEditor, type OperandScope } from "@/features/flows/fields";
 import { useVisibleVariables } from "./variables";
@@ -46,9 +46,31 @@ export function useConditionScope(): { scope: OperandScope; usable: StateVariabl
 
 export const NO_VARIABLES = "Add a variable in the State tab first: conditions compare variables.";
 
+const OP_TEXT: Record<(typeof COMPARE_OPS)[number], string> = { eq: "is", ne: "is not", lt: "is below", le: "is at most", gt: "is above", ge: "is at least" };
+
+function operandText(op: Operand, variables: readonly StateVariable[]): string {
+  if (op.type === "variable") return variables.find((v) => v.id === op.variableId)?.name ?? "a variable";
+  if (op.type === "value") return typeof op.value === "string" ? `"${op.value}"` : String(op.value);
+  return op.type === "event" ? "the event value" : "a call result";
+}
+
+/** One line a person can read: `loggedIn is true and count is above 2`. */
+export function conditionSummary(c: Condition, variables: readonly StateVariable[]): string {
+  switch (c.type) {
+    case "not":
+      return `not (${conditionSummary(c.item, variables)})`;
+    case "and":
+      return c.items.map((i) => conditionSummary(i, variables)).join(" and ");
+    case "or":
+      return c.items.map((i) => conditionSummary(i, variables)).join(" or ");
+    case "compare":
+      return `${operandText(c.left, variables)} ${OP_TEXT[c.op]} ${operandText(c.right, variables)}`;
+  }
+}
+
 /**
- * The editor of one visibility condition, shared by widgets and by the screen chrome: "Show only when…" while there is none,
- * otherwise the condition builder, the Otherwise choice (only where a widget can keep its space) and "Always show".
+ * The "Visible" row of a widget, a piece of screen chrome or one of its items: `Always`, or `When…` with the condition written out
+ * and its builder below, plus the Otherwise choice where a widget can keep its space. Shared by widgets and the chrome.
  * `subject` names what the condition is on in the accessible labels (a widget by default).
  */
 export function ConditionPanel({
@@ -67,54 +89,47 @@ export function ConditionPanel({
 }) {
   const { scope, usable } = useConditionScope();
   const start = defaultCondition(usable);
-  const name = subject ?? "this widget";
+  const name = subject ?? "widget";
   const options = elseModes.map((m) => ({ value: m, label: ELSE_MODE_LABEL[m] }));
   const commit = (next: Visibility | undefined) => onChange(next ? { ...next, when: alignCondition(next.when, usable) } : next);
-  if (!value) {
-    return (
-      <button
-        type="button"
-        className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
-        aria-label={subject ? `Show ${subject} only when a condition holds` : "Show only when a condition holds"}
-        disabled={start === null}
-        title={start === null ? NO_VARIABLES : `Show ${name} only while a condition on your variables holds`}
-        onClick={() => start && commit({ when: start, else: "remove" })}
-      >
-        <Plus size={12} aria-hidden /> Show only when…
-      </button>
-    );
-  }
+  const blocked = !value && start === null;
   return (
-    <div className="grid gap-1.5">
-      <p className="text-[11px] text-[var(--studio-muted)]">Shown only when:</p>
-      <ConditionEditor label={subject ? `${subject} visible when` : "Visible when"} value={value.when} scope={scope} onChange={(when) => commit({ ...value, when })} />
-      {options.length > 0 && onElse && (
-        <div className="grid grid-cols-[84px_1fr] items-center gap-x-2">
-          <span className="text-xs text-[var(--studio-muted)]">Otherwise</span>
-          <SimpleSelect label={subject ? `${subject} otherwise` : "Otherwise"} value={value.else} options={options} onValueChange={(m) => onElse(m as ElseMode)} />
+    <div className="grid gap-1.5" data-testid={`visible-row-${name}`}>
+      <div className="grid grid-cols-[84px_1fr] items-center gap-x-2">
+        <span className="flex items-center gap-1 text-xs text-[var(--studio-muted)]">
+          <GitBranch size={11} aria-hidden /> Visible
+        </span>
+        <div title={blocked ? NO_VARIABLES : `Show the ${name} always, or only while a condition on your variables holds`}>
+          <SimpleSelect
+            label={`${name} visible`}
+            value={value ? "when" : "always"}
+            options={[
+              { value: "always", label: "Always" },
+              { value: "when", label: value ? `When… (${conditionSummary(value.when, usable)})` : "When…" },
+            ]}
+            disabled={blocked}
+            onValueChange={(v) => {
+              if (v === "always") commit(undefined);
+              else if (!value && start) commit({ when: start, else: "remove" });
+            }}
+          />
+        </div>
+      </div>
+      {blocked && <p className="text-[11px] text-[var(--studio-muted)]">{NO_VARIABLES}</p>}
+      {value && (
+        <div className="grid gap-1.5 rounded border border-[var(--studio-border)] bg-[var(--studio-panel-2)] p-1.5">
+          <p className="text-[11px] text-[var(--studio-muted)]" data-testid="visible-summary">
+            Shown only when {conditionSummary(value.when, usable)}
+          </p>
+          <ConditionEditor label={`${name} visible when`} value={value.when} scope={scope} onChange={(when) => commit({ ...value, when })} />
+          {options.length > 0 && onElse && (
+            <div className="grid grid-cols-[84px_1fr] items-center gap-x-2">
+              <span className="text-xs text-[var(--studio-muted)]">Otherwise</span>
+              <SimpleSelect label={`${name} otherwise`} value={value.else} options={options} onValueChange={(m) => onElse(m as ElseMode)} />
+            </div>
+          )}
         </div>
       )}
-      <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={subject ? `Always show ${subject}` : "Always show this widget"} onClick={() => commit(undefined)}>
-        <Trash2 size={12} aria-hidden /> Always show
-      </button>
     </div>
-  );
-}
-
-/** The small branch button that opens a condition. Shows a dot while the condition is set. */
-export function ConditionButton({ label, active, open, onToggle }: { label: string; active: boolean; open: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      className="studio-btn studio-icon-btn relative h-6 w-6 shrink-0"
-      style={{ color: active || open ? "var(--studio-accent)" : "var(--studio-muted)" }}
-      aria-label={label}
-      aria-expanded={open}
-      title={active ? `${label} (set)` : `${label}: show it only while a condition holds`}
-      onClick={onToggle}
-    >
-      <GitBranch size={12} aria-hidden />
-      {active && <span aria-hidden className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[var(--studio-accent)]" />}
-    </button>
   );
 }

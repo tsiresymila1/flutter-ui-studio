@@ -35,22 +35,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const open = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+function pick(trigger: HTMLElement, option: string | RegExp) {
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("option", { name: option }));
+}
+/** Chooses "When…" in the Visible row named `${subject} visible`. */
+const when = (subject: string) => pick(screen.getByRole("combobox", { name: `${subject} visible` }), /^When…/);
 
-describe("conditions on the screen chrome (Screen inspector)", () => {
-  it("puts a condition on a whole part: compact branch button, the shared editor, a badge, and Always show", () => {
+describe("Visible row on the screen chrome (Screen inspector)", () => {
+  it("is an explicit row on a whole part: Always, or When… with the shared builder and a badge", () => {
     render(<InspectorPanel />);
     expect(screen.queryByTestId("conditions-fab")).toBeNull();
-    open("Conditions for floating action button");
+    const section = screen.getByRole("region", { name: "Floating action button" });
+    expect(within(section).getByText("Visible")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "floating action button visible" }).textContent).toBe("Always");
     expect(screen.queryByRole("combobox", { name: /Otherwise/ })).toBeNull(); // nothing to keep the space of
-    fireEvent.click(screen.getByRole("button", { name: "Show floating action button only when a condition holds" }));
+    when("floating action button");
     expect(has({ part: "fab" })).toBe(true);
     expect(getConditionOf(scaffold(), { part: "fab" })?.else).toBe("remove");
     expect(screen.getByTestId("conditions-fab").textContent).toBe("1");
-    expect(screen.getByRole("button", { name: "Conditions for floating action button" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("visible-summary").textContent).toBe("Shown only when admin is true");
     // The same condition builder as for widgets.
     expect(screen.getByRole("combobox", { name: "floating action button visible when left variable" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Always show floating action button" }));
+    pick(screen.getByRole("combobox", { name: "floating action button visible" }), "Always");
     expect(has({ part: "fab" })).toBe(false);
     expect(screen.queryByTestId("conditions-fab")).toBeNull();
   });
@@ -61,8 +69,7 @@ describe("conditions on the screen chrome (Screen inspector)", () => {
     ["bottom navigation", { part: "bottomNav" }],
   ] as [string, ScaffoldConditionTarget][])("covers the whole %s", (label, target) => {
     render(<InspectorPanel />);
-    open(`Conditions for ${label}`);
-    fireEvent.click(screen.getByRole("button", { name: `Show ${label} only when a condition holds` }));
+    when(label);
     expect(has(target)).toBe(true);
   });
 
@@ -72,8 +79,7 @@ describe("conditions on the screen chrome (Screen inspector)", () => {
     ["drawer header", { part: "drawer", slot: "header" }],
   ] as [string, ScaffoldConditionTarget][])("covers the %s", (label, target) => {
     render(<InspectorPanel />);
-    open(`Conditions for ${label}`);
-    fireEvent.click(screen.getByRole("button", { name: `Show ${label} only when a condition holds` }));
+    when(label);
     expect(has(target)).toBe(true);
   });
 
@@ -82,15 +88,13 @@ describe("conditions on the screen chrome (Screen inspector)", () => {
     ["app bar tab 1", { part: "appBar", list: "tabs", index: 0 }],
     ["drawer item 2", { part: "drawer", list: "items", index: 1 }],
     ["bottom navigation item 3", { part: "bottomNav", list: "items", index: 2 }],
-  ] as [string, ScaffoldConditionTarget][])("has a branch button on each item row: %s", (label, target) => {
+  ] as [string, ScaffoldConditionTarget][])("has a Visible row in each item card: %s", (label, target) => {
     render(<InspectorPanel />);
-    open(`Conditions for ${label}`);
-    fireEvent.click(screen.getByRole("button", { name: `Show ${label} only when a condition holds` }));
+    when(label);
     expect(has(target)).toBe(true);
     // Only that item has it, and the section badge counts it.
     expect(has({ ...target, index: 0 === target.index ? 1 : 0 } as ScaffoldConditionTarget)).toBe(false);
     expect(screen.getByTestId(`conditions-${target.part}`).textContent).toBe("1");
-    expect(screen.getByRole("button", { name: `Conditions for ${label}` }).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("shows the badge on a section loaded with conditions and surfaces a rejected edit", () => {
@@ -99,8 +103,7 @@ describe("conditions on the screen chrome (Screen inspector)", () => {
     expect(screen.getByTestId("conditions-bottomNav").textContent).toBe("1");
     const section = screen.getByRole("region", { name: "Bottom navigation" });
     // The navigation bar needs 2 destinations that are always there: a second condition among 3 items is refused with a reason.
-    fireEvent.click(within(section).getByRole("button", { name: "Conditions for bottom navigation item 2" }));
-    fireEvent.click(within(section).getByRole("button", { name: "Show bottom navigation item 2 only when a condition holds" }));
+    pick(within(section).getByRole("combobox", { name: "bottom navigation item 2 visible" }), /^When…/);
     expect(has({ part: "bottomNav", list: "items", index: 1 })).toBe(false);
     expect(within(section).getByRole("alert").textContent).toMatch(/at least 2/);
   });
@@ -108,9 +111,49 @@ describe("conditions on the screen chrome (Screen inspector)", () => {
   it("is disabled, with the reason shown, until there is a variable", () => {
     act(() => void store().run((d) => ({ ok: true as const, doc: { ...d, state: { variables: [] } }, meta: { label: "x" } })));
     render(<InspectorPanel />);
-    open("Conditions for floating action button");
-    const button = screen.getByRole("button", { name: "Show floating action button only when a condition holds" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    expect((screen.getByRole("combobox", { name: "floating action button visible" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByText(/Add a variable in the State tab first/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("conditional values on every field of the screen chrome (Screen inspector)", () => {
+  const rules = () => scaffold()?.propRules ?? {};
+
+  it("has the same compact branch button on item fields (an app bar action's icon color) and adds a rule without a static value", () => {
+    render(<InspectorPanel />);
+    const section = screen.getByRole("region", { name: "App bar" });
+    // The inspector's own screenshot case: Icon, Icon color, Icon size, Tooltip of an action each have it; On press does not.
+    for (const field of ["Icon", "Icon color", "Icon size", "Tooltip"]) expect(within(section).getAllByRole("button", { name: new RegExp(`^Conditional values for App bar Actions 1 ${field}$`) }).length, field).toBe(1);
+    expect(within(section).queryByRole("button", { name: /Conditional values for App bar Actions 1 On press/ })).toBeNull();
+    fireEvent.click(within(section).getByRole("button", { name: "Conditional values for App bar Actions 1 Icon color" }));
+    const group = within(section).getByRole("group", { name: "App bar Actions 1 Icon color rules" });
+    fireEvent.click(within(group).getByRole("radio", { name: "App bar Actions 1 Icon color: conditional" }));
+    expect(Object.keys(rules())).toEqual(["appBar.actions.0.color"]);
+    expect(rules()["appBar.actions.0.color"][0].value).toEqual({ hex: "#1C1B1F" });
+    expect(scaffold()?.appBar?.actions[0]).not.toHaveProperty("color"); // the static value stays unset
+    expect(within(group).getByText(/Otherwise: not set/)).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Conditional values for App bar Actions 1 Icon color" }).textContent).toBe("1");
+  });
+
+  it("covers the title, flags, enums and icon pickers of a part, and the page background", () => {
+    render(<InspectorPanel />);
+    const appBar = screen.getByRole("region", { name: "App bar" });
+    for (const name of ["App bar Title", "App bar Center title", "App bar Back / menu button", "App bar Elevation", "App bar Background"]) expect(within(appBar).getByRole("button", { name: `Conditional values for ${name}` }), name).toBeTruthy();
+    const fab = screen.getByRole("region", { name: "Floating action button" });
+    for (const name of ["Floating action button Icon", "Floating action button Location", "Floating action button Label"]) expect(within(fab).getByRole("button", { name: `Conditional values for ${name}` }), name).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Conditional values for Page background" })).toBeTruthy();
+    const nav = screen.getByRole("region", { name: "Bottom navigation" });
+    expect(within(nav).getByRole("button", { name: "Conditional values for Bottom navigation Items 3 Label" })).toBeTruthy();
+  });
+
+  it("edits a rule's value with the field's own control (an icon picker button, a text field)", () => {
+    render(<InspectorPanel />);
+    const drawer = screen.getByRole("region", { name: "Drawer" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Conditional values for Drawer Items 1 Label" }));
+    const group = within(drawer).getByRole("group", { name: "Drawer Items 1 Label rules" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Drawer Items 1 Label: conditional" }));
+    fireEvent.change(within(group).getByLabelText("Drawer Items 1 Label rule 1 value"), { target: { value: "Dashboard" } });
+    expect(rules()["drawer.items.0.label"][0].value).toBe("Dashboard");
+    expect(scaffold()?.drawer?.items[0].label).toBe("Home");
   });
 });

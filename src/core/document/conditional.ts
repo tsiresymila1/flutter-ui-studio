@@ -1,8 +1,9 @@
-import { z } from "zod";
-import { getPathValue, overrideValueError } from "./components";
-import { conditionSchema, type Condition, type Operand } from "./flow-model";
+import { getComponent, overrideValueError, resolveExposure } from "./components";
+import { customValueFits, getCustomWidget, type CustomPropValue, type CustomWidgetProp } from "./custom-widgets";
+import type { Condition, Operand } from "./flow-model";
 import { conditionProblems } from "./flows";
-import { findProperty, isExposableControl } from "./registry";
+import { getWidgetDefinition, type PropertyControl } from "./registry";
+import { controlTakesRules, resolveRulePath, type RuleTarget } from "./rules";
 import type { UseOwner } from "./state";
 import type { ProjectDocument, WidgetNode } from "./types";
 
@@ -14,12 +15,7 @@ import type { ProjectDocument, WidgetNode } from "./types";
  */
 
 export * from "./visibility";
-
-export const PROP_RULE_LIMIT = 8;
-export type PropRule = { when: Condition; value: unknown };
-export type PropRules = Record<string, PropRule[]>;
-export const propRuleSchema: z.ZodType<PropRule> = z.strictObject({ when: conditionSchema, value: z.unknown() }).refine((r) => r.value !== undefined, { message: "a rule needs a value", path: ["value"] }) as z.ZodType<PropRule>;
-export const propRulesSchema: z.ZodType<PropRules> = z.record(z.string().min(1), z.array(propRuleSchema).min(1).max(PROP_RULE_LIMIT));
+export * from "./rules";
 
 /** Widgets that must stay a direct child of their parent (Flex, Stack): wrapping them in `Visibility` would break the layout. */
 const PARENT_DATA_WIDGETS: ReadonlySet<string> = new Set(["Expanded", "Flexible", "Spacer", "Positioned"]);
@@ -36,25 +32,78 @@ export function visibilityNodeError(node: WidgetNode): string | null {
   return null;
 }
 
-/** Why `path` of `node` cannot change with conditions, or `null`. Same props as component parameters (text, number, yes/no, color, size, spacing). */
-export function rulePropError(node: WidgetNode, path: string): string | null {
+/** Where the values a node's rules change live: a widget's props, an instance's overrides (by parameter key), a custom widget's values. */
+export function ruleContainerOf(node: WidgetNode): Record<string, unknown> {
+  if (node.type === "Unsupported" || node.type === "SlotContent") return {};
+  if (node.type === "ComponentInstance") return node.props.overrides;
+  if (node.type === "CustomWidget") return node.props.values;
+  return node.props as Record<string, unknown>;
+}
+
+/** The node with `container` as the place its rules write to (the inverse of `ruleContainerOf`). */
+export function withRuleContainer(node: WidgetNode, container: Record<string, unknown>): WidgetNode {
+  if (node.type === "Unsupported" || node.type === "SlotContent") return node;
+  if (node.type === "ComponentInstance") return { ...node, props: { ...node.props, overrides: container } };
+  if (node.type === "CustomWidget") return { ...node, props: { ...node.props, values: container as Record<string, CustomPropValue> } };
+  return { ...node, props: container } as WidgetNode;
+}
+
+const CUSTOM_CONTROL: Record<Exclude<CustomWidgetProp["type"], "widget">, PropertyControl> = {
+  string: { kind: "text" },
+  int: { kind: "number", integer: true, step: 1 },
+  double: { kind: "number", step: 0.1 },
+  bool: { kind: "boolean" },
+  // A custom widget keeps its color as a plain hex string, so a rule edits it as text (#RRGGBB).
+  color: { kind: "text" },
+};
+
+/** What `path` of `node` is (its control, whether it can be unset) or why it cannot change with conditions. */
+export function ruleTargetOf(doc: Pick<ProjectDocument, "components" | "customWidgets" | "theme">, node: WidgetNode, path: string): RuleTarget | string {
   if (node.type === "Unsupported") return "Unsupported widgets cannot be edited";
-  if (node.type === "ComponentInstance" || node.type === "CustomWidget" || node.type === "SlotContent") return `${node.type} props cannot change with conditions; put a condition on the widgets inside the component instead`;
-  const descriptor = findProperty(node.type, path);
-  if (!descriptor) return `"${path}" is not an editable property of ${node.type}`;
-  if (!isExposableControl(descriptor.control) || descriptor.control.kind === "action") return `${descriptor.label} cannot change with conditions (only text, number, yes/no, color, size and spacing properties can)`;
-  return null;
+  if (node.type === "SlotContent") return "Slot content is not a widget; put the condition on a widget inside it";
+  if (node.type === "ComponentInstance") {
+    const component = getComponent(doc, node.props.componentId);
+    const exposed = component?.exposedProps.find((e) => e.key === path);
+    if (!component || !exposed) return `"${path}" is not a parameter of this component`;
+    const res = resolveExposure(component, exposed);
+    if (!res.ok) return res.message;
+    if (!controlTakesRules(res.descriptor.control)) return `${exposed.label} is an action: put the condition inside its flow with an If block`;
+    return { label: exposed.label, control: res.descriptor.control, unset: false };
+  }
+  if (node.type === "CustomWidget") {
+    const prop = getCustomWidget(doc as ProjectDocument, node.props.widgetId)?.props.find((p) => p.key === path);
+    if (!prop) return `"${path}" is not a prop of this custom widget`;
+    if (prop.type === "widget") return `${prop.label ?? prop.key} holds a widget: put the condition on the widget inside it`;
+    return { label: prop.label ?? prop.key, control: CUSTOM_CONTROL[prop.type], unset: false };
+  }
+  const target = resolveRulePath(getWidgetDefinition(node.type).properties, path);
+  if (!target) return `"${path}" is not an editable property of ${node.type}`;
+  if (!controlTakesRules(target.control)) return `${target.label} cannot change with conditions (actions run flows: use an If block; variable bindings and sample rows are not values)`;
+  if (target.control.kind === "textStyleToken" && doc.theme.textStyles.length === 0) return "Add a text style to the theme first: a conditional text style picks one of them";
+  return target;
+}
+
+/** Why `path` of `node` cannot change with conditions, or `null`. */
+export function rulePropError(doc: Pick<ProjectDocument, "components" | "customWidgets" | "theme">, node: WidgetNode, path: string): string | null {
+  const target = ruleTargetOf(doc, node, path);
+  return typeof target === "string" ? target : null;
 }
 
 /** Whether a property can have rules (cheap check for the inspector). */
-export const canHaveRules = (node: WidgetNode, path: string): boolean => rulePropError(node, path) === null;
+export const canHaveRules = (doc: Pick<ProjectDocument, "components" | "customWidgets" | "theme">, node: WidgetNode, path: string): boolean => rulePropError(doc, node, path) === null;
 
-function propsOf(node: WidgetNode): Record<string, unknown> {
-  return (node.type === "Unsupported" ? {} : node.props) as Record<string, unknown>;
-}
-
-/** Why `value` is not valid for `path` of `node` (checked against the widget's own props schema), or `null`. */
-export function ruleValueError(node: WidgetNode, path: string, value: unknown): string | null {
+/** Why `value` is not valid for `path` of `node` (checked against the widget's own props schema, the parameter's target or the custom prop), or `null`. */
+export function ruleValueError(doc: Pick<ProjectDocument, "components" | "customWidgets" | "theme">, node: WidgetNode, path: string, value: unknown): string | null {
+  if (node.type === "ComponentInstance") {
+    const component = getComponent(doc, node.props.componentId);
+    const exposed = component?.exposedProps.find((e) => e.key === path);
+    const res = component && exposed ? resolveExposure(component, exposed) : null;
+    return res?.ok ? overrideValueError(res.node, exposed!.target.prop, value) : "That parameter does not exist";
+  }
+  if (node.type === "CustomWidget") {
+    const prop = getCustomWidget(doc as ProjectDocument, node.props.widgetId)?.props.find((p) => p.key === path);
+    return prop && customValueFits(prop, value) ? null : `That value does not fit ${prop?.label ?? path}`;
+  }
   return overrideValueError(node, path, value);
 }
 
@@ -68,14 +117,13 @@ export function nodeConditionError(doc: ProjectDocument, node: WidgetNode, owner
     if (problem) return `Visibility: ${problem}`;
   }
   for (const [path, rules] of Object.entries(node.propRules ?? {})) {
-    const label = node.type === "Unsupported" ? path : (findProperty(node.type, path)?.label ?? path);
-    const propProblem = rulePropError(node, path);
-    if (propProblem) return propProblem;
+    const target = ruleTargetOf(doc, node, path);
+    if (typeof target === "string") return target;
     for (const [i, rule] of rules.entries()) {
-      const at = `${label} rule ${i + 1}`;
+      const at = `${target.label} rule ${i + 1}`;
       const problem = conditionProblems(doc, rule.when, owner)[0];
       if (problem) return `${at}: ${problem}`;
-      const valueProblem = ruleValueError(node, path, rule.value);
+      const valueProblem = ruleValueError(doc, node, path, rule.value);
       if (valueProblem) return `${at}: ${valueProblem}`;
     }
   }
@@ -90,11 +138,6 @@ export function subtreeConditionError(doc: ProjectDocument, node: WidgetNode, ow
     if (error) return error;
   }
   return null;
-}
-
-/** Rules whose prop is not set on the widget are dead: the generated code has no argument to put them on. */
-export function unusedRulePaths(node: WidgetNode): string[] {
-  return Object.keys(node.propRules ?? {}).filter((path) => getPathValue(propsOf(node), path) === undefined);
 }
 
 /* --------------------------------------------------------------- evaluation */

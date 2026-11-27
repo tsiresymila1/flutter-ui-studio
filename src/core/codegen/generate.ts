@@ -19,6 +19,7 @@ import {
   functionHomes,
   FUNCTION_DART_TYPES,
   customPropInitial,
+  baseParamValue,
   customSlotBlocks,
   customWidgetsOf,
   getCustomWidget,
@@ -48,9 +49,10 @@ import {
   type PartVisibility,
   type AnyFlow,
   type Operand,
-  type PropRule,
-  findProperty,
-  type WidgetType,
+  type PropRules,
+  ruleContainerOf,
+  setPathValue,
+  withRuleContainer,
   type Step,
   dimensionSchema,
   edgeInsetsSchema,
@@ -76,6 +78,7 @@ import {
 import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PATH, TOKENS_PATH, componentPath, componentStatePath, customWidgetPath, featureActionsPath, featureNames, relativeImport, screenPath, stateFileOf } from "./layout";
 import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, providerRef, stateLiteral } from "./state";
 import { call, ifItem, list, named, positional, printExpr, raw, ternary, type DartArg, type DartExpr } from "./dart-ast";
+import { mergeVariants, type Variant } from "./rules";
 import {
   CLIP,
   CROSS_AXIS,
@@ -231,8 +234,6 @@ type Ctx = {
   params: Map<string, ParamSpec[]>;
   /** `${nodeId}\0${path}` → parameter name, only while generating a component body. */
   bindings: Map<string, string> | null;
-  /** `${nodeId}\0${path}` of every prop whose rules were written into the code (the others are reported). */
-  ruleUse: Set<string>;
 };
 
 const bindKey = (nodeId: string, path: string) => `${nodeId}\u0000${path}`;
@@ -322,7 +323,7 @@ function colorExpr(c: ColorValue, ctx: Ctx, nodeId: string): DartExpr {
   return raw(`AppColors.${name}`);
 }
 
-/** The Dart expression a prop is bound to (a component parameter, or a conditional rule chain), if any; `make` builds the literal default a rule chain falls back to. */
+/** The Dart expression a prop is bound to (a component parameter), if any. */
 type Bind = (path: string, make?: () => DartExpr) => string | undefined;
 
 function textStyleArgs(style: Omit<TextStyleProps, "tokenId">, ctx: Ctx, nodeId: string, bind?: Bind): DartArg[] {
@@ -1410,19 +1411,67 @@ function withVisibility(node: WidgetNode, expr: DartExpr, ctx: Ctx, inList: bool
   return inList ? ifItem(test, expr) : ternary(test, expr, call("SizedBox.shrink"));
 }
 
-/** `when1 ? value1 : when2 ? value2 : fallback`: the first matching rule wins, the normal prop value is the fallback. */
-function ruleChain(rules: readonly PropRule[], fallback: string, makeValue: (value: unknown) => string, ctx: Ctx, nodeId: string): string {
-  return rules.reduceRight((otherwise, rule) => `${conditionExpr(rule.when, ctx, nodeId)} ? ${makeValue(rule.value)} : ${otherwise}`, fallback);
+/** Widgets that can run an action when tapped (`onTap`): exported inside a `GestureDetector`. */
+/**
+ * The widget with its conditional values (`propRules`). Every ruled value is generated the same way: the widget is generated once as
+ * it is and once per rule with that rule's value in place, and the differences become `when ? value : ... : default` at the exact
+ * argument they touch (see `rules.ts`). This works for any property, at any depth, set or not.
+ */
+function genTapped(node: WidgetNode, ctx: Ctx): DartExpr {
+  if (node.type === "Unsupported" || !node.propRules) return genTappedPlain(node, ctx);
+  return ruledExpr(ctx, node.id, node.propRules, (override) => {
+    if (!override) return genTappedPlain(node, ctx);
+    // A ruled path is not also a component parameter in the variant: the rule's value is the one to show.
+    const bindings = ctx.bindings;
+    if (bindings?.has(bindKey(node.id, override.path))) ctx.bindings = new Map([...bindings].filter(([k]) => k !== bindKey(node.id, override.path)));
+    try {
+      return genTappedPlain(withRuleContainer(node, setPathValue(ruleContainerOf(node), override.path, override.value)), ctx);
+    } finally {
+      ctx.bindings = bindings;
+    }
+  });
 }
 
-/** Widgets that can run an action when tapped (`onTap`): exported inside a `GestureDetector`. */
-function genTapped(node: WidgetNode, ctx: Ctx): DartExpr {
-  const expr = genNodeBase(node, ctx);
-  for (const path of Object.keys(node.propRules ?? {})) {
-    if (!ctx.ruleUse.has(bindKey(node.id, path))) {
-      diagnose(ctx, "warning", "codegen/rule-not-applied", `The rules of "${node.type === "Unsupported" ? path : (findProperty(node.type, path)?.label ?? path)}" are not exported: the property has to be set on the widget first.`, node.id);
+type GenState = { diagnostics: number; methods: number; flowCount: number; flowNames: Set<string>; data: number };
+const genState = (ctx: Ctx): GenState => ({ diagnostics: ctx.diagnostics.length, methods: ctx.flowMethods.length, flowCount: ctx.flowCount, flowNames: new Set(ctx.flowNames), data: ctx.dataDecls.length });
+const rewindGen = (ctx: Ctx, s: GenState): void => {
+  ctx.diagnostics.length = s.diagnostics;
+  ctx.flowMethods.length = s.methods;
+  ctx.flowCount = s.flowCount;
+  ctx.flowNames = new Set(s.flowNames);
+  ctx.dataDecls.length = s.data;
+};
+
+/**
+ * Generates `make` once without rules and once per rule with its value, then merges the results: where a rule changes an argument the
+ * argument becomes `condition ? ruleValue : otherwise`. The extra generations leave no trace (flow methods, sample rows and diagnostics
+ * are rewound), so names stay the same in every variant and only the ruled value differs.
+ */
+function ruledExpr(ctx: Ctx, nodeId: string, rules: PropRules | undefined, make: (override: { path: string; value: unknown } | null) => DartExpr): DartExpr {
+  const entries = Object.entries(rules ?? {}).filter(([, list]) => list.length > 0);
+  if (entries.length === 0) return make(null);
+  const tests = new Map(entries.map(([path, list]) => [path, list.map((r) => conditionExpr(r.when, ctx, nodeId))]));
+  const before = genState(ctx);
+  const base = make(null);
+  const kept = { diagnostics: ctx.diagnostics.slice(before.diagnostics), methods: ctx.flowMethods.slice(before.methods), data: ctx.dataDecls.slice(before.data), flowCount: ctx.flowCount, flowNames: new Set(ctx.flowNames) };
+  const variants: Variant[] = [];
+  for (const [path, list] of entries) {
+    for (const [i, rule] of list.entries()) {
+      rewindGen(ctx, before);
+      variants.push({ group: path, test: tests.get(path)?.[i] ?? "false", expr: make({ path, value: rule.value }) });
     }
   }
+  rewindGen(ctx, before);
+  ctx.diagnostics.push(...kept.diagnostics);
+  ctx.flowMethods.push(...kept.methods);
+  ctx.dataDecls.push(...kept.data);
+  ctx.flowCount = kept.flowCount;
+  ctx.flowNames = kept.flowNames;
+  return mergeVariants(base, variants);
+}
+
+function genTappedPlain(node: WidgetNode, ctx: Ctx): DartExpr {
+  const expr = genNodeBase(node, ctx);
   if (node.type !== "Text" && node.type !== "Icon" && node.type !== "Container" && node.type !== "Image" && node.type !== "Card") return expr;
   if (!node.props.onTap) return expr;
   const own = actionExpr(node.props.onTap, "", "null", ctx, node.id);
@@ -1432,33 +1481,12 @@ function genTapped(node: WidgetNode, ctx: Ctx): DartExpr {
 }
 
 function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
-  const propRules = node.propRules ?? {};
   const paramOf = (path: string): string | undefined => ctx.bindings?.get(bindKey(node.id, path));
-  /** The Dart source of one rule value, by the kind of control the property has. */
-  const ruleValue = (path: string, value: unknown): string => {
-    const kind = findProperty(node.type as WidgetType, path)?.control.kind;
-    const expr: DartExpr =
-      kind === "color" ? colorExpr(value as ColorValue, ctx, node.id)
-      : kind === "dimension" ? dartDimension(value as number)
-      : kind === "edgeInsets" ? dartEdgeInsets(value as Parameters<typeof dartEdgeInsets>[0])
-      : kind === "number" ? dartNumber(value as number)
-      : kind === "boolean" ? raw(String(value))
-      : itemString(String(value), ctx, node.id);
-    return printExpr(expr, 0, 0);
-  };
-  /** The component parameter or, when the prop has rules, the chain `when ? value : … : default` (`make` builds the default). */
-  const bind: Bind = (path, make) => {
-    const param = paramOf(path);
-    const rules = propRules[path];
-    if (!rules?.length) return param;
-    const fallback = param ?? (make ? printExpr(make(), 0, 0) : undefined);
-    if (fallback === undefined) return param;
-    ctx.ruleUse.add(bindKey(node.id, path));
-    return ruleChain(rules, fallback, (value) => ruleValue(path, value), ctx, node.id);
-  };
-  /** Whether the prop is replaced by a parameter or a rule chain (so it must be emitted even when its default would be omitted). */
-  const isBound = (path: string): boolean => paramOf(path) !== undefined || (propRules[path]?.length ?? 0) > 0;
-  /** The bound expression when `path` is a component parameter or has rules, else the literal expression. */
+  /** The component parameter a prop is bound to, if any (conditional values are merged afterwards, see `genTapped`). */
+  const bind: Bind = (path) => paramOf(path);
+  /** Whether the prop is replaced by a parameter (so it must be emitted even when its default would be omitted). */
+  const isBound = (path: string): boolean => paramOf(path) !== undefined;
+  /** The bound expression when `path` is a component parameter, else the literal expression. */
   const v = (path: string, make: () => DartExpr): DartExpr => {
     const name = bind(path, make);
     return name ? raw(name) : make();
@@ -2017,8 +2045,11 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
   const component = ctx.doc.components.find((c) => c.id === node.props.componentId);
   const slot = slotTarget(component);
   for (const spec of specs) {
-    if (!(spec.key in node.props.overrides)) continue;
-    const expr = paramValueExpr(spec, node.props.overrides[spec.key], ctx, node.id);
+    // A parameter with conditional values is always passed: the value it has without them (the variant's, else the definition's) is what the rules fall back to.
+    const ruled = (node.propRules?.[spec.key]?.length ?? 0) > 0;
+    if (!(spec.key in node.props.overrides) && !ruled) continue;
+    const value = spec.key in node.props.overrides ? node.props.overrides[spec.key] : component ? baseParamValue(component, node.props.variant, spec.key, spec.current) : spec.current;
+    const expr = paramValueExpr(spec, value, ctx, node.id);
     if (expr) args.push(named(spec.name, expr));
   }
   // Named slots first, then the default slot's `child`/`children` last (Flutter's `sort_child_properties_last`).
@@ -2064,7 +2095,10 @@ function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ct
     if (prop.type === "widget") {
       const child = customSlotBlocks(node).find((b) => b.props.slot === prop.key)?.children[0];
       if (child) args.push(named(prop.key, genNode(child, ctx)));
-    } else if (prop.key in node.props.values) args.push(named(prop.key, customValueExpr(prop, node.props.values[prop.key])));
+    } else if (prop.key in node.props.values || (node.propRules?.[prop.key]?.length ?? 0) > 0) {
+      // A prop with conditional values is always passed (the rules fall back to what it has without them).
+      args.push(named(prop.key, customValueExpr(prop, node.props.values[prop.key] ?? customPropInitial(prop) ?? "")));
+    }
   }
   return call(className, args);
 }
@@ -2214,6 +2248,17 @@ function selectedPositionExpr(tests: readonly (string | undefined)[], selected: 
   return test ? `${test} ? ${before} : 0` : before;
 }
 
+/** The conditional values of one part of the screen chrome (`appBar.title` -> `title`), or `undefined`. */
+function chromeRules(sc: ScreenDocument["scaffold"], part: string): PropRules | undefined {
+  const own = Object.entries(sc?.propRules ?? {}).filter(([path]) => path.startsWith(`${part}.`));
+  return own.length > 0 ? Object.fromEntries(own.map(([path, list]) => [path.slice(part.length + 1), list])) : undefined;
+}
+
+/** A piece of the chrome with its conditional values: generated as it is and once per rule, then merged (see `ruledExpr`). */
+function genChrome<T extends object>(ctx: Ctx, screenId: string, sc: ScreenDocument["scaffold"], part: string, config: T, gen: (config: T) => DartExpr): DartExpr {
+  return ruledExpr(ctx, screenId, chromeRules(sc, part), (override) => gen(override ? (setPathValue(config as Record<string, unknown>, override.path, override.value) as T) : config));
+}
+
 function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["appBar"]>, ctx: Ctx): DartExpr {
   const args: DartArg[] = [];
   if (bar.title !== "") args.push(named("title", partWhen(bar.titleVisibleWhen, titleText(bar.title, bar.titleStyle, ctx, screen.id), ctx, screen.id)));
@@ -2329,13 +2374,30 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   ctx.screenParams = new Set(params);
   const sc = screen.scaffold;
   const scaffoldArgs: DartArg[] = [];
-  if (sc?.backgroundColor) scaffoldArgs.push(named("backgroundColor", colorExpr(sc.backgroundColor, ctx, screen.id)));
-  if (sc?.appBar) scaffoldArgs.push(named("appBar", partWhen(sc.appBar.visibleWhen, genAppBar(screen, sc.appBar, ctx), ctx, screen.id)));
-  if (sc?.drawer) scaffoldArgs.push(named("drawer", partWhen(sc.drawer.visibleWhen, genDrawer(screen, sc.drawer, ctx), ctx, screen.id)));
-  if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", partWhen(sc.endDrawer.visibleWhen, genDrawer(screen, sc.endDrawer, ctx), ctx, screen.id)));
-  const safeArgs: DartArg[] = [];
-  if (sc?.safeArea?.top === false) safeArgs.push(named("top", raw("false")));
-  if (sc?.safeArea?.bottom === false) safeArgs.push(named("bottom", raw("false")));
+  const backgroundRules = sc?.propRules?.backgroundColor;
+  if (sc?.backgroundColor || backgroundRules?.length) {
+    scaffoldArgs.push(
+      named(
+        "backgroundColor",
+        ruledExpr(ctx, screen.id, backgroundRules ? { backgroundColor: backgroundRules } : undefined, (override) => {
+          const color = override ? (override.value as ColorValue) : sc?.backgroundColor;
+          return color ? colorExpr(color, ctx, screen.id) : raw("null");
+        }),
+      ),
+    );
+  }
+  if (sc?.appBar) scaffoldArgs.push(named("appBar", partWhen(sc.appBar.visibleWhen, genChrome(ctx, screen.id, sc, "appBar", sc.appBar, (c) => genAppBar(screen, c, ctx)), ctx, screen.id)));
+  if (sc?.drawer) scaffoldArgs.push(named("drawer", partWhen(sc.drawer.visibleWhen, genChrome(ctx, screen.id, sc, "drawer", sc.drawer, (c) => genDrawer(screen, c, ctx)), ctx, screen.id)));
+  if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", partWhen(sc.endDrawer.visibleWhen, genChrome(ctx, screen.id, sc, "endDrawer", sc.endDrawer, (c) => genDrawer(screen, c, ctx)), ctx, screen.id)));
+  /** The body inside its `SafeArea` (with the screen's conditional values on `top` / `bottom`). */
+  const safeBody = (child: DartExpr): DartExpr =>
+    ruledExpr(ctx, screen.id, chromeRules(sc, "safeArea"), (override) => {
+      const area = override && sc?.safeArea ? (setPathValue(sc.safeArea, override.path, override.value) as NonNullable<typeof sc.safeArea>) : sc?.safeArea;
+      const args: DartArg[] = [];
+      if (area?.top === false) args.push(named("top", raw("false")));
+      if (area?.bottom === false) args.push(named("bottom", raw("false")));
+      return call("SafeArea", [...args, named("child", child)]);
+    });
   // Screen events: any of them makes the screen a stateful widget (`ref` and the lifecycle live in the State).
   const eventCall = (flow: FlowAction | undefined): string | undefined => {
     if (!flow || flowToSteps(flow).length === 0) return undefined;
@@ -2371,28 +2433,40 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     rootExpr = call("RefreshIndicator", [named("onRefresh", raw(refreshAsync ? `() => ${refreshCall}` : `() async => ${refreshCall}`)), named("child", rootExpr)]);
   }
   const bodyIndex = scaffoldArgs.length;
-  scaffoldArgs.push(named("body", call("SafeArea", [...safeArgs, named("child", rootExpr)])));
+  scaffoldArgs.push(named("body", safeBody(rootExpr)));
   if (sc?.fab) {
-    scaffoldArgs.push(named("floatingActionButton", partWhen(sc.fab.visibleWhen, genFab(screen, sc.fab, ctx), ctx, screen.id)));
-    if (sc.fab.location !== "endFloat") scaffoldArgs.push(named("floatingActionButtonLocation", raw(`FloatingActionButtonLocation.${sc.fab.location}`)));
+    scaffoldArgs.push(named("floatingActionButton", partWhen(sc.fab.visibleWhen, genChrome(ctx, screen.id, sc, "fab", sc.fab, (c) => genFab(screen, c, ctx)), ctx, screen.id)));
+    const fab = sc.fab;
+    const locationRules = chromeRules(sc, "fab")?.location;
+    if (fab.location !== "endFloat" || locationRules?.length) {
+      scaffoldArgs.push(named("floatingActionButtonLocation", ruledExpr(ctx, screen.id, locationRules ? { location: locationRules } : undefined, (override) => raw(`FloatingActionButtonLocation.${override ? String(override.value) : fab.location}`))));
+    }
   }
-  if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomNav.visibleWhen, genBottomNav(screen, sc.bottomNav, ctx), ctx, screen.id)));
-  if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomAppBar.visibleWhen, genBottomAppBar(screen, sc.bottomAppBar, ctx), ctx, screen.id)));
+  if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomNav.visibleWhen, genChrome(ctx, screen.id, sc, "bottomNav", sc.bottomNav, (c) => genBottomNav(screen, c, ctx)), ctx, screen.id)));
+  if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomAppBar.visibleWhen, genChrome(ctx, screen.id, sc, "bottomAppBar", sc.bottomAppBar, (c) => genBottomAppBar(screen, c, ctx)), ctx, screen.id)));
   // A Validate form step needs the screen's fields inside a `Form` (decided now: steps in the FAB or bottom bar count too).
-  if (ctx.usesForm) scaffoldArgs[bodyIndex] = named("body", call("SafeArea", [...safeArgs, named("child", call("Form", [named("key", raw("_formKey")), named("child", rootExpr)]))]));
+  if (ctx.usesForm) scaffoldArgs[bodyIndex] = named("body", safeBody(call("Form", [named("key", raw("_formKey")), named("child", rootExpr)])));
   const scaffold = call("Scaffold", scaffoldArgs);
   // A TabBar needs a controller above it.
   const tabbed = sc?.appBar?.tabs ? call("DefaultTabController", [named("length", raw(countExpr(itemTests(sc.appBar.tabs, ctx, screen.id)))), named("child", scaffold)]) : scaffold;
   // Status bar icons/color: `auto` with no color leaves Flutter's own choice (the app bar sets it).
   const bar = sc?.statusBar;
-  const overlayArgs: DartArg[] = [];
-  if (bar && bar.icons !== "auto") {
-    overlayArgs.push(named("statusBarIconBrightness", raw(`Brightness.${bar.icons}`)));
-    overlayArgs.push(named("statusBarBrightness", raw(`Brightness.${bar.icons === "dark" ? "light" : "dark"}`))); // iOS names the *page* brightness
-  }
-  if (bar?.color) overlayArgs.push(named("statusBarColor", colorExpr(bar.color, ctx, screen.id)));
-  if (overlayArgs.length > 0) ctx.flowImports.add(SERVICES_IMPORT);
-  const body = overlayArgs.length > 0 ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", call("SystemUiOverlayStyle", overlayArgs)), named("child", tabbed)]) : tabbed;
+  const overlayOf = (b: NonNullable<typeof bar>): DartArg[] => {
+    const args: DartArg[] = [];
+    if (b.icons !== "auto") {
+      args.push(named("statusBarIconBrightness", raw(`Brightness.${b.icons}`)));
+      args.push(named("statusBarBrightness", raw(`Brightness.${b.icons === "dark" ? "light" : "dark"}`))); // iOS names the *page* brightness
+    }
+    if (b.color) args.push(named("statusBarColor", colorExpr(b.color, ctx, screen.id)));
+    return args;
+  };
+  const barRules = chromeRules(sc, "statusBar");
+  const overlay =
+    bar && (overlayOf(bar).length > 0 || barRules)
+      ? ruledExpr(ctx, screen.id, barRules, (override) => call("SystemUiOverlayStyle", overlayOf(override ? (setPathValue(bar, override.path, override.value) as typeof bar) : bar)))
+      : null;
+  if (overlay) ctx.flowImports.add(SERVICES_IMPORT);
+  const body = overlay ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", overlay), named("child", tabbed)]) : tabbed;
   const returnExpr = printExpr(body, 4, 4 + "return ".length);
 
   const stateful = loadCall !== undefined || observed || disposeCall !== undefined || refreshCall !== undefined || ctx.usesForm;
@@ -3007,7 +3081,6 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     classNames: names.components,
     params: new Map(doc.components.map((c) => [c.id, buildParams(c, stubNames)])),
     bindings: null,
-    ruleUse: new Set(),
   };
 
   const files: ExportFile[] = doc.screens.map((s) => generateScreenFile(s, names.screens.get(s.id) ?? "Screen", ctx));

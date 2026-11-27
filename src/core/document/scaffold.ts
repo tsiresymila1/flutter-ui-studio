@@ -4,7 +4,7 @@ import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import type { ObjectField, PropertyControl } from "./registry";
 import { actionSchema, colorValueSchema, textStyleSchema } from "./values";
-import { partVisibilitySchema } from "./visibility";
+import { partVisibilitySchema, propRulesSchema } from "./visibility";
 import { SAFE_AREA } from "../layout/constants";
 
 /**
@@ -133,6 +133,8 @@ export const scaffoldSchema = z
     drawer: drawerSchema.optional(),
     endDrawer: drawerSchema.optional(),
     backgroundColor: optionalColor,
+    /** Conditional values of the chrome: `appBar.title`, `appBar.actions.0.color`, `bottomNav.items.1.label`, `backgroundColor`... (first matching rule wins). */
+    propRules: propRulesSchema.optional(),
   })
   // A Scaffold has one bottomNavigationBar slot.
   .refine((s) => !(s.bottomNav && s.bottomAppBar), { message: "Use either a bottom navigation or a bottom app bar, not both", path: ["bottomAppBar"] })
@@ -146,7 +148,7 @@ export type DrawerConfig = z.infer<typeof drawerSchema>;
 export type NavItem = z.infer<typeof navItemSchema>;
 export type BottomNavItem = z.infer<typeof bottomNavItemSchema>;
 export type ScaffoldConfig = z.infer<typeof scaffoldSchema>;
-export type ScaffoldPart = keyof ScaffoldConfig;
+export type ScaffoldPart = Exclude<keyof ScaffoldConfig, "propRules">;
 
 /** Screen events: scaffold parts that hold a flow. */
 export const SCREEN_EVENTS = ["onLoad", "onDispose", "onResume", "onPause", "onRefresh"] as const;
@@ -416,7 +418,25 @@ export function scaffoldReferences(scaffold: unknown): { colorTokenIds: string[]
     if (record.type === "navigate" && typeof record.screenId === "string") out.screenIds.push(record.screenId);
     for (const [k, v] of Object.entries(record)) if (!(isTextStyle && k === "tokenId")) walk(v, k);
   };
-  walk(scaffold);
+  const { propRules, ...rest } = (scaffold ?? {}) as { propRules?: Record<string, { value?: unknown }[]> };
+  walk(rest);
+  // The values of conditional rules: a `titleStyle` value or its `tokenId` names a theme text style; anything else may hold color tokens and navigations.
+  for (const [path, rules] of Object.entries(propRules ?? {})) {
+    for (const rule of rules) {
+      const value = rule.value;
+      if (path.endsWith("titleStyle") && typeof value === "object" && value !== null) {
+        const id = (value as { tokenId?: unknown }).tokenId;
+        if (typeof id === "string") out.textStyleTokenIds.push(id);
+        const { tokenId: _ignored, ...others } = value as Record<string, unknown>;
+        void _ignored;
+        walk(others);
+      } else if (path.endsWith("titleStyle.tokenId")) {
+        if (typeof value === "string") out.textStyleTokenIds.push(value);
+      } else {
+        walk(value, path.split(".").pop());
+      }
+    }
+  }
   return out;
 }
 

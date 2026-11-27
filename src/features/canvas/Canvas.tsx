@@ -32,7 +32,7 @@ import { ScaffoldChrome } from "./ScaffoldChrome";
 import { DeviceBody, DeviceOverlay, skinFor } from "./DeviceSkin";
 import { useAssetUrls } from "./useAssetUrls";
 import { renderNode } from "./preview/render-node";
-import { previewEnv } from "./preview/conditions";
+import { applyPropRules, previewEnv } from "./preview/conditions";
 
 /** Room around the screen for the phone body (the iPhone SE bezel is the tallest) and its side buttons. */
 const PAD = 96;
@@ -151,7 +151,7 @@ export function Canvas() {
   const preview = useMemo(
     () =>
       renderNode(
-        expandInstances({ components }, active.root),
+        expandInstances({ components }, active.root, 0, previewConditions ? (n) => applyPropRules(n, doc.state?.variables ?? []) : undefined),
         isComponent ? COMPONENT_CONSTRAINTS : SCREEN_CONSTRAINTS,
         {
           theme,

@@ -19,6 +19,10 @@ import {
   routingProblems,
   scaffoldReferences,
   scaffoldSchema,
+  scaffoldRuleTarget,
+  scaffoldRuleValueError,
+  reindexRules,
+  pruneRules,
   type ProjectDocument,
   type ScaffoldPart,
   SCREEN_EVENT_LABELS,
@@ -142,6 +146,18 @@ export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: Sc
   const merged: Record<string, unknown> = { ...(screen.scaffold ?? {}) };
   if (clean === undefined) delete merged[part];
   else merged[part] = clean;
+  // Conditional values follow their list items (a removed action takes its rules along) and go when what they set no longer fits.
+  const rules = screen.scaffold?.propRules;
+  if (rules) {
+    const moved = pruneRules(reindexRules(rules, screen.scaffold, merged), (path, rule) => (typeof scaffoldRuleTarget(path) === "string" ? "gone" : scaffoldRuleValueError(merged as never, path, rule)));
+    if (Object.keys(moved).length > 0) merged.propRules = moved;
+    else delete merged.propRules;
+  }
+  return commitScaffold(doc, screenId, merged, `Edit ${part === "backgroundColor" ? "page background" : part in SCREEN_EVENT_LABELS ? SCREEN_EVENT_LABELS[part as ScreenEventPart].toLowerCase() : part}`, `scaffold:${screenId}:${part}`);
+}
+
+/** Validates a whole scaffold (schema, references, variable scope, conditions, flows) and stores it. Shared by every command that edits the chrome. */
+export function commitScaffold(doc: ProjectDocument, screenId: string, merged: Record<string, unknown>, label: string, coalesceKey: string | undefined): CommandResult {
   const parsed = scaffoldSchema.safeParse(merged);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -173,7 +189,7 @@ export function setScaffoldPart(doc: ProjectDocument, screenId: string, part: Sc
     if (Object.keys(parsed.data).length === 0) delete target.scaffold;
     else target.scaffold = parsed.data;
   });
-  return succeed(next, { label: `Edit ${part === "backgroundColor" ? "page background" : part in SCREEN_EVENT_LABELS ? SCREEN_EVENT_LABELS[part as ScreenEventPart].toLowerCase() : part}`, coalesceKey: `scaffold:${screenId}:${part}` });
+  return succeed(next, { label, coalesceKey });
 }
 
 /** Sets the go_router path of a screen (`undefined` goes back to the derived one). */

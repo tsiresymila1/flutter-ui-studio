@@ -2,6 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWidgetNode, expandInstances, type Condition, type StateVariable, type WidgetNode } from "@/core/document";
+import { applyPropRules } from "./preview/conditions";
 import { SCREEN_CONSTRAINTS } from "@/core/layout";
 import { BASELINE_SCHEME } from "@/core/theme";
 import { renderNode } from "./preview/render-node";
@@ -68,5 +69,22 @@ describe("conditional UI on the canvas (variables at their initial values)", () 
     const expanded = expandInstances({ components: [component] }, column([instance]));
     expect(paint(expanded).container.textContent).toBe("");
     expect(paint(expandInstances({ components: [component] }, column([{ ...instance, visibleWhen: undefined } as WidgetNode]))).container.textContent).toBe("Inside");
+  });
+
+  it("applies rules on nested properties that are not set, on enums and on instance parameters", () => {
+    const sized = text("Hi", { propRules: { "style.fontSize": [{ when: eq("v2", 2), value: 33 }], textAlign: [{ when: eq("v2", 2), value: "right" }] } });
+    const { container } = paint(sized);
+    const el = container.firstElementChild?.firstElementChild as HTMLElement;
+    expect(el.style.fontSize).toBe("33px");
+    expect(el.style.textAlign).toBe("right");
+    cleanup();
+    expect((paint(sized, false).container.firstElementChild?.firstElementChild as HTMLElement).style.fontSize).toBe("14px");
+    // An instance's conditional parameter value is applied before the instance is expanded.
+    const inner = text("Inside");
+    const component = { id: "c1", name: "Box", root: column([inner]), exposedProps: [{ key: "label", label: "Label", target: { nodeId: inner.id, prop: "text" } }] };
+    const instance = { ...(createWidgetNode("ComponentInstance") as WidgetNode), props: { componentId: "c1", overrides: {} }, propRules: { label: [{ when: eq("v2", 2), value: "Conditional label" }] } } as WidgetNode;
+    const expanded = expandInstances({ components: [component] }, column([instance]), 0, (n) => applyPropRules(n, variables));
+    expect(paint(expanded).container.textContent).toBe("Conditional label");
+    expect(paint(expandInstances({ components: [component] }, column([instance]))).container.textContent).toBe("Inside");
   });
 });

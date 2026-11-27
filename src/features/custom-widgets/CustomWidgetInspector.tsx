@@ -7,7 +7,8 @@ import { customNodeValue, customSlotBlocks, getCustomWidget, hexColorSchema, typ
 import { runInline } from "@/features/editor/actions";
 import { useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
-import { VisibilitySection } from "@/features/inspector/ConditionsSection";
+import { NodeRuleScope, VisibilitySection } from "@/features/inspector/ConditionsSection";
+import { useRuleRow } from "@/features/inspector/rules-ui";
 import { CustomWidgetDialog } from "./CustomWidgetDialog";
 
 type CustomNode = Extract<WidgetNode, { type: "CustomWidget" }>;
@@ -61,17 +62,21 @@ function DraftField({ node, prop }: { node: CustomNode; prop: CustomWidgetProp }
 function PropEditor({ node, prop }: { node: CustomNode; prop: CustomWidgetProp }) {
   const own = prop.key in node.props.values;
   const label = prop.label ?? prop.key;
+  const rules = useRuleRow(prop.key, label);
   return (
     <div className="grid gap-1 py-1">
       <div className="flex items-center justify-between gap-2">
         <label className="text-xs text-[var(--studio-muted)]" htmlFor={`cw-${node.id}-${prop.key}`}>
           {label} <span className="font-mono text-[10px] opacity-70">{prop.type}</span>
         </label>
-        {own && (
-          <button type="button" className="studio-btn studio-icon-btn h-5 w-5" aria-label={`Reset ${label}`} title="Back to the default" onClick={() => void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, undefined))}>
-            <RotateCcw size={11} aria-hidden />
-          </button>
-        )}
+        <span className="flex items-center gap-1">
+          {own && (
+            <button type="button" className="studio-btn studio-icon-btn h-5 w-5" aria-label={`Reset ${label}`} title="Back to the default" onClick={() => void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, undefined))}>
+              <RotateCcw size={11} aria-hidden />
+            </button>
+          )}
+          {rules.button}
+        </span>
       </div>
       {prop.type === "bool" ? (
         <label className="flex items-center gap-2 text-xs">
@@ -87,6 +92,7 @@ function PropEditor({ node, prop }: { node: CustomNode; prop: CustomWidgetProp }
       ) : (
         <DraftField node={node} prop={prop} />
       )}
+      {rules.panel}
     </div>
   );
 }
@@ -109,6 +115,7 @@ export function CustomWidgetInspector({ doc, node }: { doc: ProjectDocument; nod
   const values = def.props.filter((p) => p.type !== "widget");
   const slots = def.props.filter((p) => p.type === "widget");
   return (
+    <NodeRuleScope node={node} theme={doc.theme}>
     <div className="flex h-full flex-col">
       <PanelHeader title="Inspector">
         <button type="button" className="studio-btn studio-btn-border" onClick={() => setEditing(true)}>
@@ -162,5 +169,6 @@ export function CustomWidgetInspector({ doc, node }: { doc: ProjectDocument; nod
       </div>
       {editing && <CustomWidgetDialog widgetId={def.id} open onClose={() => setEditing(false)} />}
     </div>
+    </NodeRuleScope>
   );
 }

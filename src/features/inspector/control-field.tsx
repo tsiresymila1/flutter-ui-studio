@@ -5,6 +5,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { BINDING_TYPES, singleNodeFlow, defaultInitial, eventValueType, functionsOf, isBindableWidget, routeParams, type FlowAction, type FlowValueType, type StateVariable } from "@/core/document";
 import { FlowEditor } from "@/features/flows/FlowEditor";
 import { ItemConditionScope, ScaffoldItemCondition } from "./scaffold-condition";
+import { PartRuleButtons, useRuleRow } from "./rules-ui";
 import { FunctionEditorDialog } from "@/features/functions/FunctionEditorDialog";
 import type {
   Action,
@@ -46,13 +47,18 @@ export type ControlFieldProps = {
   onCommit: (value: unknown) => string | null;
   /** The property path on the selected widget (an action's flow may read the event value of that callback). */
   path?: string;
+  /** Where this value sits in the surrounding rule host (`decoration.border`, `appBar.actions.0`): its fields and list items get a conditional-value button. */
+  rulePath?: string;
 };
+
+const SIDE_PARTS = [{ key: "top", short: "T" }, { key: "right", short: "R" }, { key: "bottom", short: "B" }, { key: "left", short: "L" }] as const;
+const CORNER_PARTS = [{ key: "topLeft", short: "TL" }, { key: "topRight", short: "TR" }, { key: "bottomRight", short: "BR" }, { key: "bottomLeft", short: "BL" }] as const;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Renders the editor for one value according to its descriptor `control`. Recursive for `object` / `list`. */
-export function ControlField({ id, label, control, value, theme, onCommit, path }: ControlFieldProps): ReactNode {
+export function ControlField({ id, label, control, value, theme, onCommit, path, rulePath }: ControlFieldProps): ReactNode {
   switch (control.kind) {
     case "text":
       return <TextControl id={id} label={label} value={String(value ?? "")} onCommit={onCommit} multiline={control.multiline} />;
@@ -67,7 +73,12 @@ export function ControlField({ id, label, control, value, theme, onCommit, path 
     case "dimension":
       return <DimensionControl id={id} label={label} value={value as Dimension | undefined} onCommit={onCommit} />;
     case "edgeInsets":
-      return <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={onCommit} />;
+      return (
+        <div className="grid gap-1">
+          <EdgeInsetsControl id={id} label={label} value={value as EdgeInsets | undefined} onCommit={onCommit} />
+          {value !== undefined && <PartRuleButtons basePath={rulePath} label={label} parts={SIDE_PARTS} />}
+        </div>
+      );
     case "icon":
       return <IconControl id={id} label={label} value={value as IconName | undefined} onCommit={onCommit} />;
     case "strings":
@@ -77,9 +88,14 @@ export function ControlField({ id, label, control, value, theme, onCommit, path 
     case "asset":
       return <AssetControl id={id} label={label} value={typeof value === "string" ? value : undefined} onCommit={onCommit} />;
     case "radius":
-      return <RadiusControl id={id} label={label} value={value as Radius | undefined} onCommit={onCommit} />;
+      return (
+        <div className="grid gap-1">
+          <RadiusControl id={id} label={label} value={value as Radius | undefined} onCommit={onCommit} />
+          {typeof value === "object" && value !== null && <PartRuleButtons basePath={rulePath} label={label} parts={CORNER_PARTS} />}
+        </div>
+      );
     case "object":
-      return <ObjectFields id={id} label={label} fields={control.fields} value={isObj(value) ? value : {}} theme={theme} onCommit={onCommit} />;
+      return <ObjectFields id={id} label={label} fields={control.fields} value={isObj(value) ? value : {}} theme={theme} onCommit={onCommit} rulePath={rulePath} />;
     case "list":
       return (
         <ListControl
@@ -92,6 +108,7 @@ export function ControlField({ id, label, control, value, theme, onCommit, path 
           value={Array.isArray(value) ? value : []}
           theme={theme}
           onCommit={onCommit}
+          rulePath={rulePath}
         />
       );
     case "action":
@@ -119,6 +136,7 @@ function ObjectFields({
   value,
   theme,
   onCommit,
+  rulePath,
 }: {
   id: string;
   label: string;
@@ -126,12 +144,12 @@ function ObjectFields({
   value: Obj;
   theme: ThemeDefinition;
   onCommit: (value: unknown) => string | null;
+  rulePath?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="grid gap-1.5 rounded-md border border-[var(--studio-border)] p-1.5">
       {fields.map((field) => {
-        const isSet = value[field.key] !== undefined;
         const commitField = (v: unknown): string | null => {
           const next = { ...value };
           if (v === undefined) delete next[field.key];
@@ -140,30 +158,36 @@ function ObjectFields({
           setError(err);
           return err;
         };
-        return (
-          <div key={field.key} className="grid grid-cols-[72px_1fr] items-start gap-x-1.5">
-            <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">{field.label}</span>
-            <div className="flex min-w-0 items-start gap-1">
-              <div className="min-w-0 flex-1">
-                {field.optional && !isSet ? (
-                  <button
-                    type="button"
-                    className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]"
-                    aria-label={`Set ${label} ${field.label}`}
-                    onClick={() => commitField(structuredClone(field.initial))}
-                  >
-                    + Set {field.label.toLowerCase()}
-                  </button>
-                ) : (
-                  <ControlField id={`${id}-${field.key}`} label={`${label} ${field.label}`} control={field.control} value={value[field.key]} theme={theme} onCommit={commitField} />
-                )}
-              </div>
-              {field.optional && isSet && <ClearButton label={`Clear ${label} ${field.label}`} onClick={() => commitField(undefined)} />}
-            </div>
-          </div>
-        );
+        return <ObjectFieldRow key={field.key} id={id} label={label} field={field} value={value[field.key]} theme={theme} commitField={commitField} rulePath={rulePath === undefined ? undefined : `${rulePath}.${field.key}`} />;
       })}
       <FieldError id={`${id}-err`} message={error} />
+    </div>
+  );
+}
+
+/** One field of an object: its control, clear button and the compact conditional-value button, with the rules panel under the row. */
+function ObjectFieldRow({ id, label, field, value, theme, commitField, rulePath }: { id: string; label: string; field: ObjectField; value: unknown; theme: ThemeDefinition; commitField: (v: unknown) => string | null; rulePath?: string }) {
+  const isSet = value !== undefined;
+  const { button, panel } = useRuleRow(rulePath, `${label} ${field.label}`);
+  // Actions run flows: they have no conditional value (an If block does that).
+  const showRules = field.control.kind !== "action";
+  return (
+    <div className="grid grid-cols-[72px_1fr] items-start gap-x-1.5 gap-y-1">
+      <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">{field.label}</span>
+      <div className="flex min-w-0 items-start gap-1">
+        <div className="min-w-0 flex-1">
+          {field.optional && !isSet ? (
+            <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Set ${label} ${field.label}`} onClick={() => commitField(structuredClone(field.initial))}>
+              + Set {field.label.toLowerCase()}
+            </button>
+          ) : (
+            <ControlField id={`${id}-${field.key}`} label={`${label} ${field.label}`} control={field.control} value={value} theme={theme} onCommit={commitField} rulePath={rulePath} />
+          )}
+        </div>
+        {field.optional && isSet && <ClearButton label={`Clear ${label} ${field.label}`} onClick={() => commitField(undefined)} />}
+        {showRules && button}
+      </div>
+      {showRules && panel}
     </div>
   );
 }
@@ -178,17 +202,19 @@ function ListControl({
   value,
   theme,
   onCommit,
+  rulePath,
 }: {
   id: string;
   label: string;
   itemLabel: string;
-  /** Set on the screen chrome's lists: each item gets a visibility condition button. */
+  /** Set on the screen chrome's lists: each item gets a Visible row. */
   conditionKey?: string;
   fields: ObjectField[];
   initialItem: unknown;
   value: unknown[];
   theme: ThemeDefinition;
   onCommit: (value: unknown) => string | null;
+  rulePath?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const conditionScope = useContext(ItemConditionScope);
@@ -201,14 +227,13 @@ function ListControl({
   return (
     <div className="grid gap-1.5">
       {value.map((item, index) => {
-        const row = (cond: { button: ReactNode; body: ReactNode } | null) => (
-          <div key={index} className="grid gap-1">
+        const row = (cond: { row: ReactNode; active: boolean } | null) => (
+          <div key={index} className="grid gap-1.5 rounded-md border border-[var(--studio-border)] p-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-[var(--studio-muted)]">
                 {itemLabel} {index + 1}
               </span>
               <span className="flex items-center">
-                {cond?.button}
                 <button
                   type="button"
                   className="studio-btn studio-icon-btn h-6 w-6 text-[var(--studio-muted)]"
@@ -220,7 +245,7 @@ function ListControl({
                 </button>
               </span>
             </div>
-            {cond?.body}
+            {cond?.row}
             <ObjectFields
               id={`${id}-${index}`}
               label={`${label} ${index + 1}`}
@@ -228,6 +253,7 @@ function ListControl({
               value={isObj(item) ? item : {}}
               theme={theme}
               onCommit={(v) => commit(value.map((existing, i) => (i === index ? v : existing)))}
+              rulePath={rulePath === undefined ? undefined : `${rulePath}.${index}`}
             />
           </div>
         );

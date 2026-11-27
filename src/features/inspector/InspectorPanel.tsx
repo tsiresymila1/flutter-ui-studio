@@ -21,7 +21,7 @@ import {
   type WidgetNode,
   type WidgetType,
 } from "@/core/document";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   createComponentFromNode,
   detachInstance,
@@ -42,7 +42,8 @@ import { NothingSelected, ScreenInspector } from "./ScreenInspector";
 import { InstanceContent } from "./InstanceContent";
 import { SlotMenu } from "./SlotMenu";
 import { commitProp } from "./commit";
-import { PropRulesEditor, RulesButton, VisibilitySection, showsRulesButton } from "./ConditionsSection";
+import { NodeRuleScope, VisibilitySection } from "./ConditionsSection";
+import { useRuleRow } from "./rules-ui";
 import { ControlField } from "./control-field";
 import { ClearButton, useFieldId } from "./controls";
 import { getAtPath } from "./path";
@@ -98,8 +99,9 @@ function PropertyField({
 }) {
   const id = useFieldId();
   const nodeId = node.id;
-  const [rulesOpen, setRulesOpen] = useState(false);
   const { path, label, control, optional, initial } = descriptor;
+  // Conditional values: the compact branch button in the row and its panel under it (not for actions, variable bindings, sample rows).
+  const rules = useRuleRow(path, label);
   const value = getAtPath(props, path);
   const commit = (v: unknown) => commitProp(nodeId, path, v);
   const isSet = value !== undefined;
@@ -118,17 +120,23 @@ function PropertyField({
   }
   if (control.kind === "textStyleToken") {
     return (
-      <div className="grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">
+      <div className="grid grid-cols-[84px_1fr] items-start gap-x-2 gap-y-1 py-1">
         <label htmlFor={id} className="pt-1.5 text-xs text-[var(--studio-muted)]">
           {label}
         </label>
-        <SimpleSelect
-          id={id}
-          label={label}
-          value={typeof value === "string" ? value : ""}
-          options={[{ value: "", label: "None" }, ...theme.textStyles.map((t) => ({ value: t.id, label: t.name }))]}
-          onValueChange={(v) => void commit(v === "" ? undefined : v)}
-        />
+        <div className="flex min-w-0 items-start gap-1">
+          <div className="min-w-0 flex-1">
+            <SimpleSelect
+              id={id}
+              label={label}
+              value={typeof value === "string" ? value : ""}
+              options={[{ value: "", label: "None" }, ...theme.textStyles.map((t) => ({ value: t.id, label: t.name }))]}
+              onValueChange={(v) => void commit(v === "" ? undefined : v)}
+            />
+          </div>
+          {rules.button}
+        </div>
+        {rules.panel}
       </div>
     );
   }
@@ -144,7 +152,7 @@ function PropertyField({
       </button>
     );
   } else {
-    body = <ControlField id={id} label={label} control={control} value={value} theme={theme} onCommit={commit} path={path} />;
+    body = <ControlField id={id} label={label} control={control} value={value} theme={theme} onCommit={commit} path={path} rulePath={path} />;
   }
 
   return (
@@ -156,9 +164,9 @@ function PropertyField({
         <div className="min-w-0 flex-1">{body}</div>
         {optional && isSet && <ClearButton label={`Clear ${label}`} onClick={() => void commit(undefined)} />}
         {exposure && isExposableControl(control) && <ExposeButton exposure={exposure} descriptor={descriptor} />}
-        {showsRulesButton(node, descriptor) && (isSet || !optional) && <RulesButton node={node} descriptor={descriptor} open={rulesOpen} onToggle={() => setRulesOpen((o) => !o)} />}
+        {rules.button}
       </div>
-      {rulesOpen && <PropRulesEditor node={node} descriptor={descriptor} current={value} theme={theme} />}
+      {rules.panel}
     </div>
   );
 }
@@ -200,7 +208,8 @@ export function InspectorPanel() {
     : undefined;
   const blocker = createComponentBlocker(doc, node.id);
   return (
-    <div className="flex h-full flex-col" key={node.id}>
+    <NodeRuleScope key={node.id} node={node} theme={theme}>
+    <div className="flex h-full flex-col">
       <PanelHeader title="Inspector">
         {!activeComponentId && (
           <button type="button" className="studio-btn studio-btn-border" title="App bar, bottom navigation, floating button and drawer of this screen" onClick={() => useEditorStore.getState().select(null)}>
@@ -242,6 +251,7 @@ export function InspectorPanel() {
         })}
       </div>
     </div>
+    </NodeRuleScope>
   );
 }
 
@@ -263,6 +273,7 @@ function InstanceInspector({ doc, node }: { doc: ProjectDocument; node: Extract<
   }
 
   return (
+    <NodeRuleScope node={node} theme={doc.theme}>
     <div className="flex h-full flex-col">
       <PanelHeader title="Inspector">
         <button type="button" className="studio-btn studio-btn-border" onClick={() => setActiveComponent(component.id)}>
@@ -323,6 +334,7 @@ function InstanceInspector({ doc, node }: { doc: ProjectDocument; node: Extract<
         </section>
       </div>
     </div>
+    </NodeRuleScope>
   );
 }
 
@@ -338,6 +350,7 @@ function ParameterRow({
   theme: ThemeDefinition;
 }) {
   const id = useFieldId();
+  const rules = useRuleRow(exposed.key, exposed.label);
   const res = resolveExposure(component, exposed);
   if (!res.ok) {
     return (
@@ -367,7 +380,9 @@ function ParameterRow({
           />
         </div>
         {isOverridden && <ClearButton label={`Reset ${exposed.label} to default`} onClick={() => void runInline((d) => setInstanceOverride(d, node.id, exposed.key, undefined))} />}
+        {rules.button}
       </div>
+      {rules.panel}
     </div>
   );
 }

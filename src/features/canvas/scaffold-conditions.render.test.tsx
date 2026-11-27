@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { addVariable, setScaffoldPart, setScaffoldVisibility } from "@/core/commands";
+import { addScaffoldRule, addVariable, setScaffoldPart, setScaffoldVisibility } from "@/core/commands";
 import { createSampleProject, variablesOf, type PartVisibility, type ScaffoldConditionTarget } from "@/core/document";
 import { useEditorStore } from "@/features/editor/store";
 import { Canvas } from "./Canvas";
@@ -90,5 +90,18 @@ describe("conditional screen chrome on the canvas (variables at their initial va
     condition({ part: "appBar" }, "admin", true);
     render(<Canvas />);
     expect(top()).toBeLessThan(withBar);
+  });
+
+  it("applies conditional values of the chrome (title, an action's icon, the page background) while the preview is on", () => {
+    run((d) => addScaffoldRule(d, d.screens[0].id, "appBar.title", { when: when("count", 2).when, value: "Count is two" }));
+    run((d) => addScaffoldRule(d, d.screens[0].id, "bottomNav.items.0.label", { when: when("admin", true).when, value: "Hidden label" }));
+    render(<Canvas />);
+    expect(screen.getByTestId("scaffold-appbar").textContent).toContain("Count is two");
+    expect(screen.getByTestId("scaffold-bottomnav").textContent).toContain("One");
+    cleanup();
+    act(() => store().setPreviewConditions(false));
+    render(<Canvas />);
+    expect(screen.getByTestId("scaffold-appbar").textContent).toContain("Home");
+    act(() => store().setPreviewConditions(true));
   });
 });

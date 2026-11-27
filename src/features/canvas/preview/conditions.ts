@@ -1,4 +1,4 @@
-import { evaluateCondition, setPathValue, type ConditionEnv, type StateVariable, type WidgetNode } from "@/core/document";
+import { applyRules, evaluateCondition, ruleContainerOf, withRuleContainer, type ConditionEnv, type StateVariable, type WidgetNode } from "@/core/document";
 import { interpolateState } from "./state-props";
 
 /** Variables at their initial values: what the canvas knows (it has no run time). */
@@ -14,14 +14,11 @@ export function previewVisibility(node: WidgetNode, variables: readonly StateVar
   return evaluateCondition(node.visibleWhen.when, previewEnv(variables)) ? "shown" : node.visibleWhen.else;
 }
 
-/** The node with its prop rules applied (the first matching rule of each prop wins). Returns the same object when nothing changes. */
+/** The node with its conditional values applied (the first matching rule of each path wins). Returns the same object when nothing changes. */
 export function applyPropRules(node: WidgetNode, variables: readonly StateVariable[]): WidgetNode {
-  if (!node.propRules || node.type === "Unsupported") return node;
+  if (!node.propRules || node.type === "Unsupported" || node.type === "SlotContent") return node;
   const env = previewEnv(variables);
-  let props = node.props as Record<string, unknown>;
-  for (const [path, rules] of Object.entries(node.propRules)) {
-    const match = rules.find((r) => evaluateCondition(r.when, env));
-    if (match) props = setPathValue(props, path, match.value);
-  }
-  return props === node.props ? node : ({ ...node, props } as WidgetNode);
+  const container = ruleContainerOf(node);
+  const next = applyRules(container, node.propRules, (c) => evaluateCondition(c, env));
+  return next === container ? node : withRuleContainer(node, next);
 }

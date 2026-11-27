@@ -96,18 +96,33 @@ describe("conditional UI codegen", () => {
     doc = ok(addPropRule(doc, o.id, "opacity", { when: eq(doc, "count", 0), value: 0.5 }));
     doc = ok(addPropRule(doc, b.id, "backgroundColor", { when: eq(doc, "loggedIn", false), value: { hex: "#FF0000" } }));
     const screen = flat(screenFile(doc));
-    expect(screen).toContain("onPressed: (ref.watch(loggedInProvider) == false ? false : true) ? () {} : null");
+    expect(screen).toContain("onPressed: ref.watch(loggedInProvider) == false ? null : () {}");
     expect(screen).toContain("Opacity(opacity: ref.watch(countProvider) == 0 ? 0.5 : 1,");
     expect(screen).toContain("backgroundColor: ref.watch(loggedInProvider) == false ? Color(0xFFFF0000) : Color(0xFF112233)");
   });
 
-  it("warns when the rules' property is not set on the widget", () => {
+  it("applies a rule to a property that is not set: the default is the argument left out (null), merged into the style bag", () => {
     let doc = base();
     const b = node("Button", { label: "Go" });
     doc = add(doc, doc.screens[0].root.id, b);
     doc = ok(addPropRule(doc, b.id, "backgroundColor", { when: eq(doc, "count", 0), value: { hex: "#FF0000" } }));
     const out = generateDart(doc, { project: true });
-    expect(out.diagnostics.some((d) => d.code === "codegen/rule-not-applied")).toBe(true);
+    expect(out.diagnostics).toEqual([]);
+    expect(flat(screenFile(doc))).toContain("style: ElevatedButton.styleFrom(backgroundColor: ref.watch(countProvider) == 0 ? Color(0xFFFF0000) : null)");
+  });
+
+  it("merges the rules of several nested properties into the exact arguments they change", () => {
+    let doc = base();
+    const t = node("Text", { text: "Hi", style: { color: { hex: "#000000" } } });
+    doc = add(doc, doc.screens[0].root.id, t);
+    doc = ok(addPropRule(doc, t.id, "style.fontSize", { when: eq(doc, "count", 1), value: 30 }));
+    doc = ok(addPropRule(doc, t.id, "style.color", { when: eq(doc, "count", 2), value: { hex: "#FF0000" } }));
+    doc = ok(addPropRule(doc, t.id, "textAlign", { when: eq(doc, "loggedIn", true), value: "center" }));
+    const out = generateDart(doc, { project: true });
+    expect(out.diagnostics).toEqual([]);
+    expect(flat(screenFile(doc))).toContain(
+      "Text('Hi', style: TextStyle(color: ref.watch(countProvider) == 2 ? Color(0xFFFF0000) : Color(0xFF000000), fontSize: ref.watch(countProvider) == 1 ? 30 : null), textAlign: ref.watch(loggedInProvider) == true ? TextAlign.center : null)",
+    );
   });
 
   it("removes a list item together with its gap when spacing is emitted as SizedBox", () => {

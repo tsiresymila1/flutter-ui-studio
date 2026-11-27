@@ -19,31 +19,44 @@ export function getComponent(doc: Pick<ProjectDocument, "components">, id: strin
 
 /* ----------------------------------------------------------- dotted paths */
 
+const isIndex = (key: string): boolean => /^\d+$/.test(key);
+
+/** Reads a dotted path (`style.fontSize`, `decoration.boxShadow.0.blurRadius`: list items by index) from plain JSON. */
 export function getPathValue(source: unknown, path: string): unknown {
   let cur: unknown = source;
   for (const key of path.split(".")) {
-    if (typeof cur !== "object" || cur === null || Array.isArray(cur)) return undefined;
-    cur = (cur as Record<string, unknown>)[key];
+    if (Array.isArray(cur)) {
+      if (!isIndex(key)) return undefined;
+      cur = cur[Number(key)];
+    } else if (typeof cur === "object" && cur !== null) cur = (cur as Record<string, unknown>)[key];
+    else return undefined;
   }
   return cur;
 }
 
-/** Returns a deep copy of `source` with `path` set (or removed when `value` is `undefined`). Empty parents are pruned. */
+/** Returns a deep copy of `source` with `path` set (or removed when `value` is `undefined`). Empty parent objects are pruned. */
 export function setPathValue(source: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
   const copy = structuredClone(source);
-  const set = (target: Record<string, unknown>, keys: string[]): void => {
+  type Container = Record<string, unknown> | unknown[];
+  const set = (target: Container, keys: string[]): void => {
     const [head, ...rest] = keys;
+    const at: string | number = Array.isArray(target) ? Number(head) : head;
+    const read = (): unknown => (target as Record<string | number, unknown>)[at];
+    const write = (v: unknown): void => void ((target as Record<string | number, unknown>)[at] = v);
     if (rest.length === 0) {
-      if (value === undefined) delete target[head];
-      else target[head] = value;
+      if (value === undefined) {
+        if (Array.isArray(target)) target.splice(Number(head), 1);
+        else delete (target as Record<string, unknown>)[head];
+      } else write(value);
       return;
     }
-    const child = target[head];
-    const obj: Record<string, unknown> =
-      typeof child === "object" && child !== null && !Array.isArray(child) ? (child as Record<string, unknown>) : {};
+    const child = read();
+    const obj: Container = Array.isArray(child) ? child : typeof child === "object" && child !== null ? (child as Record<string, unknown>) : {};
     set(obj, rest);
-    if (Object.keys(obj).length === 0) delete target[head];
-    else target[head] = obj;
+    if (!Array.isArray(obj) && Object.keys(obj).length === 0) {
+      if (Array.isArray(target)) target.splice(Number(head), 1);
+      else delete (target as Record<string, unknown>)[head];
+    } else write(obj);
   };
   set(copy, path.split("."));
   return copy;
@@ -323,8 +336,12 @@ function prefixIds(node: WidgetNode, prefix: string): WidgetNode {
  * Inner node ids are prefixed with the instance id (`inst::node`) so they never collide with document ids;
  * `selectableNodeId` maps them back to the instance. Returns `root` itself when it contains no resolvable instance.
  */
-export function expandInstances(doc: Pick<ProjectDocument, "components">, root: WidgetNode, depth = 0): WidgetNode {
+export function expandInstances(doc: Pick<ProjectDocument, "components">, root: WidgetNode, depth = 0, prepare?: (node: WidgetNode) => WidgetNode): WidgetNode {
   if (root.type === "ComponentInstance") {
+    // `prepare` lets the caller settle the instance first (the canvas applies its conditional parameter values).
+    const source = prepare ? prepare(root) : root;
+    if (source.type !== "ComponentInstance") return source;
+    root = source;
     const component = getComponent(doc, root.props.componentId);
     if (!component || depth >= MAX_EXPANSION_DEPTH) return root;
     let resolved = prefixIds(resolveInstanceRoot(component, root.props.overrides, root.props.variant), root.id);
@@ -332,11 +349,11 @@ export function expandInstances(doc: Pick<ProjectDocument, "components">, root: 
     if (root.editor?.hidden) resolved = { ...resolved, editor: { ...resolved.editor, hidden: true } };
     // The instance's own visibility condition wraps the component's (both must hold).
     if (root.visibleWhen) resolved = { ...resolved, visibleWhen: resolved.visibleWhen ? { when: { type: "and", items: [root.visibleWhen.when, resolved.visibleWhen.when] }, else: root.visibleWhen.else } : root.visibleWhen };
-    return expandInstances(doc, resolved, depth + 1);
+    return expandInstances(doc, resolved, depth + 1, prepare);
   }
   let changed = false;
   const children = root.children.map((child) => {
-    const next = expandInstances(doc, child, depth);
+    const next = expandInstances(doc, child, depth, prepare);
     if (next !== child) changed = true;
     return next;
   });

@@ -137,7 +137,7 @@ describe("prop rules", () => {
     expect(err(movePropRule(d, t.id, "text", 0, -1))).toMatch(/does not move|cannot move/);
   });
 
-  it("is generic over the property descriptors: only text, number, yes/no, color, size and spacing props", () => {
+  it("is generic over the property descriptors: any value property, but not actions", () => {
     let { doc } = setup();
     const b = widget("Button", { label: "Go", enabled: true });
     doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: b }));
@@ -146,7 +146,9 @@ describe("prop rules", () => {
     expect(ok(addPropRule(doc, b.id, "enabled", rule(false)))).toBeTruthy();
     expect(ok(addPropRule(doc, b.id, "backgroundColor", rule({ hex: "#112233" })))).toBeTruthy();
     expect(err(addPropRule(doc, b.id, "onPressed", rule({ type: "back" })))).toMatch(/cannot change with conditions/);
-    expect(err(addPropRule(doc, b.id, "variant", rule("text")))).toMatch(/cannot change with conditions/);
+    // Choices (enums) change with conditions too; the value is checked against the schema.
+    expect(ok(addPropRule(doc, b.id, "variant", rule("text")))).toBeTruthy();
+    expect(err(addPropRule(doc, b.id, "variant", rule("huge")))).toBeTruthy();
     expect(err(addPropRule(doc, b.id, "nope", rule(1)))).toMatch(/not an editable property/);
   });
 

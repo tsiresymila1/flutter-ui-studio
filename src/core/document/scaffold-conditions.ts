@@ -1,7 +1,9 @@
+import { setPathValue } from "./components";
 import type { Condition } from "./flow-model";
 import { conditionProblems } from "./flows";
-import type { PartVisibility } from "./visibility";
-import type { ScaffoldConfig } from "./scaffold";
+import { applyRules, controlTakesRules, resolveRulePath, type RuleTarget } from "./rules";
+import type { PartVisibility, PropRule } from "./visibility";
+import { SCAFFOLD_PARTS, scaffoldSchema, type ScaffoldConfig } from "./scaffold";
 import type { UseOwner } from "./state";
 import type { ProjectDocument } from "./types";
 
@@ -80,15 +82,58 @@ export const hasScaffoldConditions = (scaffold: ScaffoldConfig | undefined): boo
 /** Targets of `part` that have a condition (the part itself, its slots and its items): used for the badge of a section. */
 export const conditionCountOf = (scaffold: ScaffoldConfig | undefined, part: ConditionalPart): number => scaffoldConditionTargets(scaffold).filter((t) => t.part === part).length;
 
-/** The first problem of the conditions of a scaffold (variables in scope, comparable types), or `null`. */
+/** The first problem of the conditions of a scaffold (variables in scope, comparable types, conditional values), or `null`. */
 export function scaffoldConditionError(doc: ProjectDocument, scaffold: ScaffoldConfig | undefined, owner: UseOwner): string | null {
   for (const target of scaffoldConditionTargets(scaffold)) {
     const condition = getConditionOf(scaffold, target);
     const problem = condition ? conditionProblems(doc, condition.when, owner)[0] : undefined;
     if (problem) return `${conditionTargetLabel(target)}: ${problem}`;
   }
+  for (const [path, rules] of Object.entries(scaffold?.propRules ?? {})) {
+    const target = scaffoldRuleTarget(path);
+    if (typeof target === "string") return target;
+    for (const [i, rule] of rules.entries()) {
+      const at = `${target.label} rule ${i + 1}`;
+      const problem = conditionProblems(doc, rule.when, owner)[0];
+      if (problem) return `${at}: ${problem}`;
+      const valueProblem = scaffoldRuleValueError(scaffold, path, rule);
+      if (valueProblem) return `${at}: ${valueProblem}`;
+    }
+  }
   return null;
 }
+
+/* ------------------------------------------------------- conditional values */
+
+/** Every editable field of the chrome as one descriptor: `appBar`, `fab`, ... are objects, `backgroundColor` a color. */
+const SCAFFOLD_DESCRIPTORS = [
+  ...SCAFFOLD_PARTS.map((part) => ({ path: part.key as string, label: part.label, control: { kind: "object", fields: part.fields } as const })),
+  { path: "backgroundColor", label: "Page background", control: { kind: "color" } as const, optional: true, initial: { hex: "#FFFFFF" } },
+];
+
+/** What `path` (`appBar.actions.0.color`, `backgroundColor`) of a screen's scaffold is, or why it cannot change with conditions. */
+export function scaffoldRuleTarget(path: string): RuleTarget | string {
+  const [head] = path.split(".");
+  // A whole part is added or removed, not switched by a condition (use the part's visibility for that).
+  if (path === head && head !== "backgroundColor") return "A whole part cannot change with conditions: use its visibility, or a condition on one of its fields";
+  const target = resolveRulePath(SCAFFOLD_DESCRIPTORS, path);
+  if (!target) return `"${path}" is not an editable field of the screen chrome`;
+  if (!controlTakesRules(target.control)) return `${target.label} cannot change with conditions (actions run flows: use an If block)`;
+  return target;
+}
+
+/** Why `rule.value` is not valid for `path` of the scaffold, or `null`: the scaffold is re-validated with the value applied. */
+export function scaffoldRuleValueError(scaffold: ScaffoldConfig | undefined, path: string, rule: PropRule): string | null {
+  const { propRules: _own, ...base } = (scaffold ?? {}) as Record<string, unknown>;
+  void _own;
+  const parsed = scaffoldSchema.safeParse(setPathValue(base, path, rule.value));
+  if (parsed.success) return null;
+  const issue = parsed.error.issues[0];
+  return `${issue.path.length ? `${issue.path.join(".")}: ` : ""}${issue.message}`;
+}
+
+/** The part (or `backgroundColor`) a rule path starts with. */
+export const rulePartOf = (path: string): string => path.split(".")[0];
 
 /** Whether a bottom navigation item at `index` is shown given which conditions hold: its position among the shown ones, or `null` when hidden. */
 export function visibleIndexOf(shown: readonly boolean[], index: number): number | null {
@@ -109,8 +154,10 @@ export function visibleSelectedIndex(shown: readonly boolean[], selectedIndex: n
  * parts and items whose condition fails are removed, the selected bottom navigation index follows the items that remain,
  * a hidden title or drawer header becomes empty and a hidden back/menu button is switched off. Conditions stay on what remains.
  */
-export function applyScaffoldConditions(scaffold: ScaffoldConfig, holds: (condition: Condition) => boolean): ScaffoldConfig {
+export function applyScaffoldConditions(declared: ScaffoldConfig, holds: (condition: Condition) => boolean): ScaffoldConfig {
   const shown = (v: PartVisibility | undefined): boolean => !v || holds(v.when);
+  // Conditional values first (they may change what is shown, e.g. a title), then visibility.
+  const scaffold = applyRules(declared as Record<string, unknown>, declared.propRules, holds) as ScaffoldConfig;
   const out: ScaffoldConfig = { ...scaffold };
   for (const part of CONDITIONAL_PARTS) if (out[part] && !shown(out[part]?.visibleWhen)) delete out[part];
   if (out.appBar) {

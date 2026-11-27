@@ -1,17 +1,18 @@
 "use client";
 
 import { GitBranch, LayoutPanelTop, Plus, Trash2 } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { FlowEditor } from "@/features/flows/FlowEditor";
-import { SCREEN_BODIES, bodyKindOf, setScaffoldPart, setScreenBody, type ScreenBody } from "@/core/commands";
+import { SCREEN_BODIES, addScaffoldRule, bodyKindOf, clearScaffoldRules, moveScaffoldRule, removeScaffoldRule, setScaffoldPart, setScreenBody, updateScaffoldRule, type ScreenBody } from "@/core/commands";
 import { SimpleSelect } from "@/components/ui/select";
-import { CONDITIONAL_PARTS, SCAFFOLD_PARTS, SCREEN_EVENTS, conditionCountOf, type ConditionalPart, type PartSlot, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart } from "@/core/document";
+import { CONDITIONAL_PARTS, SCAFFOLD_PARTS, getPathValue, scaffoldRuleTarget, SCREEN_EVENTS, conditionCountOf, type ConditionalPart, type PartSlot, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart, type ThemeDefinition } from "@/core/document";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { ClearButton, ColorControl } from "./controls";
 import { ControlField } from "./control-field";
 import { ItemConditionScope, ScaffoldCondition } from "./scaffold-condition";
+import { RuleHostProvider, useRuleRow, type RuleHost } from "./rules-ui";
 
 const EVENT_HINTS: Record<ScreenEventPart, string> = {
   onLoad: "A flow that runs once when this screen opens, e.g. load data from an API or restore a saved session.",
@@ -85,20 +86,62 @@ const SLOT_ROWS: Partial<Record<ConditionalPart, { slot: PartSlot; label: string
   endDrawer: [{ slot: "header", label: "Header" }],
 };
 
-/** "Title  [branch]": one slot of a part with its own compact condition. */
+/** One slot of a part (the title, the back button, the header) with its own Visible row. */
 function SlotCondition({ screenId, part, slot, label }: { screenId: string; part: ConditionalPart; slot: PartSlot; label: string }) {
   return (
     <ScaffoldCondition screenId={screenId} target={{ part, slot }}>
-      {({ button, body }) => (
-        <div className="mb-1.5 grid gap-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[var(--studio-muted)]">{label} shown only when…</span>
-            {button}
-          </div>
-          {body}
+      {({ row }) => (
+        <div className="mb-1.5 grid gap-1" data-slot={label}>
+          <span className="text-[11px] font-medium text-[var(--studio-muted)]">{label}</span>
+          {row}
         </div>
       )}
     </ScaffoldCondition>
+  );
+}
+
+/** The rule host of the screen chrome: rules live on the scaffold, paths start with the part (`appBar.actions.0.color`). */
+function useScaffoldRuleHost(screenId: string, scaffold: ScaffoldConfig, theme: ThemeDefinition): RuleHost {
+  return useMemo<RuleHost>(
+    () => ({
+      rules: scaffold.propRules,
+      theme,
+      target: scaffoldRuleTarget,
+      valueAt: (path) => getPathValue(scaffold, path),
+      add: (path, rule) => runInline((d) => addScaffoldRule(d, screenId, path, rule)),
+      update: (path, index, patch) => runInline((d) => updateScaffoldRule(d, screenId, path, index, patch)),
+      remove: (path, index) => runInline((d) => removeScaffoldRule(d, screenId, path, index)),
+      move: (path, index, delta) => runInline((d) => moveScaffoldRule(d, screenId, path, index, delta)),
+      clear: (path) => runInline((d) => clearScaffoldRules(d, screenId, path)),
+    }),
+    [screenId, scaffold, theme],
+  );
+}
+
+/** The page background row: a color that can be unset, with the conditional-value button. */
+function BackgroundRow({ scaffold, theme, onCommit }: { scaffold: ScaffoldConfig; theme: ThemeDefinition; onCommit: (value: ColorValue | undefined) => void }) {
+  const bgId = useId();
+  const rules = useRuleRow("backgroundColor", "Page background");
+  return (
+    <div className="mb-3 grid grid-cols-[84px_1fr] items-start gap-x-2 gap-y-1 py-1">
+      <label htmlFor={bgId} className="pt-1.5 text-xs text-[var(--studio-muted)]">
+        Background
+      </label>
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          {scaffold.backgroundColor ? (
+            <ColorControl id={bgId} label="Page background" value={scaffold.backgroundColor as ColorValue} theme={theme} onCommit={(v) => (onCommit(v as ColorValue), null)} />
+          ) : (
+            <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" onClick={() => onCommit({ hex: "#FFFFFF" })}>
+              + Set background
+            </button>
+          )}
+        </div>
+        {scaffold.backgroundColor && <ClearButton label="Clear page background" onClick={() => onCommit(undefined)} />}
+        {rules.button}
+      </div>
+      {rules.panel}
+    </div>
   );
 }
 
@@ -115,12 +158,13 @@ export function ScreenInspector() {
   const doc = useEditorStore(selectDoc);
   const screenId = useEditorStore((s) => s.activeScreenId);
   const screen = getScreen(doc, screenId) ?? doc.screens[0];
-  const scaffold: ScaffoldConfig = screen.scaffold ?? {};
-  const bgId = useId();
+  const scaffold: ScaffoldConfig = useMemo(() => screen.scaffold ?? {}, [screen.scaffold]);
+  const host = useScaffoldRuleHost(screen.id, scaffold, doc.theme);
 
   const commit = (part: ScaffoldPart, value: unknown) => runInline((d) => setScaffoldPart(d, screen.id, part, value));
 
   return (
+    <RuleHostProvider host={host}>
     <div className="flex h-full flex-col">
       <PanelHeader title="Inspector" />
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -142,23 +186,7 @@ export function ScreenInspector() {
           </div>
         </div>
 
-        <div className="mb-3 grid grid-cols-[84px_1fr] items-start gap-x-2 py-1">
-          <label htmlFor={bgId} className="pt-1.5 text-xs text-[var(--studio-muted)]">
-            Background
-          </label>
-          <div className="flex items-start gap-1">
-            <div className="min-w-0 flex-1">
-              {scaffold.backgroundColor ? (
-                <ColorControl id={bgId} label="Page background" value={scaffold.backgroundColor as ColorValue} theme={doc.theme} onCommit={(v) => commit("backgroundColor", v)} />
-              ) : (
-                <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" onClick={() => commit("backgroundColor", { hex: "#FFFFFF" })}>
-                  + Set background
-                </button>
-              )}
-            </div>
-            {scaffold.backgroundColor && <ClearButton label="Clear page background" onClick={() => commit("backgroundColor", undefined)} />}
-          </div>
-        </div>
+        <BackgroundRow scaffold={scaffold} theme={doc.theme} onCommit={(v) => commit("backgroundColor", v)} />
 
         {SCREEN_EVENTS.map((part) => (
           <ScreenEventSection key={part} part={part} value={scaffold[part]} onCommit={(v) => commit(part, v)} screenName={screen.name} />
@@ -168,7 +196,8 @@ export function ScreenInspector() {
           const value = scaffold[part.key];
           const conditional = (CONDITIONAL_PARTS as readonly string[]).includes(part.key) ? (part.key as ConditionalPart) : null;
           const conditions = conditional ? conditionCountOf(scaffold, conditional) : 0;
-          const header = (cond: { button?: ReactNode } | null) => (
+          const ruled = Object.entries(scaffold.propRules ?? {}).filter(([path]) => path.startsWith(`${part.key}.`)).length;
+          const header = () => (
             <div className="mb-1 flex items-center justify-between gap-2">
               <h3 className="studio-section-title flex items-center gap-1">
                 {part.label}
@@ -178,9 +207,14 @@ export function ScreenInspector() {
                     <span className="text-[10px] normal-case tracking-normal">{conditions}</span>
                   </span>
                 )}
+                {ruled > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[var(--studio-accent)]" role="img" aria-label={`${ruled} conditional value${ruled === 1 ? "" : "s"}`} title={`${ruled} field${ruled === 1 ? "" : "s"} with conditional values`} data-testid={`rules-${part.key}`}>
+                    <GitBranch size={11} aria-hidden />
+                    <span className="text-[10px] normal-case tracking-normal">{ruled}</span>
+                  </span>
+                )}
               </h3>
               <span className="flex items-center gap-1">
-                {value && cond?.button}
                 {value ? (
                   <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label={`Remove ${part.label}`} title={`Remove ${part.label}`} onClick={() => commit(part.key, undefined)}>
                     <Trash2 size={12} aria-hidden />
@@ -193,14 +227,14 @@ export function ScreenInspector() {
               </span>
             </div>
           );
-          const content = (cond: { body?: ReactNode } | null) => (
+          const content = (cond: { row?: ReactNode } | null) => (
             <>
               <p className="mb-2 text-[11px] leading-snug text-[var(--studio-muted)]">{part.hint}</p>
-              {value && cond?.body && <div className="mb-2">{cond.body}</div>}
+              {value && cond?.row && <div className="mb-2">{cond.row}</div>}
               {value && conditional && SLOT_ROWS[conditional]?.filter((slot) => !(slot.slot === "leading" && (value as { automaticallyImplyLeading?: boolean }).automaticallyImplyLeading === false)).map((slot) => <SlotCondition key={slot.slot} screenId={screen.id} part={conditional} slot={slot.slot} label={slot.label} />)}
               {value && (
                 <ItemConditionScope.Provider value={conditional ? { screenId: screen.id, part: conditional } : null}>
-                  <ControlField id={`scaffold-${part.key}`} label={part.label} control={{ kind: "object", fields: part.fields }} value={value} theme={doc.theme} onCommit={(v) => commit(part.key, v)} />
+                  <ControlField id={`scaffold-${part.key}`} label={part.label} control={{ kind: "object", fields: part.fields }} value={value} theme={doc.theme} onCommit={(v) => commit(part.key, v)} rulePath={part.key} />
                 </ItemConditionScope.Provider>
               )}
             </>
@@ -211,14 +245,14 @@ export function ScreenInspector() {
                 <ScaffoldCondition screenId={screen.id} target={{ part: conditional }}>
                   {(cond) => (
                     <>
-                      {header(cond)}
+                      {header()}
                       {content(cond)}
                     </>
                   )}
                 </ScaffoldCondition>
               ) : (
                 <>
-                  {header(null)}
+                  {header()}
                   {content(null)}
                 </>
               )}
@@ -227,6 +261,7 @@ export function ScreenInspector() {
         })}
       </div>
     </div>
+    </RuleHostProvider>
   );
 }
 

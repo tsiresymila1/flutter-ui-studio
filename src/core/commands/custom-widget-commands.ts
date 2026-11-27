@@ -119,6 +119,14 @@ export function updateCustomWidget(doc: ProjectDocument, id: string, patch: { bo
           const prop = w.props.find((p) => p.key === key);
           if (!prop || !customValueFits(prop, n.props.values[key])) delete n.props.values[key];
         }
+        // Conditional values of a prop that is gone, or whose type changed, go with it.
+        for (const [key, rules] of Object.entries(n.propRules ?? {})) {
+          const prop = w.props.find((p) => p.key === key);
+          const kept = prop && prop.type !== "widget" ? rules.filter((r) => customValueFits(prop, r.value)) : [];
+          if (kept.length > 0 && n.propRules) n.propRules[key] = kept;
+          else if (n.propRules) delete n.propRules[key];
+        }
+        if (n.propRules && Object.keys(n.propRules).length === 0) delete n.propRules;
         n.children = n.children.filter((c) => c.type === "SlotContent" && slots.has(c.props.slot));
         for (const key of slots) if (!customSlotBlocks(n).some((b) => b.props.slot === key)) n.children.push(slotBlock(key));
       });

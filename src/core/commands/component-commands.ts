@@ -175,10 +175,12 @@ export function exposeComponentProp(doc: ProjectDocument, componentId: string, a
   return succeed(next, { label: `Expose ${label}` });
 }
 
-function scrubOverrides(draft: ProjectDocument, componentId: string, mutate: (overrides: Record<string, unknown>) => void): void {
+function scrubOverrides(draft: ProjectDocument, componentId: string, mutate: (overrides: Record<string, unknown>, rules: Record<string, unknown>) => void): void {
   const scan = (root: WidgetNode) =>
     walkNodes(root, (n) => {
-      if (n.type === "ComponentInstance" && n.props.componentId === componentId) mutate(n.props.overrides);
+      if (n.type !== "ComponentInstance" || n.props.componentId !== componentId) return;
+      mutate(n.props.overrides, n.propRules ?? {});
+      if (n.propRules && Object.keys(n.propRules).length === 0) delete n.propRules;
     });
   draft.screens.forEach((s) => scan(s.root));
   draft.components.forEach((c) => scan(c.root));
@@ -194,7 +196,10 @@ export function unexposeComponentProp(doc: ProjectDocument, componentId: string,
       target.exposedProps = target.exposedProps.filter((e) => e.key !== key);
       target.variants?.forEach((v) => void delete v.values[key]);
     }
-    scrubOverrides(draft, componentId, (o) => void delete o[key]);
+    scrubOverrides(draft, componentId, (o, rules) => {
+      delete o[key];
+      delete rules[key];
+    });
   });
   return succeed(next, { label: `Remove parameter ${exposed.label}` });
 }
@@ -224,10 +229,14 @@ export function updateComponentParam(doc: ProjectDocument, componentId: string, 
           delete v.values[key];
         }
       });
-      scrubOverrides(draft, componentId, (o) => {
+      scrubOverrides(draft, componentId, (o, rules) => {
         if (key in o) {
           o[nextKey] = o[key];
           delete o[key];
+        }
+        if (key in rules) {
+          rules[nextKey] = rules[key];
+          delete rules[key];
         }
       });
     }
