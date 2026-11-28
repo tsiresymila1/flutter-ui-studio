@@ -561,7 +561,7 @@ function DatasetControl({ id, label, value, onCommit }: { id: string; label: str
   return (
     <div className="grid gap-1.5">
       <div className="grid grid-cols-[52px_1fr] items-center gap-x-1.5">
-        <span className="text-[11px] text-[var(--studio-muted)]">Rows from</span>
+        <span className="text-[11px] text-[var(--studio-muted)]">Builder</span>
         <SimpleSelect
           label={`${label} rows source`}
           value={source ? "json" : "sample"}
@@ -586,7 +586,7 @@ function DatasetControl({ id, label, value, onCommit }: { id: string; label: str
         </div>
       )}
       <p className="text-[11px] leading-snug text-[var(--studio-muted)]">
-        The first child is the item template: it repeats once per row. Write <code>{"{{title}}"}</code> in a Text, Button label or Image URL to use a value.
+        ListView.builder / GridView.builder: the first child is the item template and repeats once per row. Write <code>{"{{title}}"}</code> in a Text, Button label or Image URL to use a value.
       </p>
       <div className="grid grid-cols-[52px_1fr] items-start gap-x-1.5">
         <span className="pt-1.5 text-[11px] text-[var(--studio-muted)]">Fields</span>
