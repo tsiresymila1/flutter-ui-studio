@@ -77,6 +77,13 @@ export const bottomNavSchema = z
   // NavigationBar asserts 2+ destinations: with items that come and go, two must always be there.
   .refine((p) => p.items.filter((i) => !i.visibleWhen).length >= 2, { message: "Keep at least 2 items without a condition (a navigation bar needs 2 destinations)", path: ["items"] });
 
+/** A custom widget written in Dart occupies the whole `bottomNavigationBar` slot (e.g. an animated bar from a package). */
+export const customBottomBarSchema = z.strictObject({
+  /** Empty until the user picks one; an unconfigured bar exports nothing. */
+  widgetId: z.string(),
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+});
+
 export const bottomAppBarSchema = z.strictObject({
   items: z.array(z.strictObject({ icon: iconNameSchema, iconColor: optionalColor, tooltip: z.string().optional(), onPressed: actionSchema.optional(), visibleWhen })).min(1).max(5),
   /** Cuts a notch for a docked floating action button. */
@@ -129,6 +136,7 @@ export const scaffoldSchema = z
     appBar: appBarSchema.optional(),
     bottomNav: bottomNavSchema.optional(),
     bottomAppBar: bottomAppBarSchema.optional(),
+    customBottomBar: customBottomBarSchema.optional(),
     fab: fabSchema.optional(),
     drawer: drawerSchema.optional(),
     endDrawer: drawerSchema.optional(),
@@ -138,6 +146,7 @@ export const scaffoldSchema = z
   })
   // A Scaffold has one bottomNavigationBar slot.
   .refine((s) => !(s.bottomNav && s.bottomAppBar), { message: "Use either a bottom navigation or a bottom app bar, not both", path: ["bottomAppBar"] })
+  .refine((s) => !s.customBottomBar || !(s.bottomNav || s.bottomAppBar), { message: "Use one bottom slot: navigation, app bar, or a custom widget", path: ["customBottomBar"] })
   .refine((s) => !(s.fab && s.fab.location.endsWith("Docked")) || Boolean(s.bottomAppBar), { message: "A docked floating button needs a bottom app bar", path: ["fab", "location"] });
 
 export type AppBarConfig = z.infer<typeof appBarSchema>;
@@ -176,7 +185,7 @@ export const tabBarHeight = (tabs: readonly { icon?: string }[] | undefined): nu
 export function safeInsets(scaffold: ScaffoldConfig | undefined): { top: number; bottom: number } {
   return {
     top: scaffold?.appBar || scaffold?.safeArea?.top !== false ? SAFE_AREA.top : 0,
-    bottom: scaffold?.bottomNav || scaffold?.bottomAppBar || scaffold?.safeArea?.bottom !== false ? SAFE_AREA.bottom : 0,
+    bottom: scaffold?.bottomNav || scaffold?.bottomAppBar || scaffold?.customBottomBar || scaffold?.safeArea?.bottom !== false ? SAFE_AREA.bottom : 0,
   };
 }
 
@@ -353,6 +362,13 @@ export const SCAFFOLD_PARTS: ScaffoldPartSpec[] = [
         },
       },
     ],
+  },
+  {
+    key: "customBottomBar",
+    label: "Custom bottom bar",
+    hint: "Put a custom widget in the Scaffold's bottom slot. Add one in Components → Custom widgets, with the imports and Dart body of a package bar.",
+    initial: () => ({ widgetId: "", values: {} }),
+    fields: [{ key: "widgetId", label: "Custom widget", control: { kind: "text" } }],
   },
   {
     key: "fab",

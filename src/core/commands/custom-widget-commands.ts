@@ -53,6 +53,7 @@ function forEachInstance(doc: ProjectDocument, widgetId: string, visit: (node: C
 export const countCustomInstances = (doc: ProjectDocument, widgetId: string): number => {
   let n = 0;
   forEachInstance(doc, widgetId, () => (n += 1));
+  for (const screen of doc.screens) if (screen.scaffold?.customBottomBar?.widgetId === widgetId) n += 1;
   return n;
 };
 

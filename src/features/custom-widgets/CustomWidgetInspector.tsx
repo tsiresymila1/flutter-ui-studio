@@ -1,6 +1,7 @@
 "use client";
 
 import { Code2, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { SimpleSelect } from "@/components/ui/select";
 import { useState } from "react";
 import { addSlotContent, setCustomWidgetValue } from "@/core/commands";
 import { customNodeValue, customSlotBlocks, getCustomWidget, hexColorSchema, type CustomPropValue, type CustomWidgetProp, type ProjectDocument, type WidgetNode } from "@/core/document";
@@ -8,6 +9,7 @@ import { runInline } from "@/features/editor/actions";
 import { useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
 import { NodeRuleScope, VisibilitySection } from "@/features/inspector/ConditionsSection";
+import { ControlField } from "@/features/inspector/control-field";
 import { useRuleRow } from "@/features/inspector/rules-ui";
 import { CustomWidgetDialog } from "./CustomWidgetDialog";
 
@@ -59,7 +61,7 @@ function DraftField({ node, prop }: { node: CustomNode; prop: CustomWidgetProp }
   );
 }
 
-function PropEditor({ node, prop }: { node: CustomNode; prop: CustomWidgetProp }) {
+function PropEditor({ doc, node, prop }: { doc: ProjectDocument; node: CustomNode; prop: CustomWidgetProp }) {
   const own = prop.key in node.props.values;
   const label = prop.label ?? prop.key;
   const rules = useRuleRow(prop.key, label);
@@ -89,6 +91,26 @@ function PropEditor({ node, prop }: { node: CustomNode; prop: CustomWidgetProp }
           />
           {customNodeValue(node, prop) === true ? "On" : "Off"}
         </label>
+      ) : prop.type === "asset" ? (
+        <ControlField
+          id={`cw-${node.id}-${prop.key}`}
+          label={label}
+          control={{ kind: "asset" }}
+          value={customNodeValue(node, prop)}
+          theme={doc.theme}
+          onCommit={(value) => {
+            void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, value as CustomPropValue | undefined));
+            return null;
+          }}
+        />
+      ) : prop.type === "select" ? (
+        <SimpleSelect
+          label={label}
+          value={typeof customNodeValue(node, prop) === "string" ? String(customNodeValue(node, prop)) : undefined}
+          placeholder="Use the default"
+          options={(prop.options ?? []).map((o) => ({ value: o.value, label: o.label ?? o.value }))}
+          onValueChange={(value) => void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, value))}
+        />
       ) : (
         <DraftField node={node} prop={prop} />
       )}
@@ -135,7 +157,7 @@ export function CustomWidgetInspector({ doc, node }: { doc: ProjectDocument; nod
           <section aria-label="Props" className="border-b border-[var(--studio-border)] py-2">
             <h3 className="studio-section-title mb-1">Props</h3>
             {values.map((p) => (
-              <PropEditor key={p.key} node={node} prop={p} />
+              <PropEditor key={p.key} doc={doc} node={node} prop={p} />
             ))}
           </section>
         )}

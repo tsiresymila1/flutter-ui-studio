@@ -55,7 +55,13 @@ const CUSTOM_CONTROL: Record<Exclude<CustomWidgetProp["type"], "widget">, Proper
   bool: { kind: "boolean" },
   // A custom widget keeps its color as a plain hex string, so a rule edits it as text (#RRGGBB).
   color: { kind: "text" },
+  asset: { kind: "asset" },
+  select: { kind: "select", options: [] },
 };
+
+/** The editor control for one custom-widget prop (also used by the custom bottom bar inspector). */
+export const customPropControl = (prop: CustomWidgetProp): PropertyControl =>
+  prop.type === "select" ? { kind: "select", options: (prop.options ?? []).map((o) => ({ value: o.value, label: o.label ?? o.value })) } : prop.type === "widget" ? { kind: "text" } : CUSTOM_CONTROL[prop.type];
 
 /** What `path` of `node` is (its control, whether it can be unset) or why it cannot change with conditions. */
 export function ruleTargetOf(doc: Pick<ProjectDocument, "components" | "customWidgets" | "theme">, node: WidgetNode, path: string): RuleTarget | string {
@@ -74,7 +80,7 @@ export function ruleTargetOf(doc: Pick<ProjectDocument, "components" | "customWi
     const prop = getCustomWidget(doc as ProjectDocument, node.props.widgetId)?.props.find((p) => p.key === path);
     if (!prop) return `"${path}" is not a prop of this custom widget`;
     if (prop.type === "widget") return `${prop.label ?? prop.key} holds a widget: put the condition on the widget inside it`;
-    return { label: prop.label ?? prop.key, control: CUSTOM_CONTROL[prop.type], unset: false };
+    return { label: prop.label ?? prop.key, control: customPropControl(prop), unset: false };
   }
   const target = resolveRulePath(getWidgetDefinition(node.type).properties, path);
   if (!target) return `"${path}" is not an editable property of ${node.type}`;

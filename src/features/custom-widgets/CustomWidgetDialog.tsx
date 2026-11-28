@@ -47,13 +47,22 @@ function CommitInput({ value, label, mono, placeholder, onCommit }: { value: str
 /** The default of a prop: empty = none. Numbers and colors are kept only while they are valid for the type. */
 function parseDefault(type: CustomPropType, text: string): CustomPropValue | undefined | "invalid" {
   if (text === "") return undefined;
-  if (type === "string" || type === "color") return text;
+  if (type === "string" || type === "color" || type === "asset" || type === "select") return text;
   if (type === "int" || type === "double") {
     const n = Number(text);
     return Number.isFinite(n) ? n : "invalid";
   }
   return "invalid";
 }
+
+/** One line per choice: `value` or `value = label`. */
+function parseOptions(text: string): { value: string; label?: string }[] {
+  return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const at = line.indexOf("=");
+    return at < 0 ? { value: line } : { value: line.slice(0, at).trim(), label: line.slice(at + 1).trim() };
+  });
+}
+const showOptions = (options: { value: string; label?: string }[] | undefined) => (options ?? []).map((o) => (o.label && o.label !== o.value ? `${o.value} = ${o.label}` : o.value)).join("\n");
 
 function PropRow({ prop, index, onChange, onRemove }: { prop: CustomWidgetProp; index: number; onChange: (next: CustomWidgetProp) => void; onRemove: () => void }) {
   const n = index + 1;
@@ -62,42 +71,76 @@ function PropRow({ prop, index, onChange, onRemove }: { prop: CustomWidgetProp; 
     void _drop;
     return value === undefined ? rest : { ...rest, default: value };
   };
-  return (
-    <div className="flex items-center gap-1.5">
-      <CommitInput mono value={prop.key} label={`Prop ${n} name`} onCommit={(key) => onChange({ ...prop, key })} />
-      <div className="w-32 shrink-0">
-        <SimpleSelect
-          label={`Prop ${n} type`}
-          value={prop.type}
-          options={TYPE_OPTIONS}
-          // A default of another type is dropped rather than carried over.
-          onValueChange={(type) => onChange(withDefault({ ...prop, type: type as CustomPropType }, undefined))}
+  const assets = useEditorStore(selectDoc).assets;
+  const defaultEditor =
+    prop.type === "widget" ? (
+      <span className="w-28 shrink-0 text-[11px] text-[var(--studio-muted)]">one widget</span>
+    ) : prop.type === "bool" ? (
+      <label className="flex w-28 shrink-0 items-center gap-1.5 text-[11px]">
+        <input type="checkbox" aria-label={`Prop ${n} default`} checked={prop.default === true} onChange={(e) => onChange(withDefault(prop, e.target.checked ? true : undefined))} />
+        default on
+      </label>
+    ) : prop.type === "asset" ? (
+      <div className="w-36 shrink-0">
+        <SimpleSelect label={`Prop ${n} default`} value={typeof prop.default === "string" ? prop.default : undefined} placeholder="No default" options={assets.map((a) => ({ value: a.id, label: a.name }))} onValueChange={(id) => onChange(withDefault(prop, id))} />
+      </div>
+    ) : prop.type === "select" ? (
+      <div className="w-36 shrink-0">
+        <SimpleSelect label={`Prop ${n} default`} value={typeof prop.default === "string" ? prop.default : undefined} placeholder="No default" options={(prop.options ?? []).map((o) => ({ value: o.value, label: o.label ?? o.value }))} onValueChange={(value) => onChange(withDefault(prop, value))} />
+      </div>
+    ) : (
+      <div className="flex w-28 shrink-0">
+        <CommitInput
+          mono
+          value={prop.default === undefined ? "" : String(prop.default)}
+          label={`Prop ${n} default`}
+          placeholder={prop.type === "color" ? "#2196F3" : "default"}
+          onCommit={(text) => {
+            const parsed = parseDefault(prop.type, text);
+            if (parsed !== "invalid") onChange(withDefault(prop, parsed));
+          }}
         />
       </div>
-      {prop.type === "widget" ? (
-        <span className="w-28 shrink-0 text-[11px] text-[var(--studio-muted)]">one widget</span>
-      ) : prop.type === "bool" ? (
-        <label className="flex w-28 shrink-0 items-center gap-1.5 text-[11px]">
-          <input type="checkbox" aria-label={`Prop ${n} default`} checked={prop.default === true} onChange={(e) => onChange(withDefault(prop, e.target.checked ? true : undefined))} />
-          default on
-        </label>
-      ) : (
-        <div className="flex w-28 shrink-0">
-          <CommitInput
-            mono
-            value={prop.default === undefined ? "" : String(prop.default)}
-            label={`Prop ${n} default`}
-            placeholder={prop.type === "color" ? "#2196F3" : "default"}
-            onCommit={(text) => {
-              const parsed = parseDefault(prop.type, text);
-              if (parsed !== "invalid") onChange(withDefault(prop, parsed));
-            }}
+    );
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-center gap-1.5">
+        <CommitInput mono value={prop.key} label={`Prop ${n} name`} onCommit={(key) => onChange({ ...prop, key })} />
+        <div className="w-32 shrink-0">
+          <SimpleSelect
+            label={`Prop ${n} type`}
+            value={prop.type}
+            options={TYPE_OPTIONS}
+            // A default of another type is dropped rather than carried over.
+            onValueChange={(type) => onChange(withDefault({ ...prop, type: type as CustomPropType }, undefined))}
           />
         </div>
+        {defaultEditor}
+        <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove prop ${n}`} onClick={onRemove}>
+          <Trash2 size={12} aria-hidden />
+        </button>
+      </div>
+      {prop.type === "select" && (
+        <div className="grid gap-1 pl-2">
+          <textarea
+            rows={2}
+            spellCheck={false}
+            aria-label={`Prop ${n} choices`}
+            placeholder={"cover\nsize = Container BoxFit"}
+            className="studio-input font-mono text-[11px]"
+            value={showOptions(prop.options)}
+            onChange={(e) => {
+              const options = parseOptions(e.target.value);
+              const kept = typeof prop.default === "string" && options.some((o) => o.value === prop.default) ? prop.default : undefined;
+              onChange(withDefault({ ...prop, options }, kept));
+            }}
+          />
+          <label className="flex items-center gap-1.5 text-[11px] text-[var(--studio-muted)]">
+            <input type="checkbox" aria-label={`Prop ${n} raw Dart token`} checked={prop.raw === true} onChange={(e) => onChange({ ...prop, raw: e.target.checked ? true : undefined })} />
+            Choices are Dart tokens (e.g. <code>PlayerMode.mediaPlayer</code>), not text
+          </label>
+        </div>
       )}
-      <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove prop ${n}`} onClick={onRemove}>
-        <Trash2 size={12} aria-hidden />
-      </button>
     </div>
   );
 }

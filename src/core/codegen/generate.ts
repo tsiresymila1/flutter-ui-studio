@@ -2276,13 +2276,23 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
 }
 
 /** A constructor-argument / default expression for a custom widget prop value. */
-function customValueExpr(prop: CustomWidgetProp, value: CustomPropValue): DartExpr {
+function customValueExpr(prop: CustomWidgetProp, value: CustomPropValue, ctx?: Ctx, nodeId = ""): DartExpr {
   switch (prop.type) {
     case "string": return dartString(String(value));
     case "int":
     case "double": return dartNumber(Number(value));
     case "bool": return raw(value ? "true" : "false");
     case "color": return dartColorLiteral(String(value));
+    case "asset": {
+      const id = String(value);
+      const path = ctx?.assetPaths.get(id);
+      if (ctx) {
+        if (path) ctx.assetsUsed.add(id);
+        else diagnose(ctx, "error", "codegen/missing-asset", `Custom widget prop "${prop.key}" references asset "${id}", which does not exist; exported as an empty path.`, nodeId);
+      }
+      return dartString(path ?? "");
+    }
+    case "select": return prop.raw === true ? raw(String(value)) : dartString(String(value));
     case "widget": return raw("null");
   }
 }
@@ -2295,6 +2305,10 @@ function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ct
     return call("SizedBox.shrink");
   }
   ctx.usedComponents.add(def.id);
+  // A raw select value is a Dart token used at *this* call site, so the screen needs the widget's imports too.
+  if (def.imports?.length && def.props.some((p) => p.type === "select" && p.raw === true && p.key in node.props.values)) {
+    for (const uri of def.imports) ctx.flowImports.add(uri.startsWith("import ") ? uri : `import '${uri}';`);
+  }
   const args: DartArg[] = [];
   for (const prop of def.props) {
     if (prop.type === "widget") {
@@ -2302,7 +2316,7 @@ function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ct
       if (child) args.push(named(prop.key, genNode(child, ctx)));
     } else if (prop.key in node.props.values || (node.propRules?.[prop.key]?.length ?? 0) > 0) {
       // A prop with conditional values is always passed (the rules fall back to what it has without them).
-      args.push(named(prop.key, customValueExpr(prop, node.props.values[prop.key] ?? customPropInitial(prop) ?? "")));
+      args.push(named(prop.key, customValueExpr(prop, node.props.values[prop.key] ?? customPropInitial(prop) ?? "", ctx, node.id)));
     }
   }
   return call(className, args);
@@ -2512,6 +2526,27 @@ function indexedCallback(actions: (Action | undefined)[], ctx: Ctx, nodeId: stri
   return callbacks.some((c) => c !== "null") ? `(index) => <VoidCallback?>[${entries.join(", ")}][index]?.call()` : null;
 }
 
+/** A custom widget used as `bottomNavigationBar`: constructor named args come from the scaffold's values. */
+function genCustomBottomBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["customBottomBar"]>, ctx: Ctx): DartExpr {
+  const def = getCustomWidget(ctx.doc, bar.widgetId);
+  const className = ctx.classNames.get(bar.widgetId);
+  if (!def || !className) {
+    // A conditional value can temporarily point at another widget: warn, but keep the export compilable and the choice visible.
+    if (bar.widgetId) diagnose(ctx, "warning", "codegen/missing-custom-widget", `Custom bottom bar "${bar.widgetId}" does not exist; exported as an empty box.`, screen.id);
+    return call("Semantics", [named("label", dartString(bar.widgetId)), named("child", call("SizedBox.shrink"))]);
+  }
+  ctx.usedComponents.add(def.id);
+  if (def.imports?.length && def.props.some((p) => p.type === "select" && p.raw === true && p.key in bar.values)) {
+    for (const uri of def.imports) ctx.flowImports.add(uri.startsWith("import ") ? uri : `import '${uri}';`);
+  }
+  const args: DartArg[] = [];
+  for (const prop of def.props) {
+    if (prop.type === "widget" || !(prop.key in bar.values)) continue;
+    args.push(named(prop.key, customValueExpr(prop, bar.values[prop.key] ?? customPropInitial(prop) ?? "", ctx, screen.id)));
+  }
+  return call(className, args);
+}
+
 function genBottomAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["bottomAppBar"]>, ctx: Ctx): DartExpr {
   const args: DartArg[] = [];
   if (bar.notch) args.push(named("shape", call("CircularNotchedRectangle")), named("notchMargin", dartNumber(6)));
@@ -2649,6 +2684,7 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   }
   if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomNav.visibleWhen, genChrome(ctx, screen.id, sc, "bottomNav", sc.bottomNav, (c) => genBottomNav(screen, c, ctx)), ctx, screen.id)));
   if (sc?.bottomAppBar) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomAppBar.visibleWhen, genChrome(ctx, screen.id, sc, "bottomAppBar", sc.bottomAppBar, (c) => genBottomAppBar(screen, c, ctx)), ctx, screen.id)));
+  if (sc?.customBottomBar) scaffoldArgs.push(named("bottomNavigationBar", genChrome(ctx, screen.id, sc, "customBottomBar", sc.customBottomBar, (c) => genCustomBottomBar(screen, c, ctx))));
   // A Validate form step needs the screen's fields inside a `Form` (decided now: steps in the FAB or bottom bar count too).
   if (ctx.usesForm) scaffoldArgs[bodyIndex] = named("body", safeBody(call("Form", [named("key", raw("_formKey")), named("child", rootExpr)])));
   const scaffold = call("Scaffold", scaffoldArgs);

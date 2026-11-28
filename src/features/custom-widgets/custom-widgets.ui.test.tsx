@@ -76,6 +76,30 @@ describe("Custom widgets", () => {
     expect(instances()[0].props.values).toEqual({});
   });
 
+  it("edits select choices and the raw Dart token flag in the definition editor", () => {
+    act(() => void store().run((d) => addCustomWidget(d, { name: "Player", props: [{ key: "mode", type: "select", options: [{ value: "a" }] }] })));
+    render(<ComponentsPanel />);
+    fireEvent.click(screen.getByLabelText("Edit Player"));
+    const choices = screen.getByLabelText("Prop 1 choices") as HTMLTextAreaElement;
+    fireEvent.change(choices, { target: { value: "PlayerMode.mediaPlayer\nPlayerMode.audioSource = Audio source" } });
+    fireEvent.click(screen.getByLabelText("Prop 1 raw Dart token"));
+    expect(customWidgetsOf(doc())[0].props[0]).toMatchObject({
+      raw: true,
+      options: [{ value: "PlayerMode.mediaPlayer" }, { value: "PlayerMode.audioSource", label: "Audio source" }],
+    });
+    expect(validateInvariants(doc())).toEqual([]);
+  });
+
+  it("offers a custom widget as the screen's bottom bar", () => {
+    act(() => void store().run((d) => addCustomWidget(d, { name: "Bar", props: [{ key: "label", type: "string" }] })));
+    act(() => store().select(null));
+    render(<InspectorPanel />);
+    expect(screen.getByLabelText("Custom bottom bar")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Add Custom bottom bar"));
+    expect(doc().screens[0].scaffold?.customBottomBar).toEqual({ widgetId: "", values: {} });
+    expect(screen.getByLabelText("Custom widget")).toBeTruthy();
+  });
+
   it("shows a slot row for widget props and refuses to delete a widget that is in use", () => {
     act(() => void store().run((d) => addCustomWidget(d, { name: "Frame", props: [{ key: "body", type: "widget" }, { key: "dense", type: "bool" }] })));
     render(

@@ -4,12 +4,26 @@ import { FUNCTION_IMPORT_LIMIT, functionBodyError, functionImportError } from ".
 import { hexColorSchema } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
-export const CUSTOM_PROP_TYPES = ["string", "int", "double", "bool", "color", "widget"] as const;
+export const CUSTOM_PROP_TYPES = ["string", "int", "double", "bool", "color", "asset", "select", "widget"] as const;
 export type CustomPropType = (typeof CUSTOM_PROP_TYPES)[number];
 export type CustomPropValue = string | number | boolean;
+/** One choice of a `select` prop; `value` is stored, `label` is what the user sees. */
+export type CustomSelectOption = { value: string; label?: string };
+/** A Dart identifier or dotted enum token (`PlayerMode.mediaPlayer`), never arbitrary code. */
+export const RAW_DART_TOKEN = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/;
+export const CUSTOM_SELECT_OPTION_LIMIT = 24;
 
 /** One typed property of a custom widget. `widget` props are slots: one widget, put in from the canvas or the layers. */
-export type CustomWidgetProp = { key: string; label?: string; type: CustomPropType; default?: CustomPropValue };
+export type CustomWidgetProp = {
+  key: string;
+  label?: string;
+  type: CustomPropType;
+  default?: CustomPropValue;
+  /** Required for `select`: the values the inspector offers. */
+  options?: CustomSelectOption[];
+  /** `select` only: emit the chosen value as a Dart token instead of a string literal. */
+  raw?: boolean;
+};
 
 /**
  * A widget written in Dart: typed props become constructor parameters and fields of a `StatelessWidget`, `body` is the
@@ -45,6 +59,17 @@ export function customWidgetNameError(name: string): string | null {
 export function customPropError(prop: CustomWidgetProp): string | null {
   if (!DART_FUNCTION_NAME.test(prop.key)) return `Prop "${prop.key}": use lowerCamelCase`;
   if (DART_RESERVED.has(prop.key) || PROP_RESERVED.has(prop.key)) return `Prop "${prop.key}": the name is reserved`;
+  if (prop.type === "select") {
+    if (!prop.options?.length) return `Prop "${prop.key}": select needs at least one option`;
+    if (prop.options.length > CUSTOM_SELECT_OPTION_LIMIT) return `Prop "${prop.key}": at most ${CUSTOM_SELECT_OPTION_LIMIT} options`;
+    const seen = new Set<string>();
+    for (const option of prop.options) {
+      if (typeof option.value !== "string" || option.value.trim() === "" || (prop.raw === true && !RAW_DART_TOKEN.test(option.value))) return `Prop "${prop.key}": "${option.value}" is not ${prop.raw === true ? "a Dart token" : "a valid option value"}`;
+      if (seen.has(option.value)) return `Prop "${prop.key}": the option "${option.value}" is listed twice`;
+      seen.add(option.value);
+    }
+  } else if (prop.options !== undefined) return `Prop "${prop.key}": options are only for select`;
+  if (prop.raw !== undefined && prop.type !== "select") return `Prop "${prop.key}": raw is only for select`;
   if (prop.default === undefined) return null;
   const d = prop.default;
   const fits =
@@ -53,6 +78,8 @@ export function customPropError(prop: CustomWidgetProp): string | null {
     : prop.type === "double" ? typeof d === "number" && Number.isFinite(d)
     : prop.type === "bool" ? typeof d === "boolean"
     : prop.type === "color" ? typeof d === "string" && hexColorSchema.safeParse(d).success
+    : prop.type === "asset" ? typeof d === "string"
+    : prop.type === "select" ? typeof d === "string" && prop.options?.some((o) => o.value === d) === true
     : false;
   return fits ? null : `Prop "${prop.key}": the default is not ${prop.type === "widget" ? "allowed on a widget slot" : `a valid ${prop.type}`}`;
 }
@@ -79,6 +106,8 @@ export function customPropInitial(prop: CustomWidgetProp): CustomPropValue | und
     case "double": return 0;
     case "bool": return false;
     case "color": return "#000000";
+    case "asset": return undefined;
+    case "select": return prop.options?.[0]?.value;
     case "widget": return undefined;
   }
 }
@@ -92,6 +121,8 @@ const propSchema = z
     label: z.string().max(60).optional(),
     type: z.enum(CUSTOM_PROP_TYPES),
     default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    options: z.array(z.strictObject({ value: z.string().min(1), label: z.string().max(60).optional() })).max(CUSTOM_SELECT_OPTION_LIMIT).optional(),
+    raw: z.boolean().optional(),
   })
   .superRefine((p, ctx) => {
     const error = customPropError(p);
@@ -167,6 +198,20 @@ export function customWidgetDefinitionProblems(doc: ProjectDocument): { path: st
     names.add(w.name.toLowerCase());
     const bad = functionBodyError(w.body);
     if (bad) issues.push({ path: `customWidgets[${i}].body`, message: `custom widget "${w.name}": ${bad}` });
+  });
+  doc.screens.forEach((screen, i) => {
+    const bar = screen.scaffold?.customBottomBar;
+    if (!bar?.widgetId) return;
+    const def = getCustomWidget(doc, bar.widgetId);
+    if (!def) {
+      issues.push({ path: `screens[${i}].scaffold.customBottomBar.widgetId`, message: `custom bottom bar "${bar.widgetId}" does not exist` });
+      return;
+    }
+    for (const [key, value] of Object.entries(bar.values)) {
+      const prop = def.props.find((p) => p.key === key);
+      if (!prop || prop.type === "widget") issues.push({ path: `screens[${i}].scaffold.customBottomBar.values.${key}`, message: `"${def.name}" has no value prop "${key}"` });
+      else if (!customValueFits(prop, value)) issues.push({ path: `screens[${i}].scaffold.customBottomBar.values.${key}`, message: `"${def.name}": the value of "${key}" is not a valid ${prop.type}` });
+    }
   });
   return issues;
 }

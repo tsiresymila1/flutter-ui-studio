@@ -40,8 +40,8 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
   };
   /** Conditional chrome gets the same dotted outline as conditional widgets (see Canvas). */
   const cond = (v: unknown): { "data-conditional"?: "true" } => (v ? { "data-conditional": "true" } : {});
-  const { appBar, bottomNav, bottomAppBar, fab, drawer, endDrawer } = scaffold;
-  const hasBottomBar = Boolean(bottomNav || bottomAppBar);
+  const { appBar, bottomNav, bottomAppBar, customBottomBar, fab, drawer, endDrawer } = scaffold;
+  const hasBottomBar = Boolean(bottomNav || bottomAppBar || customBottomBar);
   const navBottom = hasBottomBar ? NAV_BAR_HEIGHT + SAFE_AREA.bottom : SAFE_AREA.bottom;
   const docked = Boolean(fab?.location.endsWith("Docked") && bottomAppBar);
   const parts: ReactNode[] = [];
@@ -149,6 +149,36 @@ export function ScaffoldChrome({ scaffold, scheme, theme, canPop }: Props) {
             {Icon(item.icon)}
           </span>
         ))}
+      </div>,
+    );
+  }
+
+  if (customBottomBar) {
+    parts.push(
+      <div
+        key="custombottombar"
+        data-testid="scaffold-custombottombar"
+        title={`Custom bottom bar: ${customBottomBar.widgetId || "no widget chosen"}`}
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: NAV_BAR_HEIGHT + SAFE_AREA.bottom,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 2,
+          borderTop: `1px dashed ${scheme.primary}`,
+          background: "rgba(124,108,240,.08)",
+          color: scheme.primary,
+          fontFamily: FONT,
+          fontSize: 11,
+        }}
+      >
+        <span style={{ fontWeight: 600 }}>Custom bottom bar</span>
+        <span style={{ opacity: 0.75, overflow: "hidden", textOverflow: "ellipsis", maxWidth: "90%" }}>{customBottomBar.widgetId || "choose a widget in the inspector"}</span>
       </div>,
     );
   }

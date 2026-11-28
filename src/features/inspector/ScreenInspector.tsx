@@ -5,7 +5,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import { FlowEditor } from "@/features/flows/FlowEditor";
 import { SCREEN_BODIES, addScaffoldRule, bodyKindOf, clearScaffoldRules, moveScaffoldRule, removeScaffoldRule, setScaffoldPart, setScreenBody, updateScaffoldRule, type ScreenBody } from "@/core/commands";
 import { SimpleSelect } from "@/components/ui/select";
-import { CONDITIONAL_PARTS, SCAFFOLD_PARTS, getPathValue, scaffoldRuleTarget, SCREEN_EVENTS, conditionCountOf, type ConditionalPart, type PartSlot, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart, type ThemeDefinition } from "@/core/document";
+import { CONDITIONAL_PARTS, SCAFFOLD_PARTS, customPropControl, customPropInitial, customWidgetsOf, getPathValue, scaffoldRuleTarget, SCREEN_EVENTS, conditionCountOf, type ConditionalPart, type CustomPropValue, type PartSlot, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type CustomWidgetDefinition, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart, type ThemeDefinition } from "@/core/document";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { EmptyState, PanelHeader } from "@/shared/ui";
@@ -155,6 +155,35 @@ const BODY_LABEL: Record<ScreenBody, string> = {
   center: "Center",
 };
 
+/** The custom bottom bar's widget pick and the chosen widget's prop editors. */
+function CustomBottomBarFields({ value, theme, widgets, onCommit }: { value: NonNullable<ScaffoldConfig["customBottomBar"]>; theme: ThemeDefinition; widgets: CustomWidgetDefinition[]; onCommit: (next: NonNullable<ScaffoldConfig["customBottomBar"]>) => void }) {
+  const def = widgets.find((w) => w.id === value.widgetId);
+  const props = def?.props.filter((p) => p.type !== "widget") ?? [];
+  return (
+    <div className="grid gap-2">
+      <SimpleSelect label="Custom widget" value={value.widgetId || undefined} placeholder="Choose a custom widget…" options={widgets.map((w) => ({ value: w.id, label: w.name }))} onValueChange={(id) => onCommit({ widgetId: id, values: {} })} />
+      {def ? (
+        props.length > 0 ? props.map((prop) => (
+          <ControlField
+            key={prop.key}
+            id={`bottombar-${prop.key}`}
+            label={prop.label ?? prop.key}
+            control={customPropControl(prop)}
+            value={value.values[prop.key] ?? customPropInitial(prop)}
+            theme={theme}
+            onCommit={(next) => {
+              onCommit({ ...value, values: { ...value.values, [prop.key]: next as CustomPropValue } });
+              return null;
+            }}
+          />
+        )) : <p className="text-[11px] text-[var(--studio-muted)]">This widget has no value props; it uses what its Dart body defines.</p>
+      ) : (
+        <p className="text-[11px] text-[var(--studio-muted)]">Add a custom widget in the Components tab first, then pick it here.</p>
+      )}
+    </div>
+  );
+}
+
 /** Shown when no widget is selected on a screen: the screen's Scaffold slots (app bar, bottom navigation, FAB, drawer). */
 export function ScreenInspector() {
   const doc = useEditorStore(selectDoc);
@@ -234,7 +263,10 @@ export function ScreenInspector() {
               <p className="mb-2 text-[11px] leading-snug text-[var(--studio-muted)]">{part.hint}</p>
               {value && cond?.row && <div className="mb-2">{cond.row}</div>}
               {value && conditional && SLOT_ROWS[conditional]?.filter((slot) => !(slot.slot === "leading" && (value as { automaticallyImplyLeading?: boolean }).automaticallyImplyLeading === false)).map((slot) => <SlotCondition key={slot.slot} screenId={screen.id} part={conditional} slot={slot.slot} label={slot.label} />)}
-              {value && (
+              {value && part.key === "customBottomBar" && (
+                <CustomBottomBarFields value={value as NonNullable<ScaffoldConfig["customBottomBar"]>} theme={doc.theme} widgets={customWidgetsOf(doc)} onCommit={(next) => commit("customBottomBar", next)} />
+              )}
+              {value && part.key !== "customBottomBar" && (
                 <ItemConditionScope.Provider value={conditional ? { screenId: screen.id, part: conditional } : null}>
                   <ControlField id={`scaffold-${part.key}`} label={part.label} control={{ kind: "object", fields: part.fields }} value={value} theme={doc.theme} onCommit={(v) => commit(part.key, v)} rulePath={part.key} />
                 </ItemConditionScope.Provider>
