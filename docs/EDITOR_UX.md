@@ -56,6 +56,9 @@ Manual keyboard walkthrough (no mouse): Tab to the Widgets tab → arrow to a wi
 ## Narrow desktops (T020)
 Below ~1100px the inspector starts collapsed and below ~900px the left dock too; toolbar toggles reopen them as resizable panels (no overlap). Not verified in a real narrow viewport.
 
+## Dart body editors (T023)
+The function and custom-widget body editors offer completion scoped to their own model: the parameters or props in scope first (with their Dart types), then project variables/functions and common Dart/Flutter snippets. Structural problems (unmatched delimiters, unterminated strings or comments) appear as Monaco markers under the `studio-dart` owner while typing; the existing save-time check still gates the draft. Monaco is loaded from a CDN and the plain-textarea fallback keeps working offline. This is not a Dart compiler: real type errors still need Preview / Run.
+
 ## Flow editor palette (T021)
 The node palette and the `+` menu on a free port both have a search box. Groups (Logic, Data, Screen, Network, Supabase, Device) collapse and show how many nodes they contain. By default only nodes that can be added now are listed — a node needing a variable or a connection is hidden until "Show unavailable nodes" is pressed; its reason is then shown with the entry. Labels wrap instead of being truncated, and the hint stays pinned at the bottom. Below the desktop breakpoint the palette, canvas and settings stack vertically.
 

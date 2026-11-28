@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { updateCustomWidget, renameCustomWidget } from "@/core/commands";
 import {
@@ -16,6 +16,7 @@ import {
   type CustomWidgetDefinition,
   type CustomWidgetProp,
 } from "@/core/document";
+import { dartTypeLabel, projectSuggestions, type DartSuggestion } from "@/features/code/dart-intellisense";
 import { selectDoc, useEditorStore, type EditorState } from "@/features/editor/store";
 import { BodyEditor } from "@/features/functions/FunctionEditorDialog";
 
@@ -177,6 +178,7 @@ export function CustomWidgetDialog({ widgetId, open, onClose }: { widgetId: stri
 }
 
 function Editor({ def, run, onClose }: { def: CustomWidgetDefinition; run: EditorState["run"]; onClose: () => void }) {
+  const doc = useEditorStore(selectDoc);
   const [error, setError] = useState<string | null>(null);
   const [bodyDraft, setBodyDraft] = useState(def.body);
   const [importsDraft, setImportsDraft] = useState((def.imports ?? []).join("\n"));
@@ -194,6 +196,10 @@ function Editor({ def, run, onClose }: { def: CustomWidgetDefinition; run: Edito
     for (let i = 1; ; i += 1) if (!taken.has(`prop${i}`)) return `prop${i}`;
   };
   const signature = `class ${def.name} extends StatelessWidget { const ${def.name}({${def.props.map((p) => `this.${p.key}`).join(", ")}}) … }`;
+  const suggestions = useMemo<DartSuggestion[]>(() => [
+    ...def.props.filter((p) => p.type !== "widget").map((p) => ({ label: p.key, detail: dartTypeLabel(p.type), kind: "field" as const })),
+    ...projectSuggestions(doc),
+  ], [def, doc]);
   const unsaved = bodyError !== null || importError !== null;
 
   return (
@@ -242,6 +248,7 @@ function Editor({ def, run, onClose }: { def: CustomWidgetDefinition; run: Edito
         <BodyEditor
           value={bodyDraft}
           label="Widget build body (Dart)"
+          suggestions={suggestions}
           onChange={(v) => {
             setBodyDraft(v);
             if (functionBodyError(v) === null) save({ body: v });

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addFunction, updateFunction } from "@/core/commands";
 import { SimpleSelect } from "@/components/ui/select";
 import {
@@ -17,19 +17,29 @@ import {
   type FunctionParam,
   type FunctionValueType,
 } from "@/core/document";
+import { dartMarkers, dartSuggestions, projectSuggestions, type DartSuggestion } from "@/features/code/dart-intellisense";
 import { selectDoc, useEditorStore, type EditorState } from "@/features/editor/store";
 import { useFunctionSignature } from "./useFunctionSignature";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
 
-/** Dart body editor: Monaco when it loads (CDN), a plain textarea otherwise. */
-export function BodyEditor({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+/** Dart body editor: Monaco with prop-aware completion and inline structural markers when it loads (CDN), a plain textarea otherwise. */
+export function BodyEditor({ value, onChange, label, suggestions }: { value: string; onChange: (v: string) => void; label: string; suggestions?: readonly DartSuggestion[] }) {
   const [failed, setFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const latestSuggestions = useRef<readonly DartSuggestion[] | undefined>(suggestions);
+  const disposables = useRef<{ dispose(): void }[]>([]);
+  useEffect(() => {
+    latestSuggestions.current = suggestions;
+  }, [suggestions]);
   useEffect(() => {
     const t = setTimeout(() => !mounted && setFailed(true), 6000);
     return () => clearTimeout(t);
   }, [mounted]);
+  useEffect(() => () => {
+    for (const d of disposables.current) d.dispose();
+    disposables.current = [];
+  }, []);
   if (failed) {
     return <textarea aria-label={label} spellCheck={false} className="studio-input h-full min-h-0 w-full resize-none font-mono text-xs leading-5" value={value} onChange={(e) => onChange(e.target.value)} />;
   }
@@ -40,7 +50,52 @@ export function BodyEditor({ value, onChange, label }: { value: string; onChange
       theme="vs-dark"
       value={value}
       loading={<pre className="p-3 font-mono text-xs text-[var(--studio-muted)]">Loading editor…</pre>}
-      onMount={() => setMounted(true)}
+      onMount={(editor, monaco) => {
+        setMounted(true);
+        const model = editor.getModel();
+        if (!model) return;
+        const refreshMarkers = () => {
+          monaco.editor.setModelMarkers(model, "studio-dart", dartMarkers(model.getValue()).map((m) => ({
+            message: m.message,
+            severity: m.severity === "error" ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+            startLineNumber: m.line,
+            startColumn: m.column,
+            endLineNumber: m.endLine,
+            endColumn: m.endColumn,
+          })));
+        };
+        refreshMarkers();
+        disposables.current.push(model.onDidChangeContent(refreshMarkers));
+        const kinds = {
+          variable: monaco.languages.CompletionItemKind.Variable,
+          function: monaco.languages.CompletionItemKind.Function,
+          field: monaco.languages.CompletionItemKind.Field,
+          keyword: monaco.languages.CompletionItemKind.Keyword,
+          snippet: monaco.languages.CompletionItemKind.Snippet,
+        } as const;
+        // Scope the provider to this editor's own model: another body editor has different props.
+        type DartModel = NonNullable<ReturnType<typeof editor.getModel>>;
+        type DartPos = Parameters<DartModel["getWordUntilPosition"]>[0];
+        const provider = {
+          provideCompletionItems: (m: DartModel, position: DartPos) => {
+            if (m !== model) return null;
+            const word = m.getWordUntilPosition(position);
+            const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
+            return {
+              suggestions: dartSuggestions(latestSuggestions.current ?? []).map((s) => ({
+                label: s.label,
+                insertText: s.insertText ?? s.label,
+                detail: s.detail,
+                documentation: s.documentation,
+                kind: kinds[s.kind],
+                insertTextRules: s.kind === "snippet" ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
+                range,
+              })),
+            };
+          },
+        };
+        disposables.current.push(monaco.languages.registerCompletionItemProvider("dart", provider));
+      }}
       onChange={(v) => onChange(v ?? "")}
       options={{ minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true, ariaLabel: label, tabSize: 2 }}
     />
@@ -109,6 +164,11 @@ function Missing({ name, run }: { name: string; run: EditorState["run"] }) {
 
 function Body({ def, run, onClose }: { def: FunctionDefinition; run: EditorState["run"]; onClose: () => void }) {
   const { id, body } = def;
+  const doc = useEditorStore(selectDoc);
+  const suggestions = useMemo<DartSuggestion[]>(() => [
+    ...(def.params ?? []).map((p) => ({ label: p.name, detail: `parameter · ${p.type}`, kind: "field" as const })),
+    ...projectSuggestions(doc),
+  ], [def, doc]);
   const imports = def.imports ?? [];
   const [draft, setDraft] = useState(body);
   const [importsDraft, setImportsDraft] = useState(imports.join("\n"));
@@ -131,7 +191,7 @@ function Body({ def, run, onClose }: { def: FunctionDefinition; run: EditorState
     <>
       <SignatureEditor def={def} run={run} />
       <div className="min-h-0 flex-1 border-b border-[var(--studio-border)]">
-        <BodyEditor value={draft} onChange={editBody} label="Function body (Dart)" />
+        <BodyEditor value={draft} onChange={editBody} label="Function body (Dart)" suggestions={suggestions} />
       </div>
       <div className="grid gap-2 p-3">
         <div className="grid grid-cols-[1fr_auto] items-start gap-3">
