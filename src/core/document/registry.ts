@@ -855,6 +855,7 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     childRule: "multi",
     properties: [],
     codegenKey: "CustomWidget",
+    collectReferences: (p) => ({ screenIds: [...new Set(navigationTargets(Object.values((p as { values: Record<string, unknown> }).values ?? {})))] }),
   },
   ComponentInstance: {
     type: "ComponentInstance",

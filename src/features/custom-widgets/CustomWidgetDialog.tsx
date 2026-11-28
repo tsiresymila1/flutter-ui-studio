@@ -75,6 +75,8 @@ function PropRow({ prop, index, onChange, onRemove }: { prop: CustomWidgetProp; 
   const defaultEditor =
     prop.type === "widget" ? (
       <span className="w-28 shrink-0 text-[11px] text-[var(--studio-muted)]">one widget</span>
+    ) : prop.type === "action" ? (
+      <span className="w-28 shrink-0 text-[11px] text-[var(--studio-muted)]">set on instance</span>
     ) : prop.type === "bool" ? (
       <label className="flex w-28 shrink-0 items-center gap-1.5 text-[11px]">
         <input type="checkbox" aria-label={`Prop ${n} default`} checked={prop.default === true} onChange={(e) => onChange(withDefault(prop, e.target.checked ? true : undefined))} />

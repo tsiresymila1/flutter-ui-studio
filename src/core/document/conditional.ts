@@ -56,6 +56,7 @@ const CUSTOM_CONTROL: Record<Exclude<CustomWidgetProp["type"], "widget">, Proper
   // A custom widget keeps its color as a plain hex string, so a rule edits it as text (#RRGGBB).
   color: { kind: "text" },
   asset: { kind: "asset" },
+  action: { kind: "action", allow: "any" },
   select: { kind: "select", options: [] },
 };
 

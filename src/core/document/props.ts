@@ -333,7 +333,7 @@ export const slotContentPropsSchema = z.strictObject({ slot: z.string().min(1) }
 /** An instance of a custom widget: `values` are its non-widget props; widget props are `SlotContent` children. */
 export const customWidgetPropsSchema = z.strictObject({
   widgetId: z.string().min(1),
-  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), actionSchema])),
 });
 export const componentInstancePropsSchema = z.strictObject({
   componentId: z.string().min(1),

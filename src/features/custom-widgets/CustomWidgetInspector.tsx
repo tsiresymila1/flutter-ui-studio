@@ -80,7 +80,20 @@ function PropEditor({ doc, node, prop }: { doc: ProjectDocument; node: CustomNod
           {rules.button}
         </span>
       </div>
-      {prop.type === "bool" ? (
+      {prop.type === "action" ? (
+        <ControlField
+          id={`cw-${node.id}-${prop.key}`}
+          label={label}
+          control={{ kind: "action", allow: "any" }}
+          value={customNodeValue(node, prop)}
+          theme={doc.theme}
+          path={prop.key}
+          onCommit={(value) => {
+            void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, value as CustomPropValue | undefined));
+            return null;
+          }}
+        />
+      ) : prop.type === "bool" ? (
         <label className="flex items-center gap-2 text-xs">
           <input
             id={`cw-${node.id}-${prop.key}`}

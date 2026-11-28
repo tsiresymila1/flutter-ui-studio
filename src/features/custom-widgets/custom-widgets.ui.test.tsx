@@ -100,6 +100,24 @@ describe("Custom widgets", () => {
     expect(screen.getByLabelText("Custom widget")).toBeTruthy();
   });
 
+  it("offers an action prop whose callback is chosen on the instance", () => {
+    act(() => void store().run((d) => addCustomWidget(d, { name: "Tapper", props: [{ key: "onTap", type: "action" }] })));
+    render(
+      <>
+        <ComponentsPanel />
+        <InspectorPanel />
+      </>,
+    );
+    fireEvent.click(screen.getByLabelText("Edit Tapper"));
+    expect(screen.getByText("set on instance")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Close custom widget editor"));
+    act(() => store().select("node-root"));
+    fireEvent.click(screen.getByLabelText("Insert Tapper"));
+    act(() => store().select(instances()[0].id));
+    expect(screen.getByLabelText("onTap type")).toBeTruthy();
+    expect(validateInvariants(doc())).toEqual([]);
+  });
+
   it("shows a slot row for widget props and refuses to delete a widget that is in use", () => {
     act(() => void store().run((d) => addCustomWidget(d, { name: "Frame", props: [{ key: "body", type: "widget" }, { key: "dense", type: "bool" }] })));
     render(

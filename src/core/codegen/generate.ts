@@ -2293,6 +2293,13 @@ function customValueExpr(prop: CustomWidgetProp, value: CustomPropValue, ctx?: C
       return dartString(path ?? "");
     }
     case "select": return prop.raw === true ? raw(String(value)) : dartString(String(value));
+    case "action": {
+      // The custom widget file needs a *constant* default for its const constructor: a top-level tear-off is constant,
+      // a `() {}` literal is not. At a call site an empty callback is just an inline no-op closure.
+      if (!ctx) return raw("_studioNoop");
+      if (typeof value === "string" && value === "") return raw("() {}");
+      return raw(actionExpr(value as Action, "", "() {}", ctx, nodeId));
+    }
     case "widget": return raw("null");
   }
 }
@@ -2324,7 +2331,7 @@ function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ct
 
 /** `lib/shared/widgets/custom/<snake>.dart`: a `StatelessWidget` whose fields are the props and whose `build` is the written body. */
 function generateCustomWidgetFile(def: CustomWidgetDefinition, className: string, path: string): ExportFile {
-  const fields = def.props.map((p) => ({ prop: p, type: p.type === "widget" ? "Widget" : p.type === "string" ? "String" : p.type === "color" ? "Color" : p.type }));
+  const fields = def.props.map((p) => ({ prop: p, type: p.type === "widget" ? "Widget" : p.type === "string" || p.type === "asset" || p.type === "select" ? "String" : p.type === "color" ? "Color" : p.type === "action" ? "VoidCallback" : p.type }));
   const ctorArgs = fields.map(({ prop }) => {
     if (prop.type === "widget") return `    this.${prop.key} = const SizedBox.shrink(),`;
     const initial = customPropInitial(prop);
@@ -2332,6 +2339,7 @@ function generateCustomWidgetFile(def: CustomWidgetDefinition, className: string
     return `    this.${prop.key} = ${prop.type === "color" ? "const " : ""}${printed},`;
   });
   const imports = [...new Set([MATERIAL_IMPORT, ...(def.imports ?? [])])].sort().map((u) => `import '${u}';`);
+  const hasAction = def.props.some((p) => p.type === "action");
   const docLines = [def.doc, ...def.props.filter((p) => p.label).map((p) => `[${p.key}]: ${p.label}`)]
     .flatMap((t) => (t ?? "").split("\n"))
     .filter((l) => l.trim() !== "")
@@ -2339,6 +2347,7 @@ function generateCustomWidgetFile(def: CustomWidgetDefinition, className: string
   const lines = [
     ...imports,
     "",
+    ...(hasAction ? ["/// Constant no-op used when an instance does not set a callback.", "void _studioNoop() {}", ""] : []),
     ...docLines,
     `class ${className} extends StatelessWidget {`,
     ...(fields.length === 0 ? [`  const ${className}({super.key});`] : [`  const ${className}({`, "    super.key,", ...ctorArgs, "  });"]),

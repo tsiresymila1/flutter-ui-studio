@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addCustomWidget, createCustomWidgetNode, deleteCustomWidget, insertNode, setScaffoldPart, updateCustomWidget } from "@/core/commands";
-import { createProject, customPropsError, getCustomWidget, validateInvariants, type ProjectDocument, type WidgetNode } from "@/core/document";
+import { createProject, customPropsError, customValueFits, getCustomWidget, stepsToFlow, validateInvariants, type ProjectDocument, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
 const ok = (r: unknown): ProjectDocument => {
@@ -22,6 +22,33 @@ describe("custom widget props for external packages", () => {
     expect(customPropsError([{ key: "mode", type: "select", options: [{ value: "a" }, { value: "a" }] }])).toContain("listed twice");
     expect(customPropsError([{ key: "mode", type: "select", options: [{ value: "a" }], default: "b" }])).toContain("valid select");
     expect(customPropsError([{ key: "poster", type: "asset", options: [{ value: "a" }] }])).toContain("only for select");
+    expect(customPropsError([{ key: "onTap", type: "action", default: { type: "back" } }])).toContain("no default");
+    expect(customValueFits({ key: "onTap", type: "action" }, { type: "back" })).toBe(true);
+    expect(customValueFits({ key: "onTap", type: "action" }, "back")).toBe(false);
+  });
+
+  it("passes a flow action as a VoidCallback to the custom widget", () => {
+    let doc = createProject("Actions");
+    doc = ok(addCustomWidget(doc, {
+      name: "TapCard",
+      props: [{ key: "onTap", type: "action" }],
+      body: "return GestureDetector(onTap: onTap, child: const SizedBox());",
+    }));
+    const def = getCustomWidget(doc, doc.customWidgets![0].id)!;
+    const node = {
+      ...createCustomWidgetNode(def),
+      props: { widgetId: def.id, values: { onTap: stepsToFlow([{ type: "snackbar", message: "Tapped" }]) } },
+    } as WidgetNode;
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node }));
+    const f = files(doc);
+    const screen = f["lib/features/home/presentation/home_screen.dart"];
+    expect(screen).toContain("onTap: () => _flow1(context)");
+    expect(screen).toContain("showSnackBar(SnackBar(content: Text('Tapped')))");
+    const widget = f["lib/shared/widgets/custom/tap_card.dart"];
+    expect(widget).toContain("final VoidCallback onTap;");
+    expect(widget).toContain("void _studioNoop() {}");
+    expect(widget).toContain("this.onTap = _studioNoop,");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 
   it("exports an asset path and an enum token, and declares the package from the imports", () => {

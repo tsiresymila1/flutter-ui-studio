@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { DART_FUNCTION_NAME, DART_RESERVED } from "./names";
 import { FUNCTION_IMPORT_LIMIT, functionBodyError, functionImportError } from "./functions";
-import { hexColorSchema } from "./values";
+import { actionSchema, hexColorSchema, type Action } from "./values";
 import type { ProjectDocument, WidgetNode } from "./types";
 
-export const CUSTOM_PROP_TYPES = ["string", "int", "double", "bool", "color", "asset", "select", "widget"] as const;
+export const CUSTOM_PROP_TYPES = ["string", "int", "double", "bool", "color", "asset", "select", "action", "widget"] as const;
 export type CustomPropType = (typeof CUSTOM_PROP_TYPES)[number];
-export type CustomPropValue = string | number | boolean;
+export type CustomPropValue = string | number | boolean | Action;
 /** One choice of a `select` prop; `value` is stored, `label` is what the user sees. */
 export type CustomSelectOption = { value: string; label?: string };
 /** A Dart identifier or dotted enum token (`PlayerMode.mediaPlayer`), never arbitrary code. */
@@ -24,6 +24,9 @@ export type CustomWidgetProp = {
   /** `select` only: emit the chosen value as a Dart token instead of a string literal. */
   raw?: boolean;
 };
+
+/** Whether a custom prop holds a plain value (editable by conditional rules) or a callback. */
+export const isCustomValueProp = (prop: CustomWidgetProp): boolean => prop.type !== "widget" && prop.type !== "action";
 
 /**
  * A widget written in Dart: typed props become constructor parameters and fields of a `StatelessWidget`, `body` is the
@@ -70,10 +73,12 @@ export function customPropError(prop: CustomWidgetProp): string | null {
     }
   } else if (prop.options !== undefined) return `Prop "${prop.key}": options are only for select`;
   if (prop.raw !== undefined && prop.type !== "select") return `Prop "${prop.key}": raw is only for select`;
+  if (prop.type === "action" && prop.default !== undefined) return `Prop "${prop.key}": a callback has no default; set it on each instance`;
   if (prop.default === undefined) return null;
   const d = prop.default;
   const fits =
-    prop.type === "string" ? typeof d === "string"
+    prop.type === "action" ? false
+    : prop.type === "string" ? typeof d === "string"
     : prop.type === "int" ? typeof d === "number" && Number.isInteger(d)
     : prop.type === "double" ? typeof d === "number" && Number.isFinite(d)
     : prop.type === "bool" ? typeof d === "boolean"
@@ -108,19 +113,21 @@ export function customPropInitial(prop: CustomWidgetProp): CustomPropValue | und
     case "color": return "#000000";
     case "asset": return undefined;
     case "select": return prop.options?.[0]?.value;
+    case "action": return undefined;
     case "widget": return undefined;
   }
 }
 
 /** Whether `value` is a valid value of `prop` (what an instance may store). */
-export const customValueFits = (prop: CustomWidgetProp, value: unknown): boolean => customPropError({ ...prop, default: value as CustomPropValue }) === null && prop.type !== "widget";
+export const customValueFits = (prop: CustomWidgetProp, value: unknown): boolean =>
+  prop.type === "action" ? actionSchema.safeParse(value).success : prop.type !== "widget" && customPropError({ ...prop, default: value as CustomPropValue }) === null;
 
 const propSchema = z
   .strictObject({
     key: z.string(),
     label: z.string().max(60).optional(),
     type: z.enum(CUSTOM_PROP_TYPES),
-    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    default: z.union([z.string(), z.number(), z.boolean(), actionSchema]).optional(),
     options: z.array(z.strictObject({ value: z.string().min(1), label: z.string().max(60).optional() })).max(CUSTOM_SELECT_OPTION_LIMIT).optional(),
     raw: z.boolean().optional(),
   })
