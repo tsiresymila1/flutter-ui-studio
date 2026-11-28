@@ -70,7 +70,7 @@ describe("Supabase connections", () => {
     expect(refused(addConnection(doc, { name: "second", baseUrl: "https://def.supabase.co", kind: "supabase" }))).toContain("at most one Supabase");
     expect(refused(updateConnection(doc, id, { headers: [{ name: "X-Key", value: "1" }] }))).toContain("no headers or endpoints");
     expect(refused(addEndpoint(doc, id, { name: "go", method: "GET", path: "/go" }))).toContain("no headers or endpoints");
-    expect(refused(updateConnection(doc, id, { baseUrl: "not a url" }))).toContain("http(s) address");
+    expect(refused(updateConnection(doc, id, { baseUrl: "not a url" }))).toContain("http(s) or ws(s) address");
     doc = ok(addConnection(doc, { name: "api", baseUrl: "https://api.test" }));
     expect(connectionsOf(doc)).toHaveLength(2);
     expect(ok(removeConnection(doc, id)).connections).toHaveLength(1);

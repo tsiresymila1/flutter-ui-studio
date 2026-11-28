@@ -12,13 +12,13 @@ export const ENDPOINT_INPUT_TYPES = ["string", "number", "bool"] as const;
 export type EndpointInputType = (typeof ENDPOINT_INPUT_TYPES)[number];
 export type EndpointInput = { name: string; type: EndpointInputType };
 /** Path `{name}`s are replaced by the input; the other inputs go to the query (GET, DELETE) or to a JSON body (POST, PUT, PATCH). */
-export type EndpointDefinition = { id: string; name: string; method: HttpMethod; path: string; inputs: EndpointInput[]; /** JSON text returned by the generated client in preview only; never exported to a real app. */ mockBody?: string };
+export type EndpointDefinition = { id: string; name: string; method: HttpMethod; path: string; inputs: EndpointInput[]; /** GraphQL operation text (a query, mutation or subscription body). */ query?: string; /** JSON text returned by the generated client in preview only; never exported to a real app. */ mockBody?: string };
 /**
  * `kind` unset = REST. `"supabase"`: `baseUrl` is the (public) project URL, there are no headers or endpoints, and the anon key is a secret
  * read from `--dart-define` (see `supabaseEnvKey`); the project has at most one.
  */
-export type ConnectionKind = "rest" | "supabase";
-export type ConnectionDefinition = { id: string; name: string; kind?: "supabase"; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
+export type ConnectionKind = "rest" | "supabase" | "graphql" | "websocket" | "sse";
+export type ConnectionDefinition = { id: string; name: string; kind?: "supabase" | "graphql" | "websocket" | "sse"; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
 
 export const CONNECTION_LIMIT = 10;
 export const HEADER_LIMIT = 10;
@@ -27,11 +27,11 @@ export const INPUT_LIMIT = 12;
 
 const RESERVED_ENDPOINT_NAMES = ["toString", "hashCode", "runtimeType", "noSuchMethod"];
 const HEADER_NAME = /^[A-Za-z][A-Za-z0-9-]{0,39}$/;
-const BASE_URL = /^https?:\/\/[^\s?#$'"\\]+$/;
+const BASE_URL = /^(?:https?|wss?):\/\/[^\s?#$'"\\]+$/;
 const PATH = /^\/[A-Za-z0-9._~\-/{}:]*$/;
 const PLACEHOLDER = /\{([^{}]*)\}/g;
 
-export const baseUrlError = (url: string): string | null => (url.length <= 300 && BASE_URL.test(url) ? null : "Use an http(s) address without query, e.g. https://api.example.com/v1");
+export const baseUrlError = (url: string): string | null => (url.length <= 300 && BASE_URL.test(url) ? null : "Use an http(s) or ws(s) address without query, e.g. https://api.example.com/v1");
 export const headerNameError = (name: string): string | null => (HEADER_NAME.test(name) ? null : `"${name}" is not a header name (letters, digits and dashes)`);
 /** The `{name}` placeholders of a path, in order. */
 export const pathParams = (path: string): string[] => [...path.matchAll(PLACEHOLDER)].map((m) => m[1]);
@@ -43,11 +43,11 @@ export function pathError(path: string): string | null {
 
 const headerSchema = z.strictObject({ name: z.string(), value: z.string().max(500).optional(), secret: z.boolean().optional() });
 const inputSchema = z.strictObject({ name: functionNameSchema, type: z.enum(ENDPOINT_INPUT_TYPES) });
-const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNameSchema, method: z.enum(HTTP_METHODS), path: z.string(), inputs: z.array(inputSchema).max(INPUT_LIMIT), mockBody: z.string().max(20_000).optional() });
+const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNameSchema, method: z.enum(HTTP_METHODS), path: z.string(), inputs: z.array(inputSchema).max(INPUT_LIMIT), mockBody: z.string().max(20_000).optional(), query: z.string().max(20_000).optional() });
 export const connectionSchema = z.strictObject({
   id: z.string().min(1),
   name: functionNameSchema,
-  kind: z.literal("supabase").optional(),
+  kind: z.enum(["supabase", "graphql", "websocket", "sse"]).optional(),
   baseUrl: z.string(),
   headers: z.array(headerSchema).max(HEADER_LIMIT),
   endpoints: z.array(endpointSchema).max(ENDPOINT_LIMIT),
@@ -88,6 +88,7 @@ export function connectionError(c: ConnectionDefinition): string | null {
   const bad = baseUrlError(c.baseUrl);
   if (bad) return `Connection "${c.name}": ${bad}`;
   if (c.kind === "supabase" && (c.headers.length > 0 || c.endpoints.length > 0)) return `Connection "${c.name}": a Supabase connection has no headers or endpoints`;
+  if (c.kind === "graphql" && c.endpoints.some((e) => e.query !== undefined && !e.query.trim())) return `Connection "${c.name}": a GraphQL operation cannot be empty`;
   const headers = new Set<string>();
   for (const h of c.headers) {
     const hb = headerNameError(h.name);

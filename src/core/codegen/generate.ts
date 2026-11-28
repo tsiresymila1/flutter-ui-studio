@@ -196,6 +196,8 @@ type Ctx = {
   usesSyncedText: boolean;
   /** Some flow listens to a Supabase realtime stream: the project gets `lib/shared/supabase_streams.dart`. */
   usesSupabaseStreams: boolean;
+  /** Some flow listens to a WebSocket/SSE endpoint: the project gets `lib/shared/streams.dart`. */
+  usesStreams: boolean;
   /** `${owner}\0${variableId}` → the field whose change flow writes that variable (to warn when two fields share one). */
   eventWriters: Map<string, string>;
   /** Some file reads JSON paths: the project gets `lib/shared/utils/json_path.dart`. */
@@ -634,6 +636,35 @@ function requireSupabaseStreams(ctx: Ctx): void {
   ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, SUPABASE_STREAMS_PATH)}';`);
 }
 
+const STREAMS_PATH = "lib/shared/streams.dart";
+function requireStreams(ctx: Ctx): void {
+  ctx.usesStreams = true;
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, STREAMS_PATH)}';`);
+}
+
+function streamsFile(): ExportFile {
+  return {
+    path: STREAMS_PATH,
+    content: [
+      "import 'dart:async';",
+      "",
+      "final Map<String, StreamSubscription<dynamic>> _subscriptions = {};",
+      "",
+      "/// Listens to [stream] under [key]; a previous listener with the same key is cancelled first.",
+      "void listenStream<T>(String key, Stream<T> stream, void Function(T data) onData) {",
+      "  _subscriptions.remove(key)?.cancel();",
+      "  _subscriptions[key] = stream.listen(onData);",
+      "}",
+      "",
+      "/// Stops the listener registered under [key].",
+      "void stopStream(String key) {",
+      "  _subscriptions.remove(key)?.cancel();",
+      "}",
+      "",
+    ].join("\n"),
+  };
+}
+
 /** Keeps one subscription per name: listening again under a name replaces the previous one, and `stopSupabaseStream` cancels it. */
 function supabaseStreamsFile(): ExportFile {
   return {
@@ -725,12 +756,33 @@ const connectionClass = (c: ConnectionDefinition): string => `${toPascalCase(c.n
 function generateApiFiles(doc: ProjectDocument, options: GenerateOptions): ExportFile[] {
   const secrets = secretHeaders(doc);
   const rest = connectionsOf(doc).filter((c) => c.kind !== "supabase");
-  const lines = ["import 'dart:convert';", "", "import 'package:http/http.dart' as http;", ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
+  const needsSocket = rest.some((c) => c.kind === "websocket");
+  const lines = ["import 'dart:convert';", "", "import 'package:http/http.dart' as http;", ...(needsSocket ? ["import 'package:web_socket_channel/web_socket_channel.dart';", ""] : []), ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
   for (const c of rest) {
     lines.push(`/// REST connection "${c.name}": ${c.baseUrl.replace(/[\r\n]/g, " ")}`, `class ${connectionClass(c)} {`, `  const ${connectionClass(c)}._();`, "", `  static const String _baseUrl = ${printExpr(dartString(c.baseUrl), 0, 0)};`);
     const headers = c.headers.map((h) => `${printExpr(dartString(h.name), 0, 0)}: ${h.secret ? `Env.${secrets.find((s) => s.connection === c.name && s.header === h.name)?.field ?? "unknown"}` : printExpr(dartString(h.value ?? ""), 0, 0)}`);
     lines.push(`  static Map<String, String> get _headers => ${headers.length > 0 ? `{${headers.join(", ")}}` : "<String, String>{}"};`);
     for (const e of c.endpoints) {
+      if (options.previewMocks && e.mockBody !== undefined) {
+        lines.push("", `  static Future<http.Response> ${e.name}(${e.inputs.length > 0 ? `{${e.inputs.map((i) => `required ${DART_INPUT_TYPE[i.type]} ${i.name}`).join(", ")}}` : ""}) async {`, `    return http.Response(${printExpr(dartString(e.mockBody), 0, 0)}, 200);`, "  }");
+        continue;
+      }
+      if (c.kind === "websocket" || c.kind === "sse") {
+        const params = e.inputs.length > 0 ? `{${e.inputs.map((i) => `required ${DART_INPUT_TYPE[i.type]} ${i.name}`).join(", ")}}` : "";
+        const uri = `Uri.parse('$_baseUrl${e.path.replace(/\{([^{}]*)\}/g, (_m, name: string) => `\${Uri.encodeComponent(${name}.toString())}`)}')`;
+        if (c.kind === "websocket") {
+          lines.push("", `  static Stream<String> ${e.name}(${params}) => WebSocketChannel.connect(${uri}).stream.map((event) => event.toString());`);
+        } else {
+          lines.push("", `  static Stream<String> ${e.name}(${params}) async* {`, `    final request = http.Request('GET', ${uri});`, "    final client = http.Client();", "    final response = await client.send(request);", "    await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {", "      if (line.startsWith('data:')) yield line.substring(5).trim();", "    }", "  }");
+        }
+        continue;
+      }
+      if (c.kind === "graphql") {
+        const params = e.inputs.length > 0 ? `{${e.inputs.map((i) => `required ${DART_INPUT_TYPE[i.type]} ${i.name}`).join(", ")}}` : "";
+        const variables = e.inputs.length > 0 ? `, 'variables': {${e.inputs.map((i) => `${printExpr(dartString(i.name), 0, 0)}: ${i.name}`).join(", ")}}` : "";
+        lines.push("", `  static Future<http.Response> ${e.name}(${params}) {`, `    return http.post(Uri.parse('$_baseUrl'),`, "      headers: {..._headers, 'Content-Type': 'application/json'},", `      body: jsonEncode({'query': ${printExpr(dartString(e.query ?? ""), 0, 0)}${variables}}),`, "    ).timeout(const Duration(seconds: 30));", "  }");
+        continue;
+      }
       const hasBody = e.method !== "GET" && e.method !== "DELETE";
       const inPath = new Set(pathParams(e.path));
       const rest = e.inputs.filter((i) => !inPath.has(i.name));
@@ -1170,6 +1222,29 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         }
         break;
       }
+      case "streamListen": {
+        const connection = getConnection(g.ctx.doc, step.connectionId);
+        const endpoint = getEndpoint(g.ctx.doc, step.connectionId, step.endpointId);
+        const variable = getVariable(g.ctx.doc, step.variableId);
+        if (!connection || !endpoint || !variable) {
+          diagnose(g.ctx, "error", "codegen/stream-missing", "A stream block points at a missing endpoint or variable; it was skipped.", g.nodeId);
+          break;
+        }
+        requireStreams(g.ctx);
+        g.ctx.flowImports.add(`import '${relativeImport(g.ctx.currentPath, API_PATH)}';`);
+        const key = printExpr(dartString(step.key), 0, 0);
+        emit(`listenStream(${key}, ${connectionClass(connection)}.${endpoint.name}(), (data) {`);
+        emit("  if (!context.mounted) return;");
+        emit(`  ${writeState(variable, "data")};`);
+        emit("});");
+        break;
+      }
+      case "streamStop": {
+        requireStreams(g.ctx);
+        emit(`stopStream(${printExpr(dartString(step.key), 0, 0)});`);
+        break;
+      }
+
       case "repeat": {
         const count = flowOperand(g, step.count, scope);
         g.loopDepth += 1;
@@ -2527,6 +2602,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.flowNames = new Set();
   ctx.readMode = "watch";
   ctx.usesState = false;
+  ctx.usesStreams = false;
   ctx.watchedVariables = new Set();
   ctx.stateFiles = new Set();
   ctx.usesComponentScope = false;
@@ -3146,6 +3222,30 @@ function roleOverridesDart(overrides: Partial<Record<string, string>> | undefine
 }
 
 /** `lib/main.dart`: loads persisted variables before `runApp`, and swaps Flutter's red build-error widget for the error screen in release. */
+/** Collects the literal user-facing strings of the design into an English ARB skeleton for translators. */
+function arbFile(doc: ProjectDocument): ExportFile {
+  const entries: Record<string, string> = { "@@locale": "en" };
+  const used = new Set<string>();
+  const keyFor = (text: string): string => {
+    const base = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).map((w, i) => (i === 0 ? w : w[0].toUpperCase() + w.slice(1))).join("").replace(/^[^a-z]+/, "").slice(0, 48) || "text";
+    let key = base;
+    for (let i = 2; used.has(key); i += 1) key = `${base}${i}`;
+    used.add(key);
+    return key;
+  };
+  const textKeys = new Set(["text", "labelText", "hintText", "helperText", "errorText", "title", "message", "label", "tooltip", "loadingText", "errorText", "buttonLabel", "confirmLabel", "cancelLabel"]);
+  const visit = (node: WidgetNode) => {
+    if (node.type === "Unsupported") return;
+    for (const [key, value] of Object.entries(node.props)) {
+      if (textKeys.has(key) && typeof value === "string" && value.trim() !== "" && !value.includes("{{")) entries[keyFor(value)] = value;
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const screen of doc.screens) visit(screen.root);
+  for (const component of doc.components) visit(component.root);
+  return { path: "lib/l10n/app_en.arb", content: `${JSON.stringify(entries, null, 2)}\n` };
+}
+
 function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
   const errorId = doc.routing?.errorScreenId;
   const errorClass = errorId ? screenNames.get(errorId) : undefined;
@@ -3440,6 +3540,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     usesForm: false,
     usesSyncedText: false,
     usesSupabaseStreams: false,
+    usesStreams: false,
     eventWriters: new Map(),
     routes: routePaths(doc, names.screens),
     routerUsed: false,
@@ -3490,7 +3591,8 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (ctx.usesJson) files.push(jsonUtilFile());
   if (ctx.usesSyncedText) files.push(syncedTextFile());
   if (ctx.usesSupabaseStreams) files.push(supabaseStreamsFile());
-  const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages])].sort();
+  if (ctx.usesStreams) files.push(streamsFile());
+  const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages, ...(connectionsOf(doc).some((c) => c.kind === "websocket") ? ["web_socket_channel"] : [])])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
   if (doc.theme.app) files.push(generateThemeFile(doc.theme.app));
@@ -3499,10 +3601,11 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     files.push(
       generateMainFile(doc, ctx, names.screens),
       generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState, extraPackages),
+      arbFile(doc),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",
-        content: `import 'package:flutter_test/flutter_test.dart';\nimport 'package:${dartPackageName(doc.name)}/app.dart';\n\nvoid main() {\n  testWidgets('the app builds', (tester) async {\n    await tester.pumpWidget(const App());\n    // Layout overflows and image loading errors are design feedback, not test failures: consume them.\n    while (tester.takeException() != null) {}\n    expect(find.byType(App), findsOneWidget);\n  });\n}\n`,
+        content: `import 'package:flutter/material.dart';\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:${dartPackageName(doc.name)}/app.dart';\n\nvoid main() {\n  testWidgets('the first screen builds', (tester) async {\n    await tester.pumpWidget(const App());\n    await tester.pump();\n    // Layout overflows and image loading errors are design feedback, not test failures: consume them.\n    while (tester.takeException() != null) {}\n    expect(find.byType(Scaffold), findsWidgets);\n  });\n}\n`,
       },
     );
   }

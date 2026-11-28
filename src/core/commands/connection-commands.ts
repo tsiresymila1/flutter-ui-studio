@@ -33,7 +33,7 @@ function change(doc: ProjectDocument, label: string, edit: (list: ConnectionDefi
 export function addConnection(doc: ProjectDocument, args: { name: string; baseUrl: string; kind?: ConnectionKind }): CommandResult {
   if (connectionsOf(doc).length >= CONNECTION_LIMIT) return fail("invalid-props", `At most ${CONNECTION_LIMIT} connections`);
   if (args.kind === "supabase" && supabaseConnection(doc)) return fail("invalid-props", "A project has at most one Supabase connection");
-  const connection: ConnectionDefinition = { id: createId("connection"), name: args.name.trim(), ...(args.kind === "supabase" ? { kind: "supabase" as const } : {}), baseUrl: args.baseUrl.trim().replace(/\/+$/, ""), headers: [], endpoints: [] };
+  const connection: ConnectionDefinition = { id: createId("connection"), name: args.name.trim(), ...(args.kind && args.kind !== "rest" ? { kind: args.kind } : {}), baseUrl: args.baseUrl.trim().replace(/\/+$/, ""), headers: [], endpoints: [] };
   return change(doc, "Add connection", (list) => void list.push(connection));
 }
 
@@ -74,6 +74,10 @@ export function updateEndpoint(doc: ProjectDocument, connectionId: string, endpo
     if (patch.method) e.method = patch.method;
     if (patch.path !== undefined) e.path = patch.path.trim();
     if (patch.inputs) e.inputs = patch.inputs;
+    if (patch.query !== undefined) {
+      if (patch.query.trim() === "") delete e.query;
+      else e.query = patch.query;
+    }
     if (patch.mockBody !== undefined) {
       if (patch.mockBody.trim() === "") delete e.mockBody;
       else e.mockBody = patch.mockBody;

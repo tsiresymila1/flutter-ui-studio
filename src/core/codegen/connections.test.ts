@@ -26,6 +26,34 @@ function project(): { doc: ProjectDocument; cid: string; getUser: string; create
 const files = (doc: ProjectDocument) => Object.fromEntries(generateDart(doc, { project: true }).files.map((f) => [f.path, f.content]));
 
 describe("REST connections", () => {
+  it("exports WebSocket and SSE endpoints as Dart streams", () => {
+    let socket = ok(addConnection(createProject("Sock"), { name: "socket", baseUrl: "wss://api.test", kind: "websocket" }));
+    const sid = connectionsOf(socket)[0].id;
+    socket = ok(addEndpoint(socket, sid, { name: "ticks", method: "GET", path: "/ticks", inputs: [] }));
+    expect(files(socket)["lib/api.dart"]).toContain("WebSocketChannel.connect(Uri.parse('$_baseUrl/ticks'))");
+    expect(files(socket)["pubspec.yaml"]).toContain("web_socket_channel");
+
+    let sse = ok(addConnection(createProject("Sse"), { name: "eventsApi", baseUrl: "https://api.test", kind: "sse" }));
+    const eid = connectionsOf(sse)[0].id;
+    sse = ok(addEndpoint(sse, eid, { name: "feed", method: "GET", path: "/feed", inputs: [] }));
+    const code = files(sse)["lib/api.dart"];
+    expect(code).toContain("Stream<String> feed() async*");
+    expect(code).toContain("line.startsWith('data:')");
+  });
+
+  it("exports GraphQL operations as POST with the query and typed variables", () => {
+    let doc = ok(addConnection(createProject("Gql"), { name: "gql", baseUrl: "https://api.test/graphql", kind: "graphql" }));
+    const cid = connectionsOf(doc)[0].id;
+    doc = ok(addEndpoint(doc, cid, { name: "getUser", method: "POST", path: "/", inputs: [{ name: "id", type: "string" }] }));
+    const eid = connectionsOf(doc)[0].endpoints[0].id;
+    doc = ok(updateEndpoint(doc, cid, eid, { query: "query GetUser($id: ID!) { user(id: $id) { name } }" }));
+    const api = files(doc)["lib/api.dart"];
+    expect(api).toContain("http.post(Uri.parse('$_baseUrl')");
+    expect(api).toContain("'query': 'query GetUser");
+    expect(api).toContain("'variables': {'id': id}");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
   it("returns a configured mock body in preview but calls the API in a real export", () => {
     const { doc, cid, getUser } = project();
     const mocked = ok(updateEndpoint(doc, cid, getUser, { mockBody: '{"name":"Ada"}' }));

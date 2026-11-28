@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addVariable, insertNode } from "@/core/commands";
+import { addConnection, addEndpoint, addVariable, insertNode } from "@/core/commands";
 import { createProject, createWidgetNode, flowErrors, stepsToFlow, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
@@ -18,6 +18,13 @@ function base(): { doc: ProjectDocument; status: string; data: string; error: st
   const [status, data, error] = (doc.state?.variables ?? []).map((v) => v.id);
   return { doc, status, data, error };
 }
+
+const addConnectionLocal = (doc: ProjectDocument): ProjectDocument => {
+  let next = ok(addConnection(doc, { name: "socket", baseUrl: "wss://api.test", kind: "websocket" }));
+  const cid = next.connections?.[0].id ?? "";
+  next = ok(addEndpoint(next, cid, { name: "ticks", method: "GET", path: "/ticks", inputs: [] }));
+  return next;
+};
 
 describe("async state", () => {
   it("exports the three async phases as state writes", () => {
@@ -51,6 +58,24 @@ describe("async state", () => {
     expect(code).toContain("Text('Failed')");
     expect(code).toContain("Text('Loaded')");
     expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports stream listen/stop blocks with a shared subscription helper", () => {
+    let doc = createProject("Stream");
+    doc = ok(addVariable(doc, { name: "event", type: "string", initial: "" }));
+    doc = addConnectionLocal(doc);
+    const cid = doc.connections?.[0].id ?? "";
+    const eid = doc.connections?.[0].endpoints[0].id ?? "";
+    const steps: Step[] = [
+      { type: "streamListen", connectionId: cid, endpointId: eid, key: "ticks", variableId: doc.state?.variables[0].id ?? "" },
+      { type: "streamStop", key: "ticks" },
+    ];
+    const n = createWidgetNode("Button") as WidgetNode;
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: { ...n, props: { ...(n as { props: object }).props, onPressed: { type: "flow", steps } } } as unknown as WidgetNode }));
+    const all = Object.fromEntries(generateDart(doc, { project: true }).files.map((f) => [f.path, f.content]));
+    expect(all["lib/shared/streams.dart"]).toContain("void listenStream<T>");
+    expect(all["lib/features/home/presentation/home_screen.dart"]).toContain("listenStream('ticks', SocketClient.ticks()");
+    expect(all["lib/features/home/presentation/home_screen.dart"]).toContain("stopStream('ticks')");
   });
 
   it("validates the variables used by an async phase", () => {

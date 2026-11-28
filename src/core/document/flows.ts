@@ -471,6 +471,19 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         operandType(doc, step.message, scope, ctx, errors);
         break;
       }
+      case "streamListen": {
+        const connection = getConnection(doc, step.connectionId);
+        const endpoint = getEndpoint(doc, step.connectionId, step.endpointId);
+        if (!connection) fail("the connection does not exist");
+        else if (!endpoint) fail("the connection has no such endpoint");
+        else if (connection.kind !== "websocket" && connection.kind !== "sse") fail(`a stream needs a WebSocket or SSE connection, but "${connection.name}" is ${connection.kind ?? "REST"}`);
+        const v = getVariable(doc, step.variableId);
+        if (!v) fail("the stream variable does not exist");
+        else if (v.type !== "string") fail(`"${v.name}" is ${v.type}: a stream needs a text variable`);
+        break;
+      }
+      case "streamStop":
+        break;
       case "setAsync": {
         const status = getVariable(doc, step.statusVariableId);
         if (!status) fail("the status variable does not exist");
@@ -558,7 +571,7 @@ export function scaffoldFlowError(doc: ProjectDocument, scaffold: unknown, owner
 }
 
 /** Steps an `onDispose` flow may use: they run synchronously and need neither a `BuildContext` nor an awaited result. */
-const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "setMany", "call", "if", "elseIf", "repeat", "while", "terminate", "haptic", "jsonGet", "log", "supabaseStreamStop"]);
+const DISPOSE_STEPS: ReadonlySet<string> = new Set(["update", "setMany", "call", "if", "elseIf", "repeat", "while", "terminate", "haptic", "jsonGet", "log", "supabaseStreamStop", "streamStop"]);
 
 /**
  * `State.dispose()` cannot look anything up through `context` and cannot await: an `onDispose` flow may only use

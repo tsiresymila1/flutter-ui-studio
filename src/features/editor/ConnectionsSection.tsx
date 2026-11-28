@@ -112,6 +112,12 @@ function Endpoint({ connection, endpoint, apply }: { connection: ConnectionDefin
         <SimpleSelect label={`Method of ${endpoint.name}`} value={endpoint.method} options={methodOptions} className="w-[84px]! shrink-0" onValueChange={(m) => edit({ method: m as HttpMethod })} />
         <CommitInput label={`Path of ${endpoint.name}`} value={endpoint.path} className="flex-1" placeholder="/users/{id}" onCommit={(path) => edit({ path })} />
       </div>
+      {connection.kind === "graphql" && (
+        <label className="grid gap-1">
+          <span className="text-[11px] text-[var(--studio-muted)]">Operation (query or mutation)</span>
+          <textarea aria-label={`Operation of ${endpoint.name}`} rows={3} spellCheck={false} className="studio-input font-mono text-[11px]" placeholder={"query GetUser($id: ID!) { user(id: $id) { name } }"} value={endpoint.query ?? ""} onChange={(e) => edit({ query: e.target.value })} />
+        </label>
+      )}
       {endpoint.inputs.map((i) => (
         <div key={i.name} className="flex items-center gap-1.5">
           <code className="min-w-0 flex-1 truncate text-xs">{i.name}</code>
@@ -228,7 +234,7 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
   );
 }
 
-const kindLabel = (k: ConnectionKind) => (k === "supabase" ? "Supabase" : "REST");
+const kindLabel = (k: ConnectionKind) => (k === "supabase" ? "Supabase" : k === "graphql" ? "GraphQL" : k === "websocket" ? "WebSocket" : k === "sse" ? "SSE" : "REST");
 
 /** Backends: REST (base URL, headers, named endpoints) and Supabase (project URL, anon key). */
 /** Paste an OpenAPI 3 JSON document: it becomes a REST connection with one endpoint per operation. */
@@ -328,7 +334,7 @@ export function ConnectionsSection() {
     return result.ok;
   };
   const connections = connectionsOf(doc);
-  const kinds: ConnectionKind[] = supabaseConnection(doc) ? ["rest"] : ["rest", "supabase"];
+  const kinds: ConnectionKind[] = supabaseConnection(doc) ? ["rest", "graphql", "websocket", "sse"] : ["rest", "supabase", "graphql", "websocket", "sse"];
   const current: ConnectionKind = kinds.includes(kind) ? kind : "rest";
   return (
     <PanelSection
@@ -377,10 +383,10 @@ export function ConnectionsSection() {
       >
         <div className="flex items-center gap-1.5">
           <SimpleSelect label="Connection type" value={current} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} className="w-[104px]! shrink-0" onValueChange={(k) => setKind(k as ConnectionKind)} />
-          <input id="connection-name-input" className="studio-input min-w-0 flex-1 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="connection-name-input" className="studio-input min-w-0 flex-1 font-mono" aria-label="Connection name" placeholder={current === "supabase" ? "supabase" : current === "graphql" ? "graphql" : current === "websocket" ? "socket" : current === "sse" ? "events" : "api"} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="flex items-center gap-1.5">
-          <input className="studio-input min-w-0 flex-1 font-mono" aria-label={current === "supabase" ? "Project URL" : "Base URL"} placeholder={current === "supabase" ? "https://xxxx.supabase.co" : "https://api.example.com/v1"} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          <input className="studio-input min-w-0 flex-1 font-mono" aria-label={current === "supabase" ? "Project URL" : "Base URL"} placeholder={current === "supabase" ? "https://xxxx.supabase.co" : current === "websocket" ? "wss://api.example.com/ws" : current === "graphql" ? "https://api.example.com/graphql" : "https://api.example.com/v1"} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
           <button type="submit" className="studio-btn studio-btn-border shrink-0" aria-label="Add connection" disabled={name.trim() === "" || baseUrl.trim() === ""}>
             <Plus size={13} aria-hidden /> Add
           </button>

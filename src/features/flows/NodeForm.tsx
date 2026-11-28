@@ -49,6 +49,8 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   wait: "Wait",
   log: "Print to console",
   setAsync: "Set async state",
+  streamListen: "Listen to stream",
+  streamStop: "Stop stream",
   terminate: "Stop the flow",
   dialog: "Show dialog",
   sheet: "Show bottom sheet",
@@ -124,6 +126,10 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return `${body.ms} ms`;
     case "log":
       return opText(body.message, ctx);
+    case "streamListen":
+      return `listen ${body.key} → ${varName(ctx, body.variableId)}`;
+    case "streamStop":
+      return `stop ${body.key}`;
     case "setAsync":
       return `${body.op} → ${varName(ctx, body.statusVariableId)}${body.dataVariableId ? ` + ${varName(ctx, body.dataVariableId)}` : ""}${body.errorVariableId ? ` + ${varName(ctx, body.errorVariableId)}` : ""}`;
     case "back":
@@ -548,6 +554,29 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
       return (
         <Field label="Wait (milliseconds)">
           <input type="number" min={1} max={60000} className="studio-input h-7" aria-label="Milliseconds" value={body.ms} onChange={(e) => e.target.value !== "" && onChange({ ...body, ms: Math.min(60000, Math.max(1, Math.round(Number(e.target.value)))) })} />
+        </Field>
+      );
+    case "streamListen": {
+      const strings = ctx.variables.filter((v) => v.type === "string");
+      const endpoints = ctx.connections.filter((c) => c.kind === "websocket" || c.kind === "sse").flatMap((c) => c.endpoints.map((e) => ({ value: `${c.id}\0${e.id}`, label: `${c.name}.${e.name}`, connectionId: c.id, endpointId: e.id })));
+      return (
+        <div className="grid gap-3">
+          <Field label="Endpoint">
+            <SimpleSelect label="Stream endpoint" value={`${body.connectionId}\0${body.endpointId}`} placeholder="Add a WebSocket or SSE connection first" options={endpoints} onValueChange={(value) => { const e = endpoints.find((x) => x.value === value); if (e) onChange({ ...body, connectionId: e.connectionId, endpointId: e.endpointId }); }} />
+          </Field>
+          <Field label="Name">
+            <DraftInput label="Stream name" value={body.key} mono onCommit={(key) => onChange({ ...body, key })} />
+          </Field>
+          <Field label="Put messages in">
+            <SimpleSelect label="Stream variable" value={body.variableId} options={strings.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+          </Field>
+        </div>
+      );
+    }
+    case "streamStop":
+      return (
+        <Field label="Stream to stop">
+          <DraftInput label="Stream name to stop" value={body.key} mono onCommit={(key) => onChange({ ...body, key })} />
         </Field>
       );
     case "setAsync": {
