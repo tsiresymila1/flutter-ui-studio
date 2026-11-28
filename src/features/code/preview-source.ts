@@ -63,7 +63,7 @@ export function buildPreviewSource(
   }
   // With no usable bytes, still ask for preview mode so `Image.asset` (which cannot load there) becomes a placeholder.
   const previewAssets = doc.assets.length > 0 && Object.keys(usable).length === 0 ? { __none__: "" } : usable;
-  const { files } = generateDart(doc, { project: true, previewAssets });
+  const { files } = generateDart(doc, { project: true, previewAssets, previewMocks: true });
   const project = files
     .filter((f) => f.path === "pubspec.yaml" || (f.path.startsWith("lib/") && f.path.endsWith(".dart")))
     .map((f) => (f.path === "pubspec.yaml" ? { ...f, content: previewPubspec(f.content) } : f));

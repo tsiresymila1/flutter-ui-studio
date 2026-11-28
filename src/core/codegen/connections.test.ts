@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addConnection, addEndpoint, addVariable, insertNode, removeConnection, removeEndpoint, updateConnection } from "@/core/commands";
+import { addConnection, addEndpoint, addVariable, insertNode, removeConnection, removeEndpoint, updateConnection, updateEndpoint } from "@/core/commands";
 import { connectionsOf, createProject, createWidgetNode, flowErrors, stepsToFlow, type ProjectDocument, type Step, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
@@ -26,6 +26,35 @@ function project(): { doc: ProjectDocument; cid: string; getUser: string; create
 const files = (doc: ProjectDocument) => Object.fromEntries(generateDart(doc, { project: true }).files.map((f) => [f.path, f.content]));
 
 describe("REST connections", () => {
+  it("returns a configured mock body in preview but calls the API in a real export", () => {
+    const { doc, cid, getUser } = project();
+    const mocked = ok(updateEndpoint(doc, cid, getUser, { mockBody: '{"name":"Ada"}' }));
+    const real = files(mocked)["lib/api.dart"];
+    expect(real).toContain("http.get(");
+    const preview = Object.fromEntries(generateDart(mocked, { project: true, previewMocks: true }).files.map((f) => [f.path, f.content]))["lib/api.dart"];
+    expect(preview).toContain("http.Response('{\"name\":\"Ada\"}', 200)");
+    expect(preview).not.toContain("http.get(");
+  });
+
+  it("binds response JSON paths into state variables without a Parse JSON block", () => {
+    let { doc } = project();
+    doc = ok(addVariable(doc, { name: "name", type: "string", initial: "" }));
+    const nameId = doc.state?.variables.find((v) => v.name === "name")?.id ?? "";
+    const steps: Step[] = [{ type: "http", method: "GET", url: { type: "value", value: "https://api.test/user" }, result: [{ variableId: nameId, path: "user.name" }] }];
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node: button(steps) }));
+    const code = files(doc)["lib/features/home/presentation/home_screen.dart"];
+    expect(code).toContain("jsonStringAt(decoded1, 'user.name') ?? ''");
+    expect(code).toContain("ref.read(nameProvider.notifier).set(jsonStringAt(");
+    expect(code).toContain("import '../../../shared/utils/json_path.dart';");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("refuses a response binding with a bad path or a missing variable", () => {
+    const { doc } = project();
+    const badPath: Step = { type: "http", method: "GET", url: { type: "value", value: "https://x" }, result: [{ variableId: doc.state?.variables[0].id ?? "", path: "bad path" }] };
+    expect(flowErrors(doc, stepsToFlow([badPath]), { owner: { screenId: doc.screens[0].id }, event: "none" })[0]).toContain("result 1: use a path");
+  });
+
   it("exports a client class per connection and an Env with the secret keys only", () => {
     const f = files(project().doc);
     expect(f["lib/api.dart"]).toBe(`import 'dart:convert';

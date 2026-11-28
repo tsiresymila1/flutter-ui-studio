@@ -65,10 +65,12 @@ export type StorageOp = (typeof STORAGE_OPS)[number];
 /** `showDialog`: the dialog's answer picks the branch (`then` = confirmed, `else` = cancelled or dismissed). */
 export type DialogSpec = { title: string; message?: string; confirmLabel?: string; cancelLabel?: string };
 /** An HTTP call. The response body and status code can be kept under a name for the steps that follow. */
-export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?: boolean; output?: { name: string }; status?: { name: string } };
+/** One JSON-path read from the response body into a state variable (text, number, yes/no or JSON). */
+export type ResponseBinding = { variableId: string; path: string };
+export type HttpSpec = { method: HttpMethod; url: Operand; body?: Operand; json?: boolean; output?: { name: string }; status?: { name: string }; result?: ResponseBinding[] };
 
 /** A call to a connection's named endpoint: one argument per endpoint input. The response is kept like an HTTP block's. */
-export type EndpointSpec = { connectionId: string; endpointId: string; args: Record<string, Operand>; output?: { name: string }; status?: { name: string } };
+export type EndpointSpec = { connectionId: string; endpointId: string; args: Record<string, Operand>; output?: { name: string }; status?: { name: string }; result?: ResponseBinding[] };
 
 export const SUPABASE_AUTH_OPS = ["signUp", "signIn", "signOut", "magicLink", "oauth", "resetPassword", "updateUser"] as const;
 export type SupabaseAuthOp = (typeof SUPABASE_AUTH_OPS)[number];
@@ -145,6 +147,8 @@ const dialogShape = {
   confirmLabel: z.string().min(1).max(30).optional(),
   cancelLabel: z.string().min(1).max(30).optional(),
 };
+/** At most 8 JSON-path reads from a response body; paths are validated by `jsonPathSchema` in `flows.ts`. */
+const responseBindings = z.array(z.strictObject({ variableId: z.string().min(1), path: z.string().min(1).max(300) })).max(8);
 const httpShape = {
   method: z.enum(HTTP_METHODS),
   url: operandSchema,
@@ -152,6 +156,7 @@ const httpShape = {
   json: z.boolean().optional(),
   output: z.strictObject({ name: functionNameSchema }).optional(),
   status: z.strictObject({ name: functionNameSchema }).optional(),
+  result: responseBindings.optional(),
 };
 const endpointShape = {
   connectionId: z.string().min(1),
@@ -159,6 +164,7 @@ const endpointShape = {
   args: z.record(z.string(), operandSchema),
   output: httpShape.output,
   status: httpShape.status,
+  result: responseBindings.optional(),
 };
 const SUPABASE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 export const supabaseNameError = (name: string): string | null => (SUPABASE_NAME.test(name) ? null : `"${name}" is not a table or column name (letters, digits, _)`);

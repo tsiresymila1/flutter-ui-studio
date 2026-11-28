@@ -12,7 +12,7 @@ export const ENDPOINT_INPUT_TYPES = ["string", "number", "bool"] as const;
 export type EndpointInputType = (typeof ENDPOINT_INPUT_TYPES)[number];
 export type EndpointInput = { name: string; type: EndpointInputType };
 /** Path `{name}`s are replaced by the input; the other inputs go to the query (GET, DELETE) or to a JSON body (POST, PUT, PATCH). */
-export type EndpointDefinition = { id: string; name: string; method: HttpMethod; path: string; inputs: EndpointInput[] };
+export type EndpointDefinition = { id: string; name: string; method: HttpMethod; path: string; inputs: EndpointInput[]; /** JSON text returned by the generated client in preview only; never exported to a real app. */ mockBody?: string };
 /**
  * `kind` unset = REST. `"supabase"`: `baseUrl` is the (public) project URL, there are no headers or endpoints, and the anon key is a secret
  * read from `--dart-define` (see `supabaseEnvKey`); the project has at most one.
@@ -43,7 +43,7 @@ export function pathError(path: string): string | null {
 
 const headerSchema = z.strictObject({ name: z.string(), value: z.string().max(500).optional(), secret: z.boolean().optional() });
 const inputSchema = z.strictObject({ name: functionNameSchema, type: z.enum(ENDPOINT_INPUT_TYPES) });
-const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNameSchema, method: z.enum(HTTP_METHODS), path: z.string(), inputs: z.array(inputSchema).max(INPUT_LIMIT) });
+const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNameSchema, method: z.enum(HTTP_METHODS), path: z.string(), inputs: z.array(inputSchema).max(INPUT_LIMIT), mockBody: z.string().max(20_000).optional() });
 export const connectionSchema = z.strictObject({
   id: z.string().min(1),
   name: functionNameSchema,
@@ -104,6 +104,13 @@ export function connectionError(c: ConnectionDefinition): string | null {
     if (RESERVED_ENDPOINT_NAMES.includes(e.name)) return `Endpoint "${e.name}": this name is taken by every Dart class`;
     const pb = pathError(e.path);
     if (pb) return `Endpoint "${e.name}": ${pb}`;
+    if (e.mockBody !== undefined) {
+      try {
+        JSON.parse(e.mockBody);
+      } catch {
+        return `Endpoint "${e.name}": the preview response is not valid JSON`;
+      }
+    }
     const inputs = new Set<string>();
     for (const i of e.inputs) {
       if (inputs.has(i.name)) return `Endpoint "${e.name}": input "${i.name}" is listed twice`;

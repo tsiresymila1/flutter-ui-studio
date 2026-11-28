@@ -279,6 +279,34 @@ function SupabaseOrderEditor({ order, onChange }: { order: readonly SupabaseOrde
   );
 }
 
+/** Maps JSON paths of a response body into state variables, without a Parse JSON + Get from JSON chain. */
+function ResponseBindingsField({ bindings, variables, onChange }: { bindings: readonly { variableId: string; path: string }[]; variables: readonly StateVariable[]; onChange: (next: { variableId: string; path: string }[]) => void }) {
+  const jsonVars = variables.filter((v) => v.type === "json");
+  const all = variables.filter((v) => v.type !== "json");
+  return (
+    <div className="grid gap-1">
+      {bindings.map((b, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <DraftInput label={`Result ${i + 1} path`} value={b.path} mono placeholder="data.user.name" onCommit={(path) => onChange(bindings.map((x, j) => (j === i ? { ...x, path } : x)))} />
+          </div>
+          <div className="w-[110px] shrink-0">
+            <SimpleSelect label={`Result ${i + 1} variable`} value={b.variableId} placeholder="Variable…" options={[...all, ...jsonVars].map((v) => ({ value: v.id, label: `${v.name} (${v.type})` }))} onValueChange={(variableId) => onChange(bindings.map((x, j) => (j === i ? { ...x, variableId } : x)))} />
+          </div>
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove result ${i + 1}`} onClick={() => onChange(bindings.filter((_, j) => j !== i))}>
+            <Trash2 size={12} aria-hidden />
+          </button>
+        </div>
+      ))}
+      {bindings.length < 8 && (
+        <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label="Add a response binding" onClick={() => onChange([...bindings, { variableId: all[0]?.id ?? jsonVars[0]?.id ?? "", path: "" }])}>
+          <Plus size={12} aria-hidden /> Read a value from the response
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Settings of the selected node. Every control is named; selects are the Radix ones. */
 export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx: FlowCtx; outputs: OperandScope["outputs"]; onChange: (next: NodeBody) => void }) {
   const scope: OperandScope = { variables: ctx.variables.filter((v) => v.type !== "json"), outputs, event: ctx.event };
@@ -592,6 +620,10 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
             Save the status code as…
           </label>
           {body.status && <DraftInput label="Status code name" value={body.status.name} mono onCommit={(name) => onChange({ ...body, status: { name } })} />}
+          <Field label="Response values">
+            <ResponseBindingsField bindings={body.result ?? []} variables={ctx.variables} onChange={(result) => onChange({ ...body, result: result.length ? result : undefined })} />
+            <p className="text-[11px] text-[var(--studio-muted)]">Reads a JSON path of the response body into a variable (text, number, yes/no or JSON) — no Parse JSON block needed. A non-JSON body keeps the variables as they are.</p>
+          </Field>
           <p className="text-[11px] text-[var(--studio-muted)]">Needs the <code>http</code> package (added to pubspec.yaml). Times out after 30 s. “error” runs on a network error or timeout.</p>
         </div>
       );
@@ -628,6 +660,10 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
             Save the status code as…
           </label>
           {body.status && <DraftInput label="Status code name" value={body.status.name} mono onCommit={(name) => onChange({ ...body, status: { name } })} />}
+          <Field label="Response values">
+            <ResponseBindingsField bindings={body.result ?? []} variables={ctx.variables} onChange={(result) => onChange({ ...body, result: result.length ? result : undefined })} />
+            <p className="text-[11px] text-[var(--studio-muted)]">Reads a JSON path of the response body into a variable (text, number, yes/no or JSON) — no Parse JSON block needed. A non-JSON body keeps the variables as they are.</p>
+          </Field>
           <p className="text-[11px] text-[var(--studio-muted)]">Connections and endpoints are defined in the Logic tab. Times out after 30 s. “error” runs on a network error or timeout.</p>
         </div>
       );

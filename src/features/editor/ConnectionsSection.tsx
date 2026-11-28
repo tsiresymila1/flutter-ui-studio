@@ -121,6 +121,19 @@ function Endpoint({ connection, endpoint, apply }: { connection: ConnectionDefin
           </button>
         </div>
       ))}
+      <details className="grid gap-1">
+        <summary className="cursor-pointer text-[11px] text-[var(--studio-muted)]">Preview response (mock JSON)</summary>
+        <textarea
+          aria-label={`Preview response for ${endpoint.name}`}
+          rows={3}
+          spellCheck={false}
+          className="studio-input font-mono text-[11px]"
+          placeholder={'{"id": 1, "title": "Example"} — used only in Preview'}
+          value={endpoint.mockBody ?? ""}
+          onChange={(e) => edit({ mockBody: e.target.value })}
+        />
+        <p className="text-[10px] text-[var(--studio-muted)]">Only in Preview: the generated client returns this body with status 200. A real export always calls the API. Leave empty to make a real call in Preview too.</p>
+      </details>
       <form
         className="flex items-center gap-1.5"
         onSubmit={(e) => {

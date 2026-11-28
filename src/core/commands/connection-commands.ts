@@ -74,6 +74,10 @@ export function updateEndpoint(doc: ProjectDocument, connectionId: string, endpo
     if (patch.method) e.method = patch.method;
     if (patch.path !== undefined) e.path = patch.path.trim();
     if (patch.inputs) e.inputs = patch.inputs;
+    if (patch.mockBody !== undefined) {
+      if (patch.mockBody.trim() === "") delete e.mockBody;
+      else e.mockBody = patch.mockBody;
+    }
   }, `endpoint:${endpointId}`);
 }
 

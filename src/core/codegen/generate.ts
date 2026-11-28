@@ -116,6 +116,8 @@ export type GenerateOptions = {
   project?: boolean;
   /** Preview only: asset id → base64 bytes. Images are then embedded (`Image.memory`) instead of read from `assets/`. */
   previewAssets?: Readonly<Record<string, string>>;
+  /** Preview only: endpoint clients return their configured mock JSON instead of calling the network. */
+  previewMocks?: boolean;
   /**
    * Local Run only (never for an export): `insets` are the status bar and home indicator the studio draws around the app
    * (the app sees them as `MediaQuery` padding, so `SafeArea` matches the canvas), and `startScreenId` is where the app opens
@@ -713,7 +715,7 @@ const DART_INPUT_TYPE = { string: "String", number: "num", bool: "bool" } as con
 const connectionClass = (c: ConnectionDefinition): string => `${toPascalCase(c.name, "Api")}Client`;
 
 /** `lib/api.dart` (one client class per connection, one static method per endpoint) and `lib/env.dart` (secret header values, read from `--dart-define`). */
-function generateApiFiles(doc: ProjectDocument): ExportFile[] {
+function generateApiFiles(doc: ProjectDocument, options: GenerateOptions): ExportFile[] {
   const secrets = secretHeaders(doc);
   const rest = connectionsOf(doc).filter((c) => c.kind !== "supabase");
   const lines = ["import 'dart:convert';", "", "import 'package:http/http.dart' as http;", ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
@@ -731,7 +733,11 @@ function generateApiFiles(doc: ProjectDocument): ExportFile[] {
       const params = e.inputs.length > 0 ? `{${e.inputs.map((i) => `required ${DART_INPUT_TYPE[i.type]} ${i.name}`).join(", ")}}` : "";
       const sendsBody = hasBody && rest.length > 0;
       const headerArg = sendsBody ? "{..._headers, 'Content-Type': 'application/json'}" : "_headers";
-      lines.push("", `  static Future<http.Response> ${e.name}(${params}) {`, `    return http.${e.method.toLowerCase()}(`, `      ${uri},`, `      headers: ${headerArg},`, ...(sendsBody ? [`      body: jsonEncode(${map(rest, false)}),`] : []), "    ).timeout(const Duration(seconds: 30));", "  }");
+      if (options.previewMocks && e.mockBody !== undefined) {
+        lines.push("", `  static Future<http.Response> ${e.name}(${params}) async {`, `    return http.Response(${printExpr(dartString(e.mockBody), 0, 0)}, 200);`, "  }");
+      } else {
+        lines.push("", `  static Future<http.Response> ${e.name}(${params}) {`, `    return http.${e.method.toLowerCase()}(`, `      ${uri},`, `      headers: ${headerArg},`, ...(sendsBody ? [`      body: jsonEncode(${map(rest, false)}),`] : []), "    ).timeout(const Duration(seconds: 30));", "  }");
+      }
     }
     lines.push("}", "");
   }
@@ -762,6 +768,15 @@ function jsonUtilFile(): ExportFile {
       "import 'dart:convert';",
       "",
       "final RegExp _segment = RegExp(r'([A-Za-z_][A-Za-z0-9_]*)|\\[(\\d+)\\]');",
+      "",
+      "/// Decodes a response body without throwing: a non-JSON body gives null and the bindings keep their defaults.",
+      "Object? decodeJsonSafe(String text) {",
+      "  try {",
+      "    return jsonDecode(text) as Object?;",
+      "  } catch (_) {",
+      "    return null;",
+      "  }",
+      "}",
       "",
       "/// The value at `path` (`data.items[0].name`) inside decoded JSON, or null when the path leads nowhere.",
       "Object? jsonAt(Object? json, String path) {",
@@ -1265,20 +1280,43 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
           step.output && g.used.has(step.output.name) ? { name: step.output.name, type: "string" as const, read: "body" } : null,
           step.status && g.used.has(step.status.name) ? { name: step.status.name, type: "int" as const, read: "statusCode" } : null,
         ].filter((k): k is { name: string; type: "string" | "int"; read: string } => k !== null);
+        const bindings = step.result ?? [];
+        if (bindings.length > 0) {
+          requireJsonUtil(g.ctx);
+          g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+        }
         const res = `response${n}`;
+        const emitBindings = (indent: string) => {
+          out.push(`${indent}final decoded${n} = decodeJsonSafe(${res}.body);`);
+          for (const binding of bindings) {
+            const v = getVariable(g.ctx.doc, binding.variableId);
+            if (!v) continue;
+            const path = printExpr(dartString(binding.path), 0, 0);
+            const read = (fn: string, fallback: string) => `${fn}(decoded${n}, ${path}) ?? ${fallback}`;
+            const expr = v.type === "json" ? `jsonAt(decoded${n}, ${path})`
+              : v.type === "string" ? read("jsonStringAt", "''")
+              : v.type === "int" ? read("jsonIntAt", "0")
+              : v.type === "double" ? read("jsonDoubleAt", "0.0")
+              : read("jsonBoolAt", "false");
+            out.push(`${indent}${writeState(v, expr)};`);
+          }
+        };
+        const needsResponse = keeps.length > 0 || bindings.length > 0;
         if (step.onError) {
           // On failure run the error steps and stop: the flow never continues with a missing output.
           for (const k of keeps) emit(`final ${flowDartType(k.type)} ${k.name};`);
           emit("try {");
-          out.push(`${pad(level + 1)}${keeps.length ? `final ${res} = ` : ""}${request};`);
+          out.push(`${pad(level + 1)}${needsResponse ? `final ${res} = ` : ""}${request};`);
           for (const k of keeps) out.push(`${pad(level + 1)}${k.name} = ${res}.${k.read};`);
+          if (bindings.length) emitBindings(pad(level + 1));
           emit("} catch (_) {");
           const inner = flowSteps(g, step.onError, level + 1, scope, true);
           out.push(...inner.lines, `${pad(level + 1)}return;`);
           emit("}");
-        } else if (keeps.length) {
+        } else if (needsResponse) {
           emit(`final ${res} = ${request};`);
           for (const k of keeps) emit(`final ${flowDartType(k.type)} ${k.name} = ${res}.${k.read};`);
+          if (bindings.length) emitBindings(pad(level));
         } else emit(`${request};`);
         guard = true;
         for (const k of keeps) scope.set(k.name, k.type);
@@ -3318,7 +3356,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   const componentStates = new Map(doc.components.map((c) => [c.id, componentStatePath(names.components.get(c.id) ?? "Component")]));
   const ctx: Ctx = {
     doc,
-    options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {}, run: options.run },
+    options: { spacing: options.spacing ?? "parameter", project: options.project ?? false, previewAssets: options.previewAssets ?? {}, previewMocks: options.previewMocks === true, run: options.run },
     tokens: buildTokenNames(doc),
     diagnostics,
     screenId: "",
@@ -3387,7 +3425,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (hasPersistedState(doc)) ctx.flowPackages.add("flutter_secure_storage");
   if (connectionsOf(doc).some((c) => c.kind !== "supabase")) ctx.flowPackages.add("http");
   if (supabaseConnection(doc)) ctx.flowPackages.add("supabase_flutter");
-  files.push(...generateApiFiles(doc));
+  files.push(...generateApiFiles(doc, options));
   if (ctx.usesJson) files.push(jsonUtilFile());
   if (ctx.usesSyncedText) files.push(syncedTextFile());
   if (ctx.usesSupabaseStreams) files.push(supabaseStreamsFile());

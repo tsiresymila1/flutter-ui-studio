@@ -3,6 +3,8 @@ import { getVariable, type ScalarType, type StateVariableType, type UseOwner } f
 import { getConnection, getEndpoint, supabaseConnection, type EndpointInputType } from "./connections";
 import { SUPABASE_STREAM_FILTER_OPS, UPDATE_OPS, flowStructure, hasErrorPort, supabaseNameError, type AnyFlow, type SupabaseFilter, type SupabaseOrder } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
+import { jsonPathSchema } from "./names";
+import type { ResponseBinding } from "./flow-model";
 import type { ProjectDocument, WidgetNode } from "./types";
 
 /** The value an event hands to a flow, by widget and property. Only these callbacks have one. */
@@ -177,6 +179,14 @@ function checkUpdate(doc: ProjectDocument, change: { variableId: string; op: (ty
   } else if (change.value) fail("reset takes no value");
 }
 
+/** Checks the JSON-path → variable mappings of an HTTP or endpoint response. */
+function checkResponseBindings(doc: ProjectDocument, bindings: readonly ResponseBinding[] | undefined, fail: (m: string) => void): void {
+  for (const [i, binding] of (bindings ?? []).entries()) {
+    if (!jsonPathSchema.safeParse(binding.path).success) fail(`result ${i + 1}: use a path like data.items or user.name`);
+    if (!getVariable(doc, binding.variableId)) fail(`result ${i + 1}: the variable to fill does not exist`);
+  }
+}
+
 function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, ctx: FlowContext, errors: string[]): boolean {
   const scope: Scope = { outputs: new Map(outer.outputs) };
   let terminated = false;
@@ -234,6 +244,7 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
           operandType(doc, step.body, scope, ctx, errors);
           if (step.method === "GET") fail("a GET request has no body");
         }
+        checkResponseBindings(doc, step.result, fail);
         const names = [step.output?.name, step.status?.name].filter((n): n is string => n !== undefined);
         names.forEach((name, i) => {
           const bad = functionNameError(name);
@@ -264,6 +275,7 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
           }
           for (const name of Object.keys(step.args)) if (!endpoint.inputs.some((i) => i.name === name)) fail(`"${name}" is not an input of ${endpoint.name}`);
         }
+        checkResponseBindings(doc, step.result, fail);
         const names = [step.output?.name, step.status?.name].filter((n): n is string => n !== undefined);
         names.forEach((name, i) => {
           const bad = functionNameError(name);
