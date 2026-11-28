@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addVariable, setNodeProp } from "@/core/commands";
-import { flowToSteps, locateNodeInProject, singleNodeFlow, stepsToFlow, variablesOf, type FlowAction, type NodeBody, type Step } from "@/core/document";
+import { flowToSteps, locateNodeInProject, singleNodeFlow, stepsToFlow, variablesOf, type Condition, type FlowAction, type NodeBody, type Step } from "@/core/document";
 import { createShowcaseProject } from "@/core/document/showcase-fixture";
 import { NodeForm, type FlowCtx } from "@/features/flows/NodeForm";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
@@ -235,6 +235,23 @@ describe("node form (Radix selects)", () => {
     rerender(<NodeForm body={body} ctx={ctx()} outputs={[{ name: "total", type: "int" }]} onChange={(b) => (body = b)} />);
     pick(screen.getByLabelText("Condition join"), "Any of these is true");
     expect(body).toMatchObject({ condition: { type: "or" } });
+  });
+
+  it("edits nested and/or groups instead of keeping them as is", () => {
+    const nested: Condition = { type: "or", items: [
+      { type: "and", items: [{ type: "compare", left: { type: "value", value: "a" }, op: "eq", right: { type: "value", value: "a" } }, { type: "compare", left: { type: "value", value: "b" }, op: "eq", right: { type: "value", value: "b" } }] },
+      { type: "compare", left: { type: "value", value: "c" }, op: "eq", right: { type: "value", value: "c" } },
+    ] };
+    let body: NodeBody = { type: "if", condition: nested };
+    const { rerender } = form(body, (b) => (body = b));
+    expect(screen.getByLabelText("Condition join")).toBeTruthy();
+    expect(screen.getByLabelText("Condition 1 join")).toBeTruthy();
+    expect(screen.getByLabelText("Condition 1 1 comparison")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Add Condition 1 row"));
+    expect(body.condition).toMatchObject({ type: "or", items: [{ type: "and", items: [{}, {}, {}] }, {}] });
+    rerender(<NodeForm body={body} ctx={ctx()} outputs={[]} onChange={(b) => (body = b)} />);
+    pick(screen.getByLabelText("Condition 1 join"), "All of these are true");
+    expect(body.condition).toMatchObject({ type: "or", items: [{ type: "and" }, {}] });
   });
 
   it("every control of every node kind has an accessible name", () => {

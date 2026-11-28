@@ -1593,10 +1593,17 @@ function conditionExpr(c: Condition, ctx: Ctx, nodeId: string): string {
   return flowCondition({ ctx, nodeId, signature: "", used: new Set(), loopDepth: 0, seq: 0 }, c, new Map());
 }
 
+/** The Dart test of a visibility: `when` or any else-if branch. */
+function visibilityExpr(vis: { when: Condition; elseIf?: readonly Condition[] } | undefined, ctx: Ctx, nodeId: string): string {
+  if (!vis) return "true";
+  const tests = [vis.when, ...(vis.elseIf ?? [])].map((c) => conditionExpr(c, ctx, nodeId));
+  return tests.length === 1 ? tests[0] : tests.map((t) => `(${t})`).join(" || ");
+}
+
 function withVisibility(node: WidgetNode, expr: DartExpr, ctx: Ctx, inList: boolean): DartExpr {
   const vis = node.visibleWhen;
   if (!vis) return expr;
-  const test = conditionExpr(vis.when, ctx, node.id);
+  const test = visibilityExpr(vis, ctx, node.id);
   if (vis.else === "keepSpace") {
     if (!canKeepSpace(node)) {
       diagnose(ctx, "warning", "codegen/visibility-parent-data", `${node.type} must stay a direct child of its parent, so it is removed (not kept as space) while hidden.`, node.id);
@@ -2446,17 +2453,17 @@ function titleText(text: string, style: TextStyleProps | undefined, ctx: Ctx, no
 
 /** The chrome piece as a whole: `test ? Part(...) : null` while it has a condition (the Scaffold slots are nullable). */
 function partWhen(vis: PartVisibility | undefined, expr: DartExpr, ctx: Ctx, nodeId: string): DartExpr {
-  return vis ? ternary(conditionExpr(vis.when, ctx, nodeId), expr, raw("null")) : expr;
+  return vis ? ternary(visibilityExpr(vis, ctx, nodeId), expr, raw("null")) : expr;
 }
 
 /** One entry of a list of children: `if (test) Item(...)` while it has a condition. */
 function itemWhen(vis: PartVisibility | undefined, expr: DartExpr, ctx: Ctx, nodeId: string): DartExpr {
-  return vis ? ifItem(conditionExpr(vis.when, ctx, nodeId), expr) : expr;
+  return vis ? ifItem(visibilityExpr(vis, ctx, nodeId), expr) : expr;
 }
 
 /** The Dart tests of a list of items (`undefined` for an item that is always there). */
 function itemTests(items: readonly { visibleWhen?: PartVisibility }[], ctx: Ctx, nodeId: string): (string | undefined)[] {
-  return items.map((i) => (i.visibleWhen ? conditionExpr(i.visibleWhen.when, ctx, nodeId) : undefined));
+  return items.map((i) => (i.visibleWhen ? visibilityExpr(i.visibleWhen, ctx, nodeId) : undefined));
 }
 
 /** `1 + (test ? 1 : 0)`: how many of the items are there right now. */

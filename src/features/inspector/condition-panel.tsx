@@ -1,8 +1,8 @@
 "use client";
 
-import { GitBranch } from "lucide-react";
+import { GitBranch, Plus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
-import { COMPARE_OPS, ELSE_MODES, ELSE_MODE_LABEL, type Condition, type ElseMode, type Operand, type StateVariable, type Visibility } from "@/core/document";
+import { COMPARE_OPS, ELSE_MODES, ELSE_MODE_LABEL, VISIBILITY_ELSE_IF_LIMIT, type Condition, type ElseMode, type Operand, type StateVariable, type Visibility } from "@/core/document";
 import { SimpleSelect } from "@/components/ui/select";
 import { ConditionEditor, type OperandScope } from "@/features/flows/fields";
 import { useVisibleVariables } from "./variables";
@@ -91,7 +91,12 @@ export function ConditionPanel({
   const start = defaultCondition(usable);
   const name = subject ?? "widget";
   const options = elseModes.map((m) => ({ value: m, label: ELSE_MODE_LABEL[m] }));
-  const commit = (next: Visibility | undefined) => onChange(next ? { ...next, when: alignCondition(next.when, usable) } : next);
+  const commit = (next: Visibility | undefined) => {
+    if (!next) return onChange(undefined);
+    const { elseIf, ...rest } = next;
+    const aligned = { ...rest, when: alignCondition(next.when, usable) };
+    onChange(elseIf?.length ? { ...aligned, elseIf: elseIf.map((c) => alignCondition(c, usable)) } : aligned);
+  };
   const blocked = !value && start === null;
   return (
     <div className="grid gap-1.5" data-testid={`visible-row-${name}`}>
@@ -119,9 +124,25 @@ export function ConditionPanel({
       {value && (
         <div className="grid gap-1.5 rounded border border-[var(--studio-border)] bg-[var(--studio-panel-2)] p-1.5">
           <p className="text-[11px] text-[var(--studio-muted)]" data-testid="visible-summary">
-            Shown only when {conditionSummary(value.when, usable)}
+            Shown when {[value.when, ...(value.elseIf ?? [])].map((c) => conditionSummary(c, usable)).join(" or when ")}
           </p>
           <ConditionEditor label={`${name} visible when`} value={value.when} scope={scope} onChange={(when) => commit({ ...value, when })} />
+          {(value.elseIf ?? []).map((c, i) => (
+            <div key={i} className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-[var(--studio-muted)]">Else if {i + 1}</span>
+                <button type="button" className="studio-btn studio-icon-btn h-5 w-5" aria-label={`Remove ${name} else if ${i + 1}`} onClick={() => commit({ ...value, elseIf: (value.elseIf ?? []).filter((_, j) => j !== i) })}>
+                  <Trash2 size={11} aria-hidden />
+                </button>
+              </div>
+              <ConditionEditor label={`${name} else if ${i + 1}`} value={c} scope={scope} onChange={(next) => commit({ ...value, elseIf: (value.elseIf ?? []).map((x, j) => (j === i ? next : x)) })} />
+            </div>
+          ))}
+          {(value.elseIf?.length ?? 0) < VISIBILITY_ELSE_IF_LIMIT && start && (
+            <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${name} else if`} onClick={() => commit({ ...value, elseIf: [...(value.elseIf ?? []), start] })}>
+              <Plus size={12} aria-hidden /> Add else if
+            </button>
+          )}
           {options.length > 0 && onElse && (
             <div className="grid grid-cols-[84px_1fr] items-center gap-x-2">
               <span className="text-xs text-[var(--studio-muted)]">Otherwise</span>

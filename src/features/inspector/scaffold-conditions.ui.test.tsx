@@ -55,7 +55,7 @@ describe("Visible row on the screen chrome (Screen inspector)", () => {
     expect(has({ part: "fab" })).toBe(true);
     expect(getConditionOf(scaffold(), { part: "fab" })?.else).toBe("remove");
     expect(screen.getByTestId("conditions-fab").textContent).toBe("1");
-    expect(screen.getByTestId("visible-summary").textContent).toBe("Shown only when admin is true");
+    expect(screen.getByTestId("visible-summary").textContent).toBe("Shown when admin is true");
     // The same condition builder as for widgets.
     expect(screen.getByRole("combobox", { name: "floating action button visible when left variable" })).toBeTruthy();
     pick(screen.getByRole("combobox", { name: "floating action button visible" }), "Always");

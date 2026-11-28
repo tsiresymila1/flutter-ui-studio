@@ -1,4 +1,4 @@
-import { applyRules, evaluateCondition, ruleContainerOf, withRuleContainer, type ConditionEnv, type StateVariable, type WidgetNode } from "@/core/document";
+import { applyRules, evaluateCondition, ruleContainerOf, visibilityHolds, withRuleContainer, type ConditionEnv, type StateVariable, type WidgetNode } from "@/core/document";
 import { interpolateState } from "./state-props";
 
 /** Variables at their initial values: what the canvas knows (it has no run time). */
@@ -11,7 +11,8 @@ export type PreviewVisibility = "shown" | "remove" | "keepSpace";
 
 export function previewVisibility(node: WidgetNode, variables: readonly StateVariable[]): PreviewVisibility {
   if (!node.visibleWhen) return "shown";
-  return evaluateCondition(node.visibleWhen.when, previewEnv(variables)) ? "shown" : node.visibleWhen.else;
+  const env = previewEnv(variables);
+  return visibilityHolds(node.visibleWhen, (c) => evaluateCondition(c, env)) ? "shown" : node.visibleWhen.else;
 }
 
 /** The node with its conditional values applied (the first matching rule of each path wins). Returns the same object when nothing changes. */

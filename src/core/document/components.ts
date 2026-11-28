@@ -351,7 +351,12 @@ export function expandInstances(doc: Pick<ProjectDocument, "components">, root: 
     resolved = fillSlots(resolved, slotAssignments(component, root, root.id));
     if (root.editor?.hidden) resolved = { ...resolved, editor: { ...resolved.editor, hidden: true } };
     // The instance's own visibility condition wraps the component's (both must hold).
-    if (root.visibleWhen) resolved = { ...resolved, visibleWhen: resolved.visibleWhen ? { when: { type: "and", items: [root.visibleWhen.when, resolved.visibleWhen.when] }, else: root.visibleWhen.else } : root.visibleWhen };
+    if (root.visibleWhen) resolved = {
+      ...resolved,
+      visibleWhen: resolved.visibleWhen
+        ? { when: { type: "and", items: [root.visibleWhen.when, resolved.visibleWhen.when] }, elseIf: [...(root.visibleWhen.elseIf ?? []), ...(resolved.visibleWhen.elseIf ?? [])], else: root.visibleWhen.else }
+        : root.visibleWhen,
+    };
     return expandInstances(doc, resolved, depth + 1, prepare);
   }
   let changed = false;

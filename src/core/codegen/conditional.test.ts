@@ -27,6 +27,20 @@ function base(): ProjectDocument {
 const add = (doc: ProjectDocument, parentId: string, n: WidgetNode) => ok(insertNode(doc, { parentId, node: n }));
 
 describe("conditional UI codegen", () => {
+  it("ORs the visibility else-if branches, including nested groups", () => {
+    let doc = base();
+    const text = node("Text", { text: "Hi" });
+    doc = add(doc, doc.screens[0].root.id, text);
+    doc = ok(setNodeVisibility(doc, text.id, {
+      when: eq(doc, "loggedIn", true),
+      elseIf: [{ type: "and", items: [eq(doc, "count", 1), eq(doc, "loggedIn", false)] }],
+      else: "remove",
+    }));
+    const screen = flat(screenFile(doc));
+    expect(screen).toContain("(ref.watch(loggedInProvider) == true) || (ref.watch(countProvider) == 1 && ref.watch(loggedInProvider) == false)");
+    expect(generateDart(doc, { project: true }).diagnostics).toEqual([]);
+  });
+
   it("emits a collection-if for a removable child in a list and reads the variable with ref.watch", () => {
     let doc = base();
     const col = node("Column");

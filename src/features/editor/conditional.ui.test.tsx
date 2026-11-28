@@ -48,7 +48,7 @@ describe("Visible row", () => {
     expect(screen.getByRole("combobox", { name: "widget visible" }).textContent).toBe("Always");
     pick(screen.getByRole("combobox", { name: "widget visible" }), /^When…/);
     expect(node("node-title").visibleWhen).toMatchObject({ else: "remove", when: { type: "compare", left: { type: "variable", variableId: idOf("loggedIn") }, op: "eq", right: { type: "value", value: true } } });
-    expect(screen.getByTestId("visible-summary").textContent).toBe("Shown only when loggedIn is true");
+    expect(screen.getByTestId("visible-summary").textContent).toBe("Shown when loggedIn is true");
     // Otherwise: keep the space
     pick(screen.getByRole("combobox", { name: "widget otherwise" }), "Hide it, keep the space");
     expect(node("node-title").visibleWhen?.else).toBe("keepSpace");
@@ -58,6 +58,18 @@ describe("Visible row", () => {
     pick(screen.getByRole("combobox", { name: "widget visible" }), "Always");
     expect(node("node-title").visibleWhen).toBeUndefined();
     expect(screen.getByRole("combobox", { name: "widget visible" }).textContent).toBe("Always");
+  });
+
+  it("adds and removes else-if branches on a visibility condition", () => {
+    act(() => void store().run((d) => setNodeVisibility(d, "node-title", { when: { type: "compare", left: { type: "variable", variableId: idOf("loggedIn") }, op: "eq", right: { type: "value", value: true } }, else: "remove" })));
+    act(() => store().select("node-title"));
+    render(<InspectorPanel />);
+    fireEvent.click(screen.getByLabelText("Add widget else if"));
+    expect(node("node-title").visibleWhen?.elseIf).toHaveLength(1);
+    expect(screen.getByText("Else if 1")).toBeTruthy();
+    expect(screen.getByTestId("visible-summary").textContent).toContain("or when");
+    fireEvent.click(screen.getByLabelText("Remove widget else if 1"));
+    expect(node("node-title").visibleWhen?.elseIf).toBeUndefined();
   });
 
   it("is disabled, with the reason, until there is a variable to compare", () => {

@@ -11,12 +11,28 @@ export const ELSE_MODES = ["remove", "keepSpace"] as const;
 export type ElseMode = (typeof ELSE_MODES)[number];
 export const ELSE_MODE_LABEL: Record<ElseMode, string> = { remove: "Remove it", keepSpace: "Hide it, keep the space" };
 
-export type Visibility = { when: Condition; else: ElseMode };
-export const visibilitySchema: z.ZodType<Visibility> = z.strictObject({ when: conditionSchema, else: z.enum(ELSE_MODES) });
+export const VISIBILITY_ELSE_IF_LIMIT = 8;
+/** Extra conditions tried in order after `when` fails; the widget shows when any of them holds. */
+export type VisibilityElseIf = Condition[];
+
+export type Visibility = { when: Condition; elseIf?: VisibilityElseIf; else: ElseMode };
+export const visibilitySchema: z.ZodType<Visibility> = z.strictObject({
+  when: conditionSchema,
+  elseIf: z.array(conditionSchema).max(VISIBILITY_ELSE_IF_LIMIT).optional(),
+  else: z.enum(ELSE_MODES),
+});
 
 /** A visibility condition on a piece of screen chrome: it can only be removed (there is no space to keep). */
-export type PartVisibility = { when: Condition; else: "remove" };
-export const partVisibilitySchema: z.ZodType<PartVisibility> = z.strictObject({ when: conditionSchema, else: z.literal("remove") });
+export type PartVisibility = { when: Condition; elseIf?: VisibilityElseIf; else: "remove" };
+export const partVisibilitySchema: z.ZodType<PartVisibility> = z.strictObject({
+  when: conditionSchema,
+  elseIf: z.array(conditionSchema).max(VISIBILITY_ELSE_IF_LIMIT).optional(),
+  else: z.literal("remove"),
+});
+
+/** Whether any of a visibility's conditions holds. Shared by the canvas, the scaffold preview and the Dart export. */
+export const visibilityHolds = (v: { when: Condition; elseIf?: VisibilityElseIf } | undefined, holds: (condition: Condition) => boolean): boolean =>
+  !v || holds(v.when) || (v.elseIf ?? []).some(holds);
 
 /* ------------------------------------------------------------- conditional values */
 

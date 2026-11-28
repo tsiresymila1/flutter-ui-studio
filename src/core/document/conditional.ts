@@ -120,8 +120,10 @@ export function nodeConditionError(doc: ProjectDocument, node: WidgetNode, owner
     const nodeProblem = visibilityNodeError(node);
     if (nodeProblem) return `Visibility: ${nodeProblem}`;
     if (node.visibleWhen.else === "keepSpace" && !canKeepSpace(node)) return `Visibility: ${node.type} must stay a direct child of its parent, so it can only be removed (not kept as space)`;
-    const problem = conditionProblems(doc, node.visibleWhen.when, owner)[0];
-    if (problem) return `Visibility: ${problem}`;
+    for (const [i, c] of [node.visibleWhen.when, ...(node.visibleWhen.elseIf ?? [])].entries()) {
+      const problem = conditionProblems(doc, c, owner)[0];
+      if (problem) return `Visibility${i > 0 ? ` else-if ${i}` : ""}: ${problem}`;
+    }
   }
   for (const [path, rules] of Object.entries(node.propRules ?? {})) {
     const target = ruleTargetOf(doc, node, path);

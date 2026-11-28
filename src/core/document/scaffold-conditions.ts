@@ -2,7 +2,7 @@ import { setPathValue } from "./components";
 import type { Condition } from "./flow-model";
 import { conditionProblems } from "./flows";
 import { applyRules, controlTakesRules, resolveRulePath, type RuleTarget } from "./rules";
-import type { PartVisibility, PropRule } from "./visibility";
+import { visibilityHolds, type PartVisibility, type PropRule } from "./visibility";
 import { SCAFFOLD_PARTS, scaffoldSchema, type ScaffoldConfig } from "./scaffold";
 import type { UseOwner } from "./state";
 import type { ProjectDocument } from "./types";
@@ -155,7 +155,7 @@ export function visibleSelectedIndex(shown: readonly boolean[], selectedIndex: n
  * a hidden title or drawer header becomes empty and a hidden back/menu button is switched off. Conditions stay on what remains.
  */
 export function applyScaffoldConditions(declared: ScaffoldConfig, holds: (condition: Condition) => boolean): ScaffoldConfig {
-  const shown = (v: PartVisibility | undefined): boolean => !v || holds(v.when);
+  const shown = (v: PartVisibility | undefined): boolean => visibilityHolds(v, holds);
   // Conditional values first (they may change what is shown, e.g. a title), then visibility.
   const scaffold = applyRules(declared as Record<string, unknown>, declared.propRules, holds) as ScaffoldConfig;
   const out: ScaffoldConfig = { ...scaffold };

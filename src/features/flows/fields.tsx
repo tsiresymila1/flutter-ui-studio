@@ -78,63 +78,88 @@ function literalFitting(literal: Operand, type: FlowValueType): Operand {
   return kind === want ? literal : { type: "value", value: want === "bool" ? false : want === "number" ? 0 : "" };
 }
 
-/** One comparison row, with an optional "not". Choosing a variable (or result) on one side makes a literal on the other side match its type, so the comparison stays valid. Deeper nesting is kept as is. */
-function CompareRow({ label, item, scope, onChange, onRemove }: { label: string; item: Condition; scope: OperandScope; onChange: (c: Condition) => void; onRemove?: () => void }) {
-  const negated = item.type === "not";
-  const inner = item.type === "not" ? item.item : item;
-  if (inner.type !== "compare") return <p className="text-[11px] text-[var(--studio-muted)]">Complex condition (nested groups): kept as is.</p>;
-  const set = (c: Condition) => onChange(negated ? { type: "not", item: c } : c);
+/** One comparison row. Choosing a variable (or result) on one side makes the literal on the other side match its type. */
+function CompareRow({ label, item, scope, onChange }: { label: string; item: Extract<Condition, { type: "compare" }>; scope: OperandScope; onChange: (c: Condition) => void }) {
   return (
     <div className="grid gap-1.5 rounded border border-[var(--studio-border)] p-1.5">
-      <OperandEditor label={`${label} left`} value={inner.left} scope={scope} onChange={(left) => { const t = operandType(left, scope); set({ ...inner, left, right: t ? literalFitting(inner.right, t) : inner.right }); }} />
-      <div className="flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <SimpleSelect label={`${label} comparison`} value={inner.op} options={COMPARE_OPS.map((o) => ({ value: o, label: OP_LABEL[o] }))} onValueChange={(op) => set({ ...inner, op: op as (typeof COMPARE_OPS)[number] })} />
-        </div>
-        <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--studio-muted)]">
-          <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--studio-accent)]" aria-label={`${label} negate`} checked={negated} onChange={(e) => onChange(e.target.checked ? { type: "not", item: inner } : inner)} />
-          not
-        </label>
-        {onRemove && (
-          <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0 text-[var(--studio-muted)]" aria-label={`Remove ${label}`} onClick={onRemove}>
-            <Trash2 size={12} aria-hidden />
-          </button>
-        )}
+      <OperandEditor label={`${label} left`} value={item.left} scope={scope} onChange={(left) => { const t = operandType(left, scope); onChange({ ...item, left, right: t ? literalFitting(item.right, t) : item.right }); }} />
+      <div className="min-w-0">
+        <SimpleSelect label={`${label} comparison`} value={item.op} options={COMPARE_OPS.map((o) => ({ value: o, label: OP_LABEL[o] }))} onValueChange={(op) => onChange({ ...item, op: op as (typeof COMPARE_OPS)[number] })} />
       </div>
-      <OperandEditor label={`${label} right`} value={inner.right} scope={scope} onChange={(right) => { const t = operandType(right, scope); set({ ...inner, right, left: t ? literalFitting(inner.left, t) : inner.left }); }} />
+      <OperandEditor label={`${label} right`} value={item.right} scope={scope} onChange={(right) => { const t = operandType(right, scope); onChange({ ...item, right, left: t ? literalFitting(item.left, t) : item.left }); }} />
     </div>
   );
 }
 
-/** Condition builder: one comparison, or several joined by "all" / "any". */
-export function ConditionEditor({ label, value, scope, onChange }: { label: string; value: Condition; scope: OperandScope; onChange: (c: Condition) => void }): ReactNode {
-  if (value.type === "and" || value.type === "or") {
-    const items = value.items;
-    const replace = (i: number, c: Condition) => onChange({ ...value, items: items.map((x, j) => (j === i ? c : x)) });
+/**
+ * Condition builder: a comparison, optionally negated, or a nested group joined by "all" / "any".
+ * Every item of a group is itself editable — a group, a `not`, or a comparison — so `and` and `or` can be chained.
+ */
+export function ConditionEditor({ label, value, scope, onChange, depth = 0 }: { label: string; value: Condition; scope: OperandScope; onChange: (c: Condition) => void; depth?: number }): ReactNode {
+  const negated = value.type === "not";
+  const inner = negated ? value.item : value;
+  const set = (c: Condition) => onChange(negated ? { type: "not", item: c } : c);
+  const negate = (on: boolean) => onChange(on ? { type: "not", item: inner } : inner);
+  const canNest = depth < 3;
+  const negateBox = (testId: string) => (
+    <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--studio-muted)]">
+      <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--studio-accent)]" aria-label={`${label} negate`} data-testid={testId} checked={negated} onChange={(e) => negate(e.target.checked)} />
+      not
+    </label>
+  );
+  if (inner.type === "and" || inner.type === "or") {
+    const items = inner.items;
+    const replace = (i: number, c: Condition) => set({ ...inner, items: items.map((x, j) => (j === i ? c : x)) });
     const remove = (i: number) => {
       const rest = items.filter((_, j) => j !== i);
-      onChange(rest.length === 1 ? rest[0] : { ...value, items: rest });
+      set(rest.length === 1 ? rest[0] : { ...inner, items: rest });
     };
     return (
-      <div className="grid gap-1.5">
-        <SimpleSelect label={`${label} join`} value={value.type} options={[{ value: "and", label: "All of these are true" }, { value: "or", label: "Any of these is true" }]} onValueChange={(t) => onChange({ type: t as "and" | "or", items })} />
+      <div className="grid gap-1.5 rounded border border-[var(--studio-border)] p-1.5">
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <SimpleSelect label={`${label} join`} value={inner.type} options={[{ value: "and", label: "All of these are true" }, { value: "or", label: "Any of these is true" }]} onValueChange={(t) => set({ type: t as "and" | "or", items })} />
+          </div>
+          {negateBox(`negate-${label}`)}
+        </div>
         {items.map((item, i) => (
-          <CompareRow key={i} label={`${label} ${i + 1}`} item={item} scope={scope} onChange={(c) => replace(i, c)} onRemove={() => remove(i)} />
+          <div key={i} className="grid gap-1 rounded border border-[var(--studio-border)] p-1.5">
+            <ConditionEditor label={`${label} ${i + 1}`} value={item} scope={scope} onChange={(c) => replace(i, c)} depth={depth + 1} />
+            <button type="button" className="studio-btn studio-icon-btn h-5 w-5 justify-self-end text-[var(--studio-muted)]" aria-label={`Remove ${label} ${i + 1}`} onClick={() => remove(i)}>
+              <Trash2 size={11} aria-hidden />
+            </button>
+          </div>
         ))}
-        {items.length < 10 && (
-          <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${label} row`} onClick={() => onChange({ ...value, items: [...items, defaultCompare()] })}>
-            <Plus size={12} aria-hidden /> Add condition
-          </button>
+        {canNest && (
+          <div className="flex gap-1">
+            <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${label} row`} onClick={() => set({ ...inner, items: [...items, defaultCompare()] })}>
+              <Plus size={12} aria-hidden /> Add condition
+            </button>
+            {items.length < 10 && (
+              <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${label} group`} onClick={() => set({ ...inner, items: [...items, { type: "and", items: [defaultCompare(), defaultCompare()] }] })}>
+                <Plus size={12} aria-hidden /> Add group
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
   }
+  if (inner.type !== "compare") return <p className="text-[11px] text-[var(--studio-muted)]">Complex condition: kept as is.</p>;
   return (
     <div className="grid gap-1.5">
-      <CompareRow label={label} item={value} scope={scope} onChange={onChange} />
-      <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${label} row`} onClick={() => onChange({ type: "and", items: [value, defaultCompare()] })}>
-        <Plus size={12} aria-hidden /> Add condition
-      </button>
+      <CompareRow label={label} item={inner} scope={scope} onChange={set} />
+      {negateBox(`negate-${label}`)}
+      {canNest && (
+        <div className="flex gap-1">
+          <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${label} row`} onClick={() => onChange({ type: "and", items: [inner, defaultCompare()] })}>
+            <Plus size={12} aria-hidden /> And
+          </button>
+          <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add ${label} or group`} onClick={() => onChange({ type: "or", items: [inner, defaultCompare()] })}>
+            <Plus size={12} aria-hidden /> Or
+          </button>
+        </div>
+      )}
     </div>
   );
 }
