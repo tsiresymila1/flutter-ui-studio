@@ -1,12 +1,13 @@
 "use client";
 
-import { Plug, Plus, Trash2, X } from "lucide-react";
+import { Braces, FileJson2, Plug, Plus, RotateCcw, Trash2, Upload, WandSparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { addConnection, addEndpoint, removeConnection, removeEndpoint, updateConnection, updateEndpoint } from "@/core/commands";
 import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, parseOpenApi, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
 import { PanelSection, SectionEmpty, focusSoon } from "@/shared/ui";
 import { loadSecrets, saveSecret } from "./connection-secrets";
+import { JsonEditor } from "@/features/code/JsonEditor";
 import { selectDoc, useEditorStore } from "./store";
 
 /** Text input that commits on blur/Enter: a half-typed name, URL or path is not valid yet. */
@@ -240,6 +241,7 @@ const kindLabel = (k: ConnectionKind) => (k === "supabase" ? "Supabase" : k === 
 /** Paste an OpenAPI 3 JSON document: it becomes a REST connection with one endpoint per operation. */
 function OpenApiImportDialog({ open, onClose, apply }: { open: boolean; onClose: () => void; apply: Apply }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const parsed = useMemo(() => (text.trim() ? parseOpenApi(text) : null), [text]);
   useEffect(() => {
@@ -248,6 +250,23 @@ function OpenApiImportDialog({ open, onClose, apply }: { open: boolean; onClose:
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
   }, [open]);
+  const format = () => {
+    try {
+      setText(JSON.stringify(JSON.parse(text), null, 2));
+    } catch {
+      // Monaco already shows the syntax error; leave the draft untouched.
+    }
+  };
+  const loadExample = () => setText(JSON.stringify({
+    openapi: "3.0.0",
+    info: { title: "My API" },
+    servers: [{ url: "https://api.example.com" }],
+    paths: { "/users/{id}": { get: { operationId: "getUser", parameters: [{ in: "path", name: "id", schema: { type: "string" } }], responses: { "200": { content: { "application/json": { example: { id: "1", name: "Ada" } } } } } } } },
+  }, null, 2));
+  const readFile = (file: File | undefined) => {
+    if (!file) return;
+    void file.text().then(setText);
+  };
   const doImport = () => {
     if (!parsed?.ok) return;
     const { name, baseUrl, endpoints } = parsed.value;
@@ -273,49 +292,78 @@ function OpenApiImportDialog({ open, onClose, apply }: { open: boolean; onClose:
   };
   if (!open) return null;
   return (
-    <dialog ref={ref} aria-labelledby="openapi-title" className="m-auto h-[min(700px,92vh)] w-[min(760px,94vw)] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60" onClose={onClose}>
-      {open && (
-        <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between border-b border-[var(--studio-border)] px-4 py-2.5">
-            <div>
-              <h2 id="openapi-title" className="text-sm font-semibold">Import OpenAPI 3</h2>
-              <p className="text-[11px] text-[var(--studio-muted)]">JSON only · one REST connection, one endpoint per operation · example responses become preview mocks</p>
-            </div>
-            <button type="button" className="studio-btn studio-icon-btn" aria-label="Close OpenAPI import" onClick={onClose}><X size={15} aria-hidden /></button>
-          </div>
-          <div className="min-h-0 flex-1 grid grid-cols-2 gap-3 p-4">
-            <label className="grid min-h-0 gap-1 text-xs">
-              OpenAPI document (JSON)
-              <textarea aria-label="OpenAPI JSON" spellCheck={false} className="studio-input h-full min-h-0 resize-none font-mono text-[11px]" placeholder={'{"openapi":"3.0.0","info":{"title":"My API"},"servers":[{"url":"https://api.example.com"}],"paths":{}}'} value={text} onChange={(e) => setText(e.target.value)} />
-            </label>
-            <div className="grid min-h-0 content-start gap-2 overflow-y-auto">
-              {parsed?.ok ? (
-                <>
-                  <div className="rounded border border-[var(--studio-border)] p-2 text-xs">
-                    <div><b>{parsed.value.name}</b></div>
-                    <div className="font-mono text-[11px] text-[var(--studio-muted)]">{parsed.value.baseUrl || "(no server URL)"}</div>
-                    <div className="text-[11px] text-[var(--studio-muted)]">{parsed.value.endpoints.length} endpoint{parsed.value.endpoints.length === 1 ? "" : "s"}</div>
-                  </div>
-                  <ul className="grid gap-1">
-                    {parsed.value.endpoints.map((e, i) => (
-                      <li key={i} className="rounded border border-[var(--studio-border)] px-2 py-1 font-mono text-[11px]">{e.method} {e.path} <span className="text-[var(--studio-muted)]">({e.inputs.map((x) => `${x.name}:${x.type}`).join(", ")})</span></li>
-                    ))}
-                  </ul>
-                  {parsed.warnings.map((w, i) => <p key={i} role="status" className="text-[11px] text-[var(--studio-warn)]">{w}</p>)}
-                </>
-              ) : parsed ? (
-                <p role="alert" className="text-xs" style={{ color: "var(--studio-danger)" }}>{parsed.error}</p>
-              ) : (
-                <p className="text-xs text-[var(--studio-muted)]">Paste a document to see which endpoints will be created.</p>
-              )}
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-[var(--studio-border)] p-3">
-            <button type="button" className="studio-btn studio-btn-border" onClick={onClose}>Cancel</button>
-            <button type="button" className="studio-btn studio-btn-primary" aria-label="Import endpoints" disabled={!parsed?.ok} onClick={doImport}>Import</button>
-          </div>
+    <dialog ref={ref} aria-labelledby="openapi-title" className="m-auto flex h-[min(760px,92vh)] w-[min(980px,96vw)] flex-col rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60" onClose={onClose}>
+      <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--studio-border)] px-5 py-3">
+        <div>
+          <h2 id="openapi-title" className="flex items-center gap-2 text-sm font-semibold"><Braces size={14} aria-hidden /> Import OpenAPI 3</h2>
+          <p className="mt-0.5 text-[11px] text-[var(--studio-muted)]">Paste a JSON document · one connection, one endpoint per operation · example responses become preview mocks</p>
         </div>
-      )}
+        <button type="button" className="studio-btn studio-icon-btn" aria-label="Close OpenAPI import" onClick={onClose}><X size={15} aria-hidden /></button>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--studio-border)] px-5 py-2">
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">Document</span>
+        <button type="button" className="studio-btn studio-btn-border h-7" aria-label="Load example OpenAPI document" onClick={loadExample}><FileJson2 size={13} aria-hidden /> Example</button>
+        <button type="button" className="studio-btn studio-btn-border h-7" aria-label="Open a JSON file" onClick={() => fileRef.current?.click()}><Upload size={13} aria-hidden /> Open file</button>
+        <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" aria-label="OpenAPI JSON file" onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ""; }} />
+        <button type="button" className="studio-btn studio-btn-border h-7" aria-label="Format JSON" disabled={!text.trim()} onClick={format}><WandSparkles size={13} aria-hidden /> Format</button>
+        <button type="button" className="studio-btn studio-icon-btn h-7 w-7" aria-label="Clear document" disabled={!text} onClick={() => setText("")}><RotateCcw size={12} aria-hidden /></button>
+        <span className={`ml-auto text-[11px] ${parsed?.ok ? "text-[var(--studio-accent)]" : parsed ? "text-[var(--studio-danger,#dc2626)]" : "text-[var(--studio-muted)]"}`} role="status">
+          {parsed?.ok ? `${parsed.value.endpoints.length} endpoint${parsed.value.endpoints.length === 1 ? "" : "s"} detected` : parsed ? "Invalid document" : "Waiting for a document"}
+        </span>
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(260px,340px)] gap-4 p-5">
+        <section className="flex min-h-0 flex-col gap-1.5" aria-label="JSON document">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[11px] font-semibold text-[var(--studio-muted)]">OpenAPI document (JSON)</span>
+            <span className="font-mono text-[10px] text-[var(--studio-muted)]">{text.length} chars</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-[var(--studio-border)] bg-[#1e1e1e]">
+            <JsonEditor value={text} onChange={setText} label="OpenAPI JSON" />
+          </div>
+        </section>
+        <aside className="flex min-h-0 flex-col gap-2" aria-label="Import preview">
+          <span className="text-[11px] font-semibold text-[var(--studio-muted)]">What will be created</span>
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[var(--studio-border)] bg-[var(--studio-panel-2)] p-2">
+            {parsed?.ok ? (
+              <div className="grid gap-2">
+                <div className="rounded-md border border-[var(--studio-border)] bg-[var(--studio-panel)] p-2">
+                  <div className="text-xs font-semibold">{parsed.value.name}</div>
+                  <div className="break-all font-mono text-[10px] text-[var(--studio-muted)]">{parsed.value.baseUrl || "(no server URL)"}</div>
+                  <div className="mt-1 text-[10px] text-[var(--studio-muted)]">{parsed.value.endpoints.length} endpoint{parsed.value.endpoints.length === 1 ? "" : "s"}</div>
+                </div>
+                <ul className="grid gap-1">
+                  {parsed.value.endpoints.map((e, i) => (
+                    <li key={i} className="rounded-md border border-[var(--studio-border)] bg-[var(--studio-panel)] px-2 py-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-[var(--studio-accent-soft)] px-1 font-mono text-[9px] font-semibold text-[var(--studio-accent)]">{e.method}</span>
+                        <code className="min-w-0 flex-1 truncate text-[11px]" title={e.path}>{e.path}</code>
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--studio-muted)]" title={e.inputs.map((x) => `${x.name}: ${x.type}`).join(" · ")}>
+                        {e.inputs.length ? e.inputs.map((x) => `${x.name}: ${x.type}`).join(" · ") : "no inputs"}{e.mockBody ? " · mock" : ""}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {parsed.warnings.map((w, i) => <p key={i} role="status" className="text-[10px] text-[var(--studio-warn)]">{w}</p>)}
+              </div>
+            ) : parsed ? (
+              <p role="alert" className="text-xs leading-relaxed" style={{ color: "var(--studio-danger,#dc2626)" }}>{parsed.error}</p>
+            ) : (
+              <p className="text-xs leading-relaxed text-[var(--studio-muted)]">Load an example, open a file or paste a document. The endpoint list appears here as you type.</p>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--studio-border)] px-5 py-3">
+        <p className="text-[10px] text-[var(--studio-muted)]">OpenAPI 3.x JSON · example responses are used only in Preview</p>
+        <div className="flex gap-2">
+          <button type="button" className="studio-btn studio-btn-border" onClick={onClose}>Cancel</button>
+          <button type="button" className="studio-btn studio-btn-primary" aria-label="Import endpoints" disabled={!parsed?.ok} onClick={doImport}>Import</button>
+        </div>
+      </div>
     </dialog>
   );
 }
