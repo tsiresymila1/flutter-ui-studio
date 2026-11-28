@@ -76,6 +76,13 @@ describe("Custom widgets", () => {
     expect(instances()[0].props.values).toEqual({});
   });
 
+  it("installs a packaged widget template with its imports", () => {
+    render(<ComponentsPanel />);
+    fireEvent.click(screen.getByLabelText("Add Audio player template"));
+    expect(customWidgetsOf(doc()).map((w) => w.name)).toContain("AudioPlayer");
+    expect(customWidgetsOf(doc()).find((w) => w.name === "AudioPlayer")?.imports).toContain("package:audioplayers/audioplayers.dart");
+  });
+
   it("edits select choices and the raw Dart token flag in the definition editor", () => {
     act(() => void store().run((d) => addCustomWidget(d, { name: "Player", props: [{ key: "mode", type: "select", options: [{ value: "a" }] }] })));
     render(<ComponentsPanel />);

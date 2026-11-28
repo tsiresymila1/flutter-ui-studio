@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addCustomWidget, createCustomWidgetNode, deleteCustomWidget, insertNode, setScaffoldPart, updateCustomWidget } from "@/core/commands";
-import { createProject, customPropsError, customValueFits, getCustomWidget, stepsToFlow, validateInvariants, type ProjectDocument, type WidgetNode } from "@/core/document";
+import { WIDGET_TEMPLATES, createProject, customPropsError, customValueFits, getCustomWidget, stepsToFlow, templateDefinition, validateInvariants, type ProjectDocument, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
 const ok = (r: unknown): ProjectDocument => {
@@ -101,6 +101,23 @@ describe("custom widget props for external packages", () => {
     const screen = f["lib/features/home/presentation/home_screen.dart"];
     expect(screen).toContain("title: null");
     expect(screen).toContain("onTap: null");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports the packaged widget templates with their imports and bodies", () => {
+    let doc = createProject("Templates");
+    for (const template of WIDGET_TEMPLATES) {
+      const def = templateDefinition(template);
+      doc = ok(addCustomWidget(doc, { name: template.title.replace(/[^A-Za-z0-9]/g, ""), props: def.props, body: def.body }));
+      const created = doc.customWidgets?.[doc.customWidgets.length - 1];
+      if (!created) throw new Error("template widget was not added");
+      if (def.imports) doc = ok(updateCustomWidget(doc, created.id, { imports: def.imports }));
+    }
+    const all = Object.values(files(doc)).join("\n");
+    expect(all).toContain("package:audioplayers/audioplayers.dart");
+    expect(all).toContain("package:carousel_slider/carousel_slider.dart");
+    expect(all).toContain("CarouselSlider(");
+    expect(all).toContain("NavigationBar(");
     expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 

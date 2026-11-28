@@ -2,8 +2,8 @@
 
 import { Code2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { addCustomWidget, countCustomInstances, deleteCustomWidget } from "@/core/commands";
-import { customWidgetsOf } from "@/core/document";
+import { addCustomWidget, countCustomInstances, deleteCustomWidget, updateCustomWidget } from "@/core/commands";
+import { WIDGET_TEMPLATES, customWidgetsOf, templateDefinition } from "@/core/document";
 import { addCustomWidgetInstance } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
@@ -24,6 +24,19 @@ export function CustomWidgetsSection() {
     const taken = new Set([...widgets.map((w) => w.name.toLowerCase()), ...doc.components.map((c) => c.name.toLowerCase())]);
     for (let i = 1; ; i += 1) if (!taken.has(`customwidget${i}`)) return `CustomWidget${i}`;
   };
+  const install = (title: string, make: () => Omit<import("@/core/document").CustomWidgetDefinition, "id" | "name">) => {
+    const taken = new Set([...widgets.map((w) => w.name.toLowerCase()), ...doc.components.map((c) => c.name.toLowerCase())]);
+    const base = title.split(/\s+/).map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : "")).join("").replace(/[^A-Za-z0-9]/g, "");
+    let name = base;
+    for (let i = 2; taken.has(name.toLowerCase()); i += 1) name = `${base}${i}`;
+    const result = run((d) => addCustomWidget(d, { name, ...make() }));
+    if (!result.ok) return;
+    const created = customWidgetsOf(useEditorStore.getState().history.present).find((w) => w.name === name);
+    if (!created) return;
+    const def = make();
+    if (def.imports?.length) run((d) => updateCustomWidget(d, created.id, { imports: def.imports }));
+    setEditing(created.id);
+  };
 
   return (
     <section aria-label="Custom widgets" className="mt-5 border-t border-[var(--studio-border)] pt-3">
@@ -41,6 +54,20 @@ export function CustomWidgetsSection() {
         >
           <Plus size={13} aria-hidden /> Add
         </button>
+      </div>
+      <div className="mb-2 grid gap-1" aria-label="Widget templates">
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">Templates</span>
+        {WIDGET_TEMPLATES.map((template) => (
+          <div key={template.id} className="flex items-center gap-1 rounded border border-[var(--studio-border)] px-2 py-1">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs">{template.title}{template.package ? <code className="ml-1 text-[10px] text-[var(--studio-muted)]">{template.package}</code> : null}</div>
+              <p className="truncate text-[10px] text-[var(--studio-muted)]" title={template.description}>{template.description}</p>
+            </div>
+            <button type="button" className="studio-btn studio-btn-border h-6 shrink-0 px-1.5" aria-label={`Add ${template.title} template`} onClick={() => install(template.title, () => templateDefinition(template))}>
+              Add
+            </button>
+          </div>
+        ))}
       </div>
       {widgets.length === 0 ? (
         <p className="text-xs leading-relaxed text-[var(--studio-muted)]">
