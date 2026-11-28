@@ -4,7 +4,7 @@ import { Braces, FileJson2, Plug, Plus, RotateCcw, Trash2, Upload, WandSparkles,
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { addConnection, addEndpoint, removeConnection, removeEndpoint, updateConnection, updateEndpoint } from "@/core/commands";
-import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, parseOpenApi, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
+import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, parseOpenApi, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type FlowUsage, type HttpMethod } from "@/core/document";
 import { PanelSection, SectionEmpty, focusSoon } from "@/shared/ui";
 import { loadSecrets, saveSecret } from "./connection-secrets";
 import { JsonEditor } from "@/features/code/JsonEditor";
@@ -375,11 +375,19 @@ export function ConnectionsSection() {
   const [baseUrl, setBaseUrl] = useState("");
   const [kind, setKind] = useState<ConnectionKind>("rest");
   const [error, setError] = useState<string | null>(null);
+  const [usages, setUsages] = useState<FlowUsage[]>([]);
   const [importOpen, setImportOpen] = useState(false);
   const apply: Apply = (fn) => {
     const result = run(fn);
     setError(result.ok ? null : result.error.message);
+    setUsages(result.ok ? [] : (result.error.usages ?? []));
     return result.ok;
+  };
+  const openUsage = (usage: FlowUsage) => {
+    const store = useEditorStore.getState();
+    if (usage.screenId) store.setActiveScreen(usage.screenId);
+    if (usage.nodeId) store.select(usage.nodeId);
+    store.requestFlow({ nodeId: usage.nodeId || null, screenId: usage.screenId, path: usage.path });
   };
   const connections = connectionsOf(doc);
   const kinds: ConnectionKind[] = supabaseConnection(doc) ? ["rest", "graphql", "websocket", "sse"] : ["rest", "supabase", "graphql", "websocket", "sse"];
@@ -444,6 +452,17 @@ export function ConnectionsSection() {
         <p role="alert" className="text-[11px] text-[var(--studio-danger,#dc2626)]">
           {error}
         </p>
+      )}
+      {error && usages.length > 0 && (
+        <div className="grid gap-1" aria-label="Blocks using this connection">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">Open the block</span>
+          {usages.map((usage, i) => (
+            <button key={`${usage.nodeId}:${usage.path}:${i}`} type="button" className="studio-btn studio-btn-border w-full justify-start text-left text-[11px]" aria-label={`Open ${usage.label}`} onClick={() => openUsage(usage)}>
+              <span className="min-w-0 truncate">{usage.label}</span>
+              <code className="ml-auto shrink-0 text-[10px] text-[var(--studio-muted)]">{usage.path}</code>
+            </button>
+          ))}
+        </div>
       )}
       <OpenApiImportDialog open={importOpen} onClose={() => setImportOpen(false)} apply={apply} />
     </PanelSection>

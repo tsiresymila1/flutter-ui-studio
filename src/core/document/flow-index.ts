@@ -1,4 +1,4 @@
-import { isLegacyFlow, type AnyFlow } from "./flow-model";
+import { flowToSteps, isLegacyFlow, type AnyFlow, type Step } from "./flow-model";
 import { isFlow } from "./flows";
 import { functionsOf } from "./functions";
 import { SCREEN_EVENTS, SCREEN_EVENT_LABELS } from "./scaffold";
@@ -109,6 +109,62 @@ export function listFlows(doc: ProjectDocument): FlowEntry[] {
     entries.push({ id: `fn:${fn.id}`, group: global, kind: "function", title: fn.name, summary: `Function · ${n} parameter${n === 1 ? "" : "s"}`, target: { type: "function", name: fn.name } });
   }
   return entries;
+}
+
+/** Where a flow block that calls an endpoint lives, so the UI can open it. */
+export type FlowUsage = {
+  /** The flow node id (an `endpoint` block). */
+  nodeId: string;
+  /** Owning screen, when the flow is on a widget or a screen event/chrome part. */
+  screenId: string | null;
+  /** Flow property path (`onPressed`, `scaffold.onLoad`, …) used to open the editor. */
+  path: string;
+  /** Human label of the owning widget or part. */
+  label: string;
+};
+
+/** Every endpoint block that calls `connectionId` (and, when given, `endpointId`). */
+export function endpointUsages(doc: ProjectDocument, connectionId: string, endpointId?: string): FlowUsage[] {
+  const out: FlowUsage[] = [];
+  const scanFlow = (flow: AnyFlow, owner: { screenId: string | null; path: string; label: string }) => {
+    const steps = flowToSteps(flow);
+    const visit = (step: Step) => {
+      if (step.type === "endpoint" && step.connectionId === connectionId && (endpointId === undefined || step.endpointId === endpointId)) {
+        out.push({ nodeId: "", screenId: owner.screenId, path: owner.path, label: owner.label });
+      }
+    };
+    steps.forEach(visit);
+  };
+  // Graph flows expose node ids; legacy step flows do not, so they get an empty node id and still open the editor.
+  const scanGraph = (flow: AnyFlow, owner: { screenId: string | null; path: string; label: string }) => {
+    if (!isLegacyFlow(flow)) {
+      for (const node of flow.nodes) {
+        if (node.body.type === "endpoint" && node.body.connectionId === connectionId && (endpointId === undefined || node.body.endpointId === endpointId)) {
+          out.push({ nodeId: node.id, screenId: owner.screenId, path: owner.path, label: owner.label });
+        }
+      }
+      return;
+    }
+    scanFlow(flow, owner);
+  };
+  for (const screen of doc.screens) {
+    if (screen.root) {
+      walkNodes(screen.root, (node) => {
+        for (const { path, flow } of widgetFlows(node)) scanGraph(flow, { screenId: screen.id, path, label: widgetLabel(node) });
+      });
+    }
+    const chrome: { path: string; flow: AnyFlow }[] = [];
+    flowsWithPaths(screen.scaffold ?? {}, "", chrome);
+    for (const { path, flow } of chrome) scanGraph(flow, { screenId: screen.id, path, label: `Screen ${screen.name} · ${path}` });
+  }
+  for (const component of doc.components) {
+    if (!component.root) continue;
+    walkNodes(component.root as WidgetNode, (node) => {
+      for (const { path, flow } of widgetFlows(node)) scanGraph(flow, { screenId: null, path, label: `${component.name} · ${widgetLabel(node)}` });
+    });
+  }
+  // Dedupe: a legacy flow is visited once by scanFlow after scanGraph already found its nodes.
+  return out.filter((u, i) => out.findIndex((x) => x.nodeId === u.nodeId && x.path === u.path && x.screenId === u.screenId) === i);
 }
 
 export type FlowFilter = { scope: "all" | "global" | { screenId: string }; query: string };

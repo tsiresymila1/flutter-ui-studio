@@ -1,4 +1,4 @@
-import type { ProjectDocument } from "@/core/document";
+import type { FlowUsage, ProjectDocument } from "@/core/document";
 
 export type CommandErrorCode =
   | "not-found"
@@ -12,7 +12,7 @@ export type CommandErrorCode =
   | "in-use"
   | "exposed-prop";
 
-export type CommandError = { code: CommandErrorCode; message: string };
+export type CommandError = { code: CommandErrorCode; message: string; /** Where the blocks that still use the deleted thing live. */ usages?: FlowUsage[] };
 
 export type CommandMeta = {
   /** Human label for undo/redo tooltips. */
@@ -32,9 +32,9 @@ export type CommandResult =
 /** A command is a pure function of the document. */
 export type Command = (doc: ProjectDocument) => CommandResult;
 
-export const fail = (code: CommandErrorCode, message: string): CommandResult => ({
+export const fail = (code: CommandErrorCode, message: string, extra?: Partial<CommandError>): CommandResult => ({
   ok: false,
-  error: { code, message },
+  error: { code, message, ...extra },
 });
 
 export const succeed = (doc: ProjectDocument, meta: CommandMeta): CommandResult => ({ ok: true, doc, meta });

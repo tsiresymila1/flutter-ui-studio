@@ -103,10 +103,15 @@ const firstEndpoint = (doc: ProjectDocument) => {
 
 function EditorBody({ flow, event, eventLabel, title, onChange, onClose }: { flow: FlowAction; event: FlowValueType | null; eventLabel: string; title: string; onChange: (next: FlowAction) => string | null; onClose: () => void }) {
   const doc = useEditorStore(selectDoc);
+  const flowRequest = useEditorStore((s) => s.flowRequest);
   const variables = useVisibleVariables();
   const rf = useReactFlow();
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // A "block still in use" link can ask this editor to highlight the exact node.
+  useEffect(() => {
+    if (flowRequest?.nodeId && flow.nodes.some((n) => n.id === flowRequest.nodeId)) setSelected(flowRequest.nodeId);
+  }, [flowRequest, flow.nodes]);
   const [dragging, setDragging] = useState<Record<string, { x: number; y: number }>>({});
   const [query, setQuery] = useState("");
   const [showUnavailable, setShowUnavailable] = useState(false);

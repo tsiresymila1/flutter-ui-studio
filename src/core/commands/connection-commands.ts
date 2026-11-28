@@ -8,6 +8,7 @@ import {
   endpointInUse,
   getConnection,
   supabaseInUse,
+  endpointUsages,
   supabaseConnection,
   type ConnectionKind,
   type ConnectionDefinition,
@@ -53,7 +54,10 @@ export function removeConnection(doc: ProjectDocument, id: string): CommandResul
   if (!getConnection(doc, id)) return fail("not-found", "Connection not found");
   if (getConnection(doc, id)?.kind === "supabase") {
     if (supabaseInUse(doc)) return fail("in-use", "A Supabase block still uses this connection");
-  } else if (endpointInUse(doc, id)) return fail("in-use", "An endpoint block still uses this connection");
+  } else if (endpointInUse(doc, id)) {
+    const usages = endpointUsages(doc, id);
+    return fail("in-use", usages.length > 0 ? `${usages.length} endpoint block${usages.length === 1 ? "" : "s"} still call this connection` : "An endpoint block still uses this connection", { usages });
+  }
   return change(doc, "Remove connection", (list) => void list.splice(0, list.length, ...list.filter((c) => c.id !== id)));
 }
 
@@ -87,7 +91,10 @@ export function updateEndpoint(doc: ProjectDocument, connectionId: string, endpo
 
 export function removeEndpoint(doc: ProjectDocument, connectionId: string, endpointId: string): CommandResult {
   if (!getConnection(doc, connectionId)?.endpoints.some((e) => e.id === endpointId)) return fail("not-found", "Endpoint not found");
-  if (endpointInUse(doc, connectionId, endpointId)) return fail("in-use", "An endpoint block still calls this endpoint");
+  if (endpointInUse(doc, connectionId, endpointId)) {
+    const usages = endpointUsages(doc, connectionId, endpointId);
+    return fail("in-use", usages.length > 0 ? `${usages.length} endpoint block${usages.length === 1 ? "" : "s"} still call this endpoint` : "An endpoint block still calls this endpoint", { usages });
+  }
   return change(doc, "Remove endpoint", (list) => {
     const c = list.find((x) => x.id === connectionId);
     if (c) c.endpoints = c.endpoints.filter((e) => e.id !== endpointId);
