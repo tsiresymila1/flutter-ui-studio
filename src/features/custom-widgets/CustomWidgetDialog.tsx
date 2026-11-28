@@ -118,7 +118,18 @@ function PropRow({ prop, index, onChange, onRemove }: { prop: CustomWidgetProp; 
             onValueChange={(type) => onChange(withDefault({ ...prop, type: type as CustomPropType }, undefined))}
           />
         </div>
+        {prop.nullable && (
+          <button type="button" className="studio-btn studio-btn-border h-6 shrink-0 px-1.5 text-[10px]" aria-label={`Prop ${n} default null`} onClick={() => onChange(withDefault(prop, null))}>
+            null
+          </button>
+        )}
         {defaultEditor}
+        {prop.type !== "widget" && (
+          <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--studio-muted)]">
+            <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--studio-accent)]" aria-label={`Prop ${n} nullable`} checked={prop.nullable === true} onChange={(e) => onChange(withDefault({ ...prop, nullable: e.target.checked ? true : undefined }, undefined))} />
+            null?
+          </label>
+        )}
         <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove prop ${n}`} onClick={onRemove}>
           <Trash2 size={12} aria-hidden />
         </button>

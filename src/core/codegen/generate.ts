@@ -17,7 +17,7 @@ import {
   FLOW_WHILE_MAX,
   FLOW_REPEAT_MAX,
   functionHomes,
-  FUNCTION_DART_TYPES,
+  functionDartType,
   customPropInitial,
   baseParamValue,
   customSlotBlocks,
@@ -511,10 +511,12 @@ function resolveAction(action: Action, signature: ActionSignature, ctx: Ctx, nod
       const vars = args.map((a) => (a.type === "variable" ? claimVariable(ctx, getVariable(ctx.doc, a.variableId), "A call argument", nodeId) : null));
       const extra = args.map((a, i) => {
         if (a.type === "variable") return `${variableDartType(vars[i]?.type ?? "string")} arg${i + 1}`;
+        if (a.type === "null") return `Object? arg${i + 1}`;
         return `${a.type === "string" ? "String" : a.type === "boolean" ? "bool" : Number.isInteger(a.value) ? "int" : "double"} arg${i + 1}`;
       });
       const literals = args.map((a, i) => {
         if (a.type === "variable") return vars[i] ? readState(vars[i], "read") : "''";
+        if (a.type === "null") return "null";
         return a.type === "string" ? printExpr(dartString(a.value), 0, 0) : String(a.value);
       });
       const declared = declaredCall(
@@ -542,15 +544,19 @@ function declaredCall(ctx: Ctx, name: string, args: { dart: string; expr: string
     diagnose(ctx, "error", "codegen/call-arguments", `Function "${name}" takes ${def.params.length} argument${def.params.length === 1 ? "" : "s"}, but this call passes ${args.length}.`, nodeId);
   }
   const exprs = def.params.map((p, i) => {
-    const want = FUNCTION_DART_TYPES[p.type];
+    const want = functionDartType(p.type, p.nullable);
     const given = args[i];
-    if (!given) return want === "String" ? "''" : want === "bool" ? "false" : want === "double" ? "0.0" : "0";
+    if (!given) return p.nullable ? "null" : want === "String" ? "''" : want === "bool" ? "false" : want === "double" ? "0.0" : "0";
+    if (given.dart === "null" || given.dart === "Object?") {
+      if (!p.nullable) diagnose(ctx, "error", "codegen/call-arguments", `Argument ${i + 1} of "${name}" (${p.name}) is ${want} and cannot be null.`, nodeId);
+      return "null";
+    }
     if (given.dart === want) return given.expr;
     if (want === "double" && given.dart === "int") return `${given.expr}.toDouble()`;
     diagnose(ctx, "error", "codegen/call-arguments", `Argument ${i + 1} of "${name}" (${p.name}) is ${want}, but this call passes ${given.dart}.`, nodeId);
     return given.expr;
   });
-  return { params: def.params.map((p) => `${FUNCTION_DART_TYPES[p.type]} ${p.name}`).join(", "), exprs, ...(def.returns ? { returns: def.returns === "void" ? "void" : FUNCTION_DART_TYPES[def.returns] } : {}) };
+  return { params: def.params.map((p) => `${functionDartType(p.type, p.nullable)} ${p.name}`).join(", "), exprs, ...(def.returns ? { returns: functionDartType(def.returns, def.returnsNullable) } : {}) };
 }
 
 /**
@@ -2284,6 +2290,7 @@ function genInstance(node: Extract<WidgetNode, { type: "ComponentInstance" }>, c
 
 /** A constructor-argument / default expression for a custom widget prop value. */
 function customValueExpr(prop: CustomWidgetProp, value: CustomPropValue, ctx?: Ctx, nodeId = ""): DartExpr {
+  if (value === null) return raw("null");
   switch (prop.type) {
     case "string": return dartString(String(value));
     case "int":
@@ -2330,7 +2337,9 @@ function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ct
       if (child) args.push(named(prop.key, genNode(child, ctx)));
     } else if (prop.key in node.props.values || (node.propRules?.[prop.key]?.length ?? 0) > 0) {
       // A prop with conditional values is always passed (the rules fall back to what it has without them).
-      args.push(named(prop.key, customValueExpr(prop, node.props.values[prop.key] ?? customPropInitial(prop) ?? "", ctx, node.id)));
+      const stored = node.props.values[prop.key];
+      const value = stored === undefined ? (customPropInitial(prop) ?? "") : stored;
+      args.push(named(prop.key, customValueExpr(prop, value, ctx, node.id)));
     }
   }
   return call(className, args);
@@ -2338,12 +2347,15 @@ function genCustomWidget(node: Extract<WidgetNode, { type: "CustomWidget" }>, ct
 
 /** `lib/shared/widgets/custom/<snake>.dart`: a `StatelessWidget` whose fields are the props and whose `build` is the written body. */
 function generateCustomWidgetFile(def: CustomWidgetDefinition, className: string, path: string): ExportFile {
-  const fields = def.props.map((p) => ({ prop: p, type: p.type === "widget" ? "Widget" : p.type === "string" || p.type === "asset" || p.type === "select" ? "String" : p.type === "color" ? "Color" : p.type === "action" ? "VoidCallback" : p.type }));
+  const fields = def.props.map((p) => ({
+    prop: p,
+    type: (p.type === "widget" ? "Widget" : p.type === "string" || p.type === "asset" || p.type === "select" ? "String" : p.type === "color" ? "Color" : p.type === "action" ? "VoidCallback" : p.type) + (p.nullable ? "?" : ""),
+  }));
   const ctorArgs = fields.map(({ prop }) => {
     if (prop.type === "widget") return `    this.${prop.key} = const SizedBox.shrink(),`;
     const initial = customPropInitial(prop);
-    const printed = printExpr(customValueExpr(prop, initial ?? ""), 4, 4 + `this.${prop.key} = const `.length);
-    return `    this.${prop.key} = ${prop.type === "color" ? "const " : ""}${printed},`;
+    const printed = initial === undefined && prop.nullable ? "null" : printExpr(customValueExpr(prop, initial ?? ""), 4, 4 + `this.${prop.key} = const `.length);
+    return `    this.${prop.key} = ${prop.type === "color" && !prop.nullable ? "const " : ""}${printed},`;
   });
   const imports = [...new Set([MATERIAL_IMPORT, ...(def.imports ?? [])])].sort().map((u) => `import '${u}';`);
   const hasAction = def.props.some((p) => p.type === "action");
@@ -2558,7 +2570,8 @@ function genCustomBottomBar(screen: ScreenDocument, bar: NonNullable<NonNullable
   const args: DartArg[] = [];
   for (const prop of def.props) {
     if (prop.type === "widget" || !(prop.key in bar.values)) continue;
-    args.push(named(prop.key, customValueExpr(prop, bar.values[prop.key] ?? customPropInitial(prop) ?? "", ctx, screen.id)));
+    const stored = bar.values[prop.key];
+    args.push(named(prop.key, customValueExpr(prop, stored === undefined ? (customPropInitial(prop) ?? "") : stored, ctx, screen.id)));
   }
   return call(className, args);
 }
@@ -3213,8 +3226,8 @@ function generateActionFiles(doc: ProjectDocument, ctx: Ctx): ExportFile[] {
   for (const name of ctx.actionStubs.keys()) place(name, actionsPathOf(ctx.homes.get(name), ctx));
   for (const f of functionsOf(doc)) {
     if (ctx.actionStubs.has(f.name)) continue;
-    ctx.actionStubs.set(f.name, (f.params ?? []).map((p) => `${FUNCTION_DART_TYPES[p.type]} ${p.name}`).join(", "));
-    ctx.actionReturns.set(f.name, !f.returns || f.returns === "void" ? "void" : FUNCTION_DART_TYPES[f.returns]);
+    ctx.actionStubs.set(f.name, (f.params ?? []).map((p) => `${functionDartType(p.type, p.nullable)} ${p.name}`).join(", "));
+    ctx.actionReturns.set(f.name, !f.returns ? "void" : functionDartType(f.returns, f.returnsNullable));
     place(f.name, SHARED_ACTIONS_PATH);
     ctx.diagnostics.push({ severity: "info", code: "codegen/function-unused", message: `Function "${f.name}" is not called by any action; exported to ${SHARED_ACTIONS_PATH}.` });
   }

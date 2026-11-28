@@ -166,7 +166,7 @@ function Body({ def, run, onClose }: { def: FunctionDefinition; run: EditorState
   const { id, body } = def;
   const doc = useEditorStore(selectDoc);
   const suggestions = useMemo<DartSuggestion[]>(() => [
-    ...(def.params ?? []).map((p) => ({ label: p.name, detail: `parameter · ${p.type}`, kind: "field" as const })),
+    ...(def.params ?? []).map((p) => ({ label: p.name, detail: `parameter · ${p.type}${p.nullable ? "?" : ""}`, kind: "field" as const })),
     ...projectSuggestions(doc),
   ], [def, doc]);
   const imports = def.imports ?? [];
@@ -253,9 +253,17 @@ function SignatureEditor({ def, run }: { def: FunctionDefinition; run: EditorSta
             </button>
           )}
           {params !== undefined && (
-            <div className="w-32">
-              <SimpleSelect label="Return type" value={def.returns ?? ""} options={RETURN_OPTIONS} onValueChange={(v) => save({ returns: v === "" ? null : (v as FunctionValueType | "void") })} />
-            </div>
+            <>
+              <div className="w-32">
+                <SimpleSelect label="Return type" value={def.returns ?? ""} options={RETURN_OPTIONS} onValueChange={(v) => save({ returns: v === "" ? null : (v as FunctionValueType | "void"), ...(v === "" ? { returnsNullable: null } : {}) })} />
+              </div>
+              {def.returns !== undefined && def.returns !== "void" && (
+                <label className="flex items-center gap-1 text-xs">
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--studio-accent)]" aria-label="Nullable return" checked={def.returnsNullable === true} onChange={(e) => save({ returnsNullable: e.target.checked })} />
+                  can return null
+                </label>
+              )}
+            </>
           )}
         </div>
         {params?.map((p, i) => (
@@ -264,6 +272,10 @@ function SignatureEditor({ def, run }: { def: FunctionDefinition; run: EditorSta
             <div className="w-28 shrink-0">
               <SimpleSelect label={`Parameter ${i + 1} type`} value={p.type} options={TYPE_OPTIONS} onValueChange={(type) => setParams(params.map((q, j) => (j === i ? { ...q, type: type as FunctionValueType } : q)))} />
             </div>
+            <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--studio-muted)]">
+              <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--studio-accent)]" aria-label={`Parameter ${i + 1} nullable`} checked={p.nullable === true} onChange={(e) => setParams(params.map((q, j) => (j === i ? { ...q, nullable: e.target.checked ? true : undefined } : q)))} />
+              null?
+            </label>
             <button type="button" className="studio-btn studio-icon-btn h-6 w-6 shrink-0" aria-label={`Remove parameter ${i + 1}`} onClick={() => setParams(params.filter((_, j) => j !== i))}>
               <Trash2 size={12} aria-hidden />
             </button>

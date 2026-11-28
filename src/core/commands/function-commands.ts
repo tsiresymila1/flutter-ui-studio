@@ -55,7 +55,7 @@ export function addFunction(doc: ProjectDocument, args: { name: string; body?: s
 export function updateFunction(
   doc: ProjectDocument,
   id: string,
-  patch: { body?: string; imports?: string[]; params?: FunctionParam[] | null; returns?: FunctionValueType | "void" | null; doc?: string },
+  patch: { body?: string; imports?: string[]; params?: FunctionParam[] | null; returns?: FunctionValueType | "void" | null; returnsNullable?: boolean | null; doc?: string },
 ): CommandResult {
   if (!getFunction(doc, id)) return fail("not-found", "Function not found");
   if (patch.body !== undefined) {
@@ -76,8 +76,12 @@ export function updateFunction(
     if (!f) return;
     if (patch.params === null) delete f.params;
     else if (patch.params) f.params = patch.params;
-    if (patch.returns === null) delete f.returns;
-    else if (patch.returns) f.returns = patch.returns;
+    if (patch.returns === null) {
+      delete f.returns;
+      delete f.returnsNullable;
+    } else if (patch.returns) f.returns = patch.returns;
+    if (patch.returnsNullable === null) delete f.returnsNullable;
+    else if (patch.returnsNullable !== undefined) f.returnsNullable = patch.returnsNullable;
     if (patch.doc !== undefined) {
       if (patch.doc.trim()) f.doc = patch.doc;
       else delete f.doc;

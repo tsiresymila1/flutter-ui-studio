@@ -6,7 +6,7 @@ import type { ProjectDocument, WidgetNode } from "./types";
 
 export const CUSTOM_PROP_TYPES = ["string", "int", "double", "bool", "color", "asset", "select", "action", "widget"] as const;
 export type CustomPropType = (typeof CUSTOM_PROP_TYPES)[number];
-export type CustomPropValue = string | number | boolean | Action;
+export type CustomPropValue = string | number | boolean | Action | null;
 /** One choice of a `select` prop; `value` is stored, `label` is what the user sees. */
 export type CustomSelectOption = { value: string; label?: string };
 /** A Dart identifier or dotted enum token (`PlayerMode.mediaPlayer`), never arbitrary code. */
@@ -23,6 +23,8 @@ export type CustomWidgetProp = {
   options?: CustomSelectOption[];
   /** `select` only: emit the chosen value as a Dart token instead of a string literal. */
   raw?: boolean;
+  /** The Dart field is nullable and the instance may store `null`. Not available on a widget slot. */
+  nullable?: boolean;
 };
 
 /** Whether a custom prop holds a plain value (editable by conditional rules) or a callback. */
@@ -73,11 +75,13 @@ export function customPropError(prop: CustomWidgetProp): string | null {
     }
   } else if (prop.options !== undefined) return `Prop "${prop.key}": options are only for select`;
   if (prop.raw !== undefined && prop.type !== "select") return `Prop "${prop.key}": raw is only for select`;
+  if (prop.nullable !== undefined && prop.type === "widget") return `Prop "${prop.key}": a widget slot cannot be nullable`;
   if (prop.type === "action" && prop.default !== undefined) return `Prop "${prop.key}": a callback has no default; set it on each instance`;
   if (prop.default === undefined) return null;
   const d = prop.default;
   const fits =
-    prop.type === "action" ? false
+    d === null ? prop.nullable === true
+    : prop.type === "action" ? false
     : prop.type === "string" ? typeof d === "string"
     : prop.type === "int" ? typeof d === "number" && Number.isInteger(d)
     : prop.type === "double" ? typeof d === "number" && Number.isFinite(d)
@@ -105,6 +109,8 @@ export function customPropsError(props: readonly CustomWidgetProp[]): string | n
 /** The value a prop starts with when an instance does not set it (also the constructor default in the export). */
 export function customPropInitial(prop: CustomWidgetProp): CustomPropValue | undefined {
   if (prop.default !== undefined) return prop.default;
+  // A nullable prop with no explicit default starts as null, in the generated constructor and in the inspector.
+  if (prop.nullable) return undefined;
   switch (prop.type) {
     case "string": return "";
     case "int":
@@ -120,16 +126,18 @@ export function customPropInitial(prop: CustomWidgetProp): CustomPropValue | und
 
 /** Whether `value` is a valid value of `prop` (what an instance may store). */
 export const customValueFits = (prop: CustomWidgetProp, value: unknown): boolean =>
-  prop.type === "action" ? actionSchema.safeParse(value).success : prop.type !== "widget" && customPropError({ ...prop, default: value as CustomPropValue }) === null;
+  value === null ? prop.nullable === true && prop.type !== "widget"
+    : prop.type === "action" ? actionSchema.safeParse(value).success : prop.type !== "widget" && customPropError({ ...prop, default: value as CustomPropValue }) === null;
 
 const propSchema = z
   .strictObject({
     key: z.string(),
     label: z.string().max(60).optional(),
     type: z.enum(CUSTOM_PROP_TYPES),
-    default: z.union([z.string(), z.number(), z.boolean(), actionSchema]).optional(),
+    default: z.union([z.string(), z.number(), z.boolean(), z.null(), actionSchema]).optional(),
     options: z.array(z.strictObject({ value: z.string().min(1), label: z.string().max(60).optional() })).max(CUSTOM_SELECT_OPTION_LIMIT).optional(),
     raw: z.boolean().optional(),
+    nullable: z.boolean().optional(),
   })
   .superRefine((p, ctx) => {
     const error = customPropError(p);

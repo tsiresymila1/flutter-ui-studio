@@ -72,6 +72,17 @@ function PropEditor({ doc, node, prop }: { doc: ProjectDocument; node: CustomNod
           {label} <span className="font-mono text-[10px] opacity-70">{prop.type}</span>
         </label>
         <span className="flex items-center gap-1">
+          {prop.nullable && (
+            <button
+              type="button"
+              className="studio-btn studio-btn-border h-5 px-1.5 text-[10px]"
+              aria-label={`Use null for ${label}`}
+              aria-pressed={customNodeValue(node, prop) === null}
+              onClick={() => void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, customNodeValue(node, prop) === null ? undefined : null))}
+            >
+              null
+            </button>
+          )}
           {own && (
             <button type="button" className="studio-btn studio-icon-btn h-5 w-5" aria-label={`Reset ${label}`} title="Back to the default" onClick={() => void runInline((d) => setCustomWidgetValue(d, node.id, prop.key, undefined))}>
               <RotateCcw size={11} aria-hidden />
@@ -80,7 +91,9 @@ function PropEditor({ doc, node, prop }: { doc: ProjectDocument; node: CustomNod
           {rules.button}
         </span>
       </div>
-      {prop.type === "action" ? (
+      {customNodeValue(node, prop) === null ? (
+        <span className="self-center font-mono text-xs text-[var(--studio-muted)]">No value (null)</span>
+      ) : prop.type === "action" ? (
         <ControlField
           id={`cw-${node.id}-${prop.key}`}
           label={label}

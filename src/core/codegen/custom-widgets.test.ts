@@ -82,6 +82,28 @@ describe("custom widget props for external packages", () => {
     expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 
+  it("exports nullable props with null defaults and null instance values", () => {
+    let doc = createProject("Nullables");
+    doc = ok(addCustomWidget(doc, {
+      name: "NullableCard",
+      props: [{ key: "title", type: "string", nullable: true }, { key: "onTap", type: "action", nullable: true }],
+      body: "return const SizedBox();",
+    }));
+    const def = getCustomWidget(doc, doc.customWidgets![0].id)!;
+    const node = { ...createCustomWidgetNode(def), props: { widgetId: def.id, values: { title: null, onTap: null } } } as WidgetNode;
+    doc = ok(insertNode(doc, { parentId: doc.screens[0].root.id, node }));
+    const f = files(doc);
+    const widget = f["lib/shared/widgets/custom/nullable_card.dart"];
+    expect(widget).toContain("final String? title;");
+    expect(widget).toContain("this.title = null,");
+    expect(widget).toContain("final VoidCallback? onTap;");
+    expect(widget).toContain("this.onTap = null,");
+    const screen = f["lib/features/home/presentation/home_screen.dart"];
+    expect(screen).toContain("title: null");
+    expect(screen).toContain("onTap: null");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
   it("diagnoses an asset that no longer exists instead of crashing", () => {
     let doc = createProject("Media");
     doc = ok(addCustomWidget(doc, { name: "Poster", props: [{ key: "poster", type: "asset" }] }));

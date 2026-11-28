@@ -189,6 +189,7 @@ export { DART_FUNCTION_NAME, functionNameError } from "./names";
 /** What happens when the user acts on a widget. Always data, never code: the export turns it into Dart. */
 /** A literal passed to a called function. */
 export const actionArgSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("null") }),
   z.strictObject({ type: z.literal("string"), value: z.string() }),
   z.strictObject({ type: z.literal("number"), value: z.number().finite() }),
   z.strictObject({ type: z.literal("boolean"), value: z.boolean() }),

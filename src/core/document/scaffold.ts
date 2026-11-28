@@ -81,7 +81,7 @@ export const bottomNavSchema = z
 export const customBottomBarSchema = z.strictObject({
   /** Empty until the user picks one; an unconfigured bar exports nothing. */
   widgetId: z.string(),
-  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), actionSchema])).default({}),
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null(), actionSchema])).default({}),
 });
 
 export const bottomAppBarSchema = z.strictObject({

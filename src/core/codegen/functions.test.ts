@@ -18,6 +18,19 @@ const file = (doc: ProjectDocument, path: string, options = {}) => generateDart(
 const flat = (s: string) => s.replace(/\s+/g, " ");
 
 describe("function bodies", () => {
+  it("declares nullable parameters and returns, and passes null arguments", () => {
+    let doc = ok(addFunction(createProject("F"), { name: "maybe" }));
+    doc = ok(updateFunction(doc, doc.functions![0].id, { params: [{ name: "text", type: "string", nullable: true }], returns: "string", returnsNullable: true }));
+    doc = body(doc, "maybe", "  return text;");
+    const n = createWidgetNode("Button") as WidgetNode;
+    doc = put(doc, { ...n, props: { ...(n as { props: object }).props, label: "Go", onPressed: { type: "call", name: "maybe", args: [{ type: "null" }] } } } as WidgetNode);
+    const actions = file(doc, "lib/features/home/application/home_actions.dart");
+    expect(actions).toContain("String? maybe(WidgetRef ref, String? text)");
+    expect(actions).toContain("return text;");
+    expect(flat(file(doc, "lib/features/home/presentation/home_screen.dart"))).toContain("onPressed: () => maybe(ref, null)");
+    expect(generateDart(doc, { project: true }).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
   it("exports the body, re-indented, in the feature of the only screen that calls it, with ref first", () => {
     let doc = ok(addFunction(createProject("F"), { name: "onLogin" }));
     doc = body(doc, "onLogin", "    final x = 1;\n    if (x > 0) {\n      print('ok');\n    }\n");

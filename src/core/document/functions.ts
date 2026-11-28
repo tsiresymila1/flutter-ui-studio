@@ -12,15 +12,20 @@ export type FunctionDefinition = {
   params?: FunctionParam[];
   /** Declared return type. Absent = inferred from the call sites (`void` when nothing uses a result). */
   returns?: FunctionValueType | "void";
+  /** Whether the declared return may be null (only meaningful with `returns`). */
+  returnsNullable?: boolean;
   /** Doc comment written above the function in the export. */
   doc?: string;
 };
 export const FUNCTION_VALUE_TYPES = ["string", "int", "double", "bool"] as const;
 export type FunctionValueType = (typeof FUNCTION_VALUE_TYPES)[number];
-export type FunctionParam = { name: string; type: FunctionValueType };
+export type FunctionParam = { name: string; type: FunctionValueType; nullable?: boolean };
 export const FUNCTION_PARAM_LIMIT = 6;
 export const FUNCTION_DOC_LIMIT = 500;
 export const FUNCTION_DART_TYPES: Record<FunctionValueType, string> = { string: "String", int: "int", double: "double", bool: "bool" };
+/** Dart type of a parameter or return, with `?` when it was declared nullable. */
+export const functionDartType = (type: FunctionValueType | "void", nullable = false): string =>
+  type === "void" ? "void" : nullable ? `${FUNCTION_DART_TYPES[type]}?` : FUNCTION_DART_TYPES[type];
 
 const PARAM_RESERVED = new Set(["ref", "value", "context"]);
 
@@ -57,13 +62,14 @@ export const functionDefinitionSchema = z.strictObject({
   name: nameSchema,
   body: z.string(),
   params: z
-    .array(z.strictObject({ name: z.string(), type: z.enum(FUNCTION_VALUE_TYPES) }))
+    .array(z.strictObject({ name: z.string(), type: z.enum(FUNCTION_VALUE_TYPES), nullable: z.boolean().optional() }))
     .superRefine((params, ctx) => {
       const error = functionParamsError(params);
       if (error) ctx.addIssue({ code: "custom", message: error });
     })
     .optional(),
   returns: z.enum([...FUNCTION_VALUE_TYPES, "void"]).optional(),
+  returnsNullable: z.boolean().optional(),
   doc: z.string().max(FUNCTION_DOC_LIMIT).optional(),
   imports: z
     .array(

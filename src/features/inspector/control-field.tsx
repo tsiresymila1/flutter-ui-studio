@@ -644,6 +644,7 @@ function DatasetControl({ id, label, value, onCommit }: { id: string; label: str
 }
 
 const ARG_TYPES = [
+  { value: "null", label: "null" },
   { value: "string", label: "Text" },
   { value: "number", label: "Number" },
   { value: "boolean", label: "Yes/No" },
@@ -665,11 +666,13 @@ function ActionArgs({ id, label, args, onChange }: { id: string; label: string; 
               value={arg.type}
               options={types.map((t) => ({ value: t.value, label: t.label }))}
               onValueChange={(type) =>
-                replace(i, type === "number" ? { type: "number", value: 0 } : type === "boolean" ? { type: "boolean", value: true } : type === "variable" ? { type: "variable", variableId: variables[0]?.id ?? "" } : { type: "string", value: "" })
+                replace(i, type === "null" ? { type: "null" } : type === "number" ? { type: "number", value: 0 } : type === "boolean" ? { type: "boolean", value: true } : type === "variable" ? { type: "variable", variableId: variables[0]?.id ?? "" } : { type: "string", value: "" })
               }
             />
           </div>
-          {arg.type === "variable" ? (
+          {arg.type === "null" ? (
+            <span className="min-w-0 flex-1 self-center font-mono text-xs text-[var(--studio-muted)]">null</span>
+          ) : arg.type === "variable" ? (
             <div className="min-w-0 flex-1">
               <SimpleSelect
                 label={`${label} argument ${i + 1}`}
@@ -838,7 +841,7 @@ function asFlow(action: Action): FlowAction {
       return singleNodeFlow({
         type: "call",
         name: action.name,
-        ...(action.args?.length ? { args: action.args.map((a) => (a.type === "variable" ? { type: "variable" as const, variableId: a.variableId } : { type: "value" as const, value: a.value })) } : {}),
+        ...(action.args?.length ? { args: action.args.map((a) => (a.type === "variable" ? { type: "variable" as const, variableId: a.variableId } : { type: "value" as const, value: a.type === "null" ? "null" : a.value })) } : {}),
       });
   }
 }
