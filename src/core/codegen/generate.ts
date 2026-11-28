@@ -1628,17 +1628,20 @@ function withVisibility(node: WidgetNode, expr: DartExpr, ctx: Ctx, inList: bool
  */
 function genTapped(node: WidgetNode, ctx: Ctx): DartExpr {
   if (node.type === "Unsupported" || !node.propRules) return genTappedPlain(node, ctx);
-  return ruledExpr(ctx, node.id, node.propRules, (override) => {
-    if (!override) return genTappedPlain(node, ctx);
+  return ruledExpr(ctx, node.id, node.propRules, (overrides) => {
+    const paths = Object.keys(overrides);
+    if (paths.length === 0) return genTappedPlain(node, ctx);
     // A ruled path is not also a component parameter in the variant: the rule's value is the one to show.
     const bindings = ctx.bindings;
-    if (bindings?.has(bindKey(node.id, override.path))) ctx.bindings = new Map([...bindings].filter(([k]) => k !== bindKey(node.id, override.path)));
+    if (bindings) ctx.bindings = new Map([...bindings].filter(([k]) => !paths.some((path) => k === bindKey(node.id, path))));
     try {
-      return genTappedPlain(withRuleContainer(node, setPathValue(ruleContainerOf(node), override.path, override.value)), ctx);
+      let container = ruleContainerOf(node);
+      for (const [path, value] of Object.entries(overrides)) container = setPathValue(container, path, value);
+      return genTappedPlain(withRuleContainer(node, container), ctx);
     } finally {
       ctx.bindings = bindings;
     }
-  });
+  }, node.propElse);
 }
 
 type GenState = { diagnostics: number; methods: number; flowCount: number; flowNames: Set<string>; data: number };
@@ -1656,18 +1659,20 @@ const rewindGen = (ctx: Ctx, s: GenState): void => {
  * argument becomes `condition ? ruleValue : otherwise`. The extra generations leave no trace (flow methods, sample rows and diagnostics
  * are rewound), so names stay the same in every variant and only the ruled value differs.
  */
-function ruledExpr(ctx: Ctx, nodeId: string, rules: PropRules | undefined, make: (override: { path: string; value: unknown } | null) => DartExpr): DartExpr {
+function ruledExpr(ctx: Ctx, nodeId: string, rules: PropRules | undefined, make: (overrides: Record<string, unknown>) => DartExpr, elseValues?: Record<string, { value: unknown }>): DartExpr {
   const entries = Object.entries(rules ?? {}).filter(([, list]) => list.length > 0);
-  if (entries.length === 0) return make(null);
+  const elseEntries = Object.entries(elseValues ?? {});
+  if (entries.length === 0 && elseEntries.length === 0) return make({});
   const tests = new Map(entries.map(([path, list]) => [path, list.map((r) => conditionExpr(r.when, ctx, nodeId))]));
   const before = genState(ctx);
-  const base = make(null);
+  // The fallback is the property's own value with every explicit `else` already applied.
+  const base = make(Object.fromEntries(elseEntries.map(([path, entry]) => [path, entry.value])));
   const kept = { diagnostics: ctx.diagnostics.slice(before.diagnostics), methods: ctx.flowMethods.slice(before.methods), data: ctx.dataDecls.slice(before.data), flowCount: ctx.flowCount, flowNames: new Set(ctx.flowNames) };
   const variants: Variant[] = [];
   for (const [path, list] of entries) {
     for (const [i, rule] of list.entries()) {
       rewindGen(ctx, before);
-      variants.push({ group: path, test: tests.get(path)?.[i] ?? "false", expr: make({ path, value: rule.value }) });
+      variants.push({ group: path, test: tests.get(path)?.[i] ?? "false", expr: make({ [path]: rule.value }) });
     }
   }
   rewindGen(ctx, before);
@@ -2503,7 +2508,11 @@ function chromeRules(sc: ScreenDocument["scaffold"], part: string): PropRules | 
 
 /** A piece of the chrome with its conditional values: generated as it is and once per rule, then merged (see `ruledExpr`). */
 function genChrome<T extends object>(ctx: Ctx, screenId: string, sc: ScreenDocument["scaffold"], part: string, config: T, gen: (config: T) => DartExpr): DartExpr {
-  return ruledExpr(ctx, screenId, chromeRules(sc, part), (override) => gen(override ? (setPathValue(config as Record<string, unknown>, override.path, override.value) as T) : config));
+  return ruledExpr(ctx, screenId, chromeRules(sc, part), (overrides) => {
+    let next = config as Record<string, unknown>;
+    for (const [path, value] of Object.entries(overrides)) next = setPathValue(next, path, value);
+    return gen(next as T);
+  }, sc?.propElse ? Object.fromEntries(Object.entries(sc.propElse).filter(([path]) => path.startsWith(`${part}.`)).map(([path, e]) => [path.slice(part.length + 1), e])) : undefined);
 }
 
 function genAppBar(screen: ScreenDocument, bar: NonNullable<NonNullable<ScreenDocument["scaffold"]>["appBar"]>, ctx: Ctx): DartExpr {
@@ -2648,8 +2657,8 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     scaffoldArgs.push(
       named(
         "backgroundColor",
-        ruledExpr(ctx, screen.id, backgroundRules ? { backgroundColor: backgroundRules } : undefined, (override) => {
-          const color = override ? (override.value as ColorValue) : sc?.backgroundColor;
+        ruledExpr(ctx, screen.id, backgroundRules ? { backgroundColor: backgroundRules } : undefined, (overrides) => {
+          const color = ("backgroundColor" in overrides ? overrides.backgroundColor : sc?.backgroundColor) as ColorValue | undefined;
           return color ? colorExpr(color, ctx, screen.id) : raw("null");
         }),
       ),
@@ -2660,8 +2669,9 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   if (sc?.endDrawer) scaffoldArgs.push(named("endDrawer", partWhen(sc.endDrawer.visibleWhen, genChrome(ctx, screen.id, sc, "endDrawer", sc.endDrawer, (c) => genDrawer(screen, c, ctx)), ctx, screen.id)));
   /** The body inside its `SafeArea` (with the screen's conditional values on `top` / `bottom`). */
   const safeBody = (child: DartExpr): DartExpr =>
-    ruledExpr(ctx, screen.id, chromeRules(sc, "safeArea"), (override) => {
-      const area = override && sc?.safeArea ? (setPathValue(sc.safeArea, override.path, override.value) as NonNullable<typeof sc.safeArea>) : sc?.safeArea;
+    ruledExpr(ctx, screen.id, chromeRules(sc, "safeArea"), (overrides) => {
+      let area = sc?.safeArea;
+      if (area) for (const [path, value] of Object.entries(overrides)) area = setPathValue(area, path, value) as NonNullable<typeof area>;
       const args: DartArg[] = [];
       if (area?.top === false) args.push(named("top", raw("false")));
       if (area?.bottom === false) args.push(named("bottom", raw("false")));
@@ -2708,7 +2718,7 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     const fab = sc.fab;
     const locationRules = chromeRules(sc, "fab")?.location;
     if (fab.location !== "endFloat" || locationRules?.length) {
-      scaffoldArgs.push(named("floatingActionButtonLocation", ruledExpr(ctx, screen.id, locationRules ? { location: locationRules } : undefined, (override) => raw(`FloatingActionButtonLocation.${override ? String(override.value) : fab.location}`))));
+      scaffoldArgs.push(named("floatingActionButtonLocation", ruledExpr(ctx, screen.id, locationRules ? { location: locationRules } : undefined, (overrides) => raw(`FloatingActionButtonLocation.${"location" in overrides ? String(overrides.location) : fab.location}`))));
     }
   }
   if (sc?.bottomNav) scaffoldArgs.push(named("bottomNavigationBar", partWhen(sc.bottomNav.visibleWhen, genChrome(ctx, screen.id, sc, "bottomNav", sc.bottomNav, (c) => genBottomNav(screen, c, ctx)), ctx, screen.id)));
@@ -2733,7 +2743,11 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
   const barRules = chromeRules(sc, "statusBar");
   const overlay =
     bar && (overlayOf(bar).length > 0 || barRules)
-      ? ruledExpr(ctx, screen.id, barRules, (override) => call("SystemUiOverlayStyle", overlayOf(override ? (setPathValue(bar, override.path, override.value) as typeof bar) : bar)))
+      ? ruledExpr(ctx, screen.id, barRules, (overrides) => {
+          let next = bar;
+          for (const [path, value] of Object.entries(overrides)) next = setPathValue(next, path, value) as typeof next;
+          return call("SystemUiOverlayStyle", overlayOf(next));
+        })
       : null;
   if (overlay) ctx.flowImports.add(SERVICES_IMPORT);
   const body = overlay ? call("AnnotatedRegion<SystemUiOverlayStyle>", [named("value", overlay), named("child", tabbed)]) : tabbed;

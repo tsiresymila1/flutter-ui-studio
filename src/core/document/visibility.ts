@@ -43,3 +43,7 @@ export type PropRule = { when: Condition; value: unknown };
 export type PropRules = Record<string, PropRule[]>;
 export const propRuleSchema: z.ZodType<PropRule> = z.strictObject({ when: conditionSchema, value: z.unknown() }).refine((r) => r.value !== undefined, { message: "a rule needs a value", path: ["value"] }) as z.ZodType<PropRule>;
 export const propRulesSchema: z.ZodType<PropRules> = z.record(z.string().min(1), z.array(propRuleSchema).min(1).max(PROP_RULE_LIMIT));
+
+/** Explicit value used when no rule of a property matches. Absent = the value in the property row (the old default). */
+export type PropElse = Record<string, { value: unknown }>;
+export const propElseSchema: z.ZodType<PropElse> = z.record(z.string().min(1), z.strictObject({ value: z.unknown() }).refine((e) => e.value !== undefined, { message: "an else needs a value", path: ["value"] })) as z.ZodType<PropElse>;

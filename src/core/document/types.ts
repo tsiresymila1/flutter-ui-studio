@@ -5,7 +5,7 @@ import type { DependencyDefinition } from "./dependencies";
 import type { ConnectionDefinition } from "./connections";
 import type { CustomWidgetDefinition } from "./custom-widgets";
 import type { StateDefinition } from "./state";
-import type { PropRules, Visibility } from "./conditional";
+import type { PropElse, PropRules, Visibility } from "./conditional";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
 
@@ -18,6 +18,8 @@ type NodeBase = {
   visibleWhen?: Visibility;
   /** Per prop path: `when <condition> → value` rules, first match wins; the prop's own value is the default. */
   propRules?: PropRules;
+  /** Explicit value per prop path when no rule matches; absent = the prop's own value. */
+  propElse?: PropElse;
 };
 
 export type KnownNode<T extends WidgetType = WidgetType> = T extends WidgetType

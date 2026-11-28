@@ -20,6 +20,6 @@ export function applyPropRules(node: WidgetNode, variables: readonly StateVariab
   if (!node.propRules || node.type === "Unsupported" || node.type === "SlotContent") return node;
   const env = previewEnv(variables);
   const container = ruleContainerOf(node);
-  const next = applyRules(container, node.propRules, (c) => evaluateCondition(c, env));
+  const next = applyRules(container, node.propRules, (c) => evaluateCondition(c, env), node.propElse);
   return next === container ? node : withRuleContainer(node, next);
 }

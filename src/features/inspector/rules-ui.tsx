@@ -2,7 +2,7 @@
 
 import { ArrowDown, ArrowUp, GitBranch, Plus, Trash2 } from "lucide-react";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
-import { PROP_RULE_LIMIT, ruleSeed, type Condition, type PropRule, type PropRules, type RuleTarget, type ThemeDefinition } from "@/core/document";
+import { PROP_RULE_LIMIT, ruleSeed, type Condition, type PropElse, type PropRule, type PropRules, type RuleTarget, type ThemeDefinition } from "@/core/document";
 import { ConditionEditor } from "@/features/flows/fields";
 import { ControlField } from "./control-field";
 import { FieldError } from "./controls";
@@ -17,6 +17,8 @@ import { NO_VARIABLES, alignCondition, conditionSummary, defaultCondition, useCo
 export type RuleHost = {
   /** What the host edits, for accessible labels (`widget`, `screen chrome`...). */
   rules: PropRules | undefined;
+  /** Explicit else values, keyed by path. */
+  elseValues: PropElse | undefined;
   theme: ThemeDefinition;
   /** The control of `path`, or why it cannot change with conditions. */
   target: (path: string) => RuleTarget | string;
@@ -27,6 +29,8 @@ export type RuleHost = {
   remove: (path: string, index: number) => string | null;
   move: (path: string, index: number, delta: -1 | 1) => string | null;
   clear: (path: string) => string | null;
+  /** Set (or clear with `undefined`) the value used when no rule matches. */
+  setElse: (path: string, value: unknown | undefined) => string | null;
 };
 
 const RuleHostContext = createContext<RuleHost | null>(null);
@@ -151,9 +155,22 @@ function RulePanel({ host, path, label, target }: { host: RuleHost; path: string
       ))}
       {conditional && (
         <>
-          <p className="text-[11px] text-[var(--studio-muted)]">
-            {current === undefined ? "Otherwise: not set (Flutter's default)." : "Otherwise: the value in the row above."} The first matching rule wins.
-          </p>
+          <div className="grid grid-cols-[40px_1fr] items-start gap-x-2 rounded border border-[var(--studio-border)] bg-[var(--studio-panel)] p-1.5">
+            <div className="pt-1.5 text-xs text-[var(--studio-muted)]">else</div>
+            <div className="grid gap-1">
+              <RuleHostProvider host={null}>
+                <ControlField id={`${baseId}-else`} label={`${label} else value`} control={target.control} value={host.elseValues?.[path]?.value ?? current} theme={host.theme} onCommit={(value) => host.setElse(path, value)} />
+              </RuleHostProvider>
+              {host.elseValues?.[path] ? (
+                <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Use row value for ${label}`} onClick={() => run(host.setElse(path, undefined))}>
+                  Use the value in the row above instead
+                </button>
+              ) : (
+                <p className="text-[10px] text-[var(--studio-muted)]">{current === undefined ? "Otherwise: not set (Flutter's default)." : "Otherwise: the value in the row above."}</p>
+              )}
+            </div>
+          </div>
+          <p className="text-[11px] text-[var(--studio-muted)]">The first matching rule wins; else applies when none matches.</p>
           <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[var(--studio-muted)]" aria-label={`Add rule for ${label}`} disabled={start === null || full} onClick={addRule}>
             <Plus size={12} aria-hidden /> Add rule
           </button>

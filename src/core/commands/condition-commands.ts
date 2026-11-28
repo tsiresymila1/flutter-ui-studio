@@ -51,6 +51,8 @@ function editConditions(doc: ProjectDocument, nodeId: string, label: (node: Widg
     else delete target.visibleWhen;
     if (candidate.propRules) target.propRules = candidate.propRules;
     else delete target.propRules;
+    if (candidate.propElse) target.propElse = candidate.propElse;
+    else delete target.propElse;
   });
   return succeed(next, { label: label(loc.node), coalesceKey });
 }
@@ -115,6 +117,17 @@ export function removePropRule(doc: ProjectDocument, nodeId: string, path: strin
     n.propRules = rest.length > 0 ? { ...others, [path]: rest } : others;
     return null;
   });
+}
+
+/** Sets (or clears with `undefined`) the explicit value used when no rule of `path` matches. */
+export function setPropElse(doc: ProjectDocument, nodeId: string, path: string, value: unknown | undefined): CommandResult {
+  return editConditions(doc, nodeId, (n) => `Set else of ${labelOf(doc, n, path)}`, (n) => {
+    const { [path]: _gone, ...others } = n.propElse ?? {};
+    void _gone;
+    if (value === undefined) n.propElse = others;
+    else n.propElse = { ...others, [path]: { value: structuredClone(value) } };
+    return null;
+  }, `prop-else:${nodeId}:${path}`);
 }
 
 /** Moves a rule up (`-1`) or down (`1`) among its siblings. */
@@ -196,6 +209,21 @@ export function removeScaffoldRule(doc: ProjectDocument, screenId: string, path:
     else delete rules[path];
     return null;
   });
+}
+
+/** Sets (or clears with `undefined`) the explicit else value of a chrome field. */
+export function setScaffoldPropElse(doc: ProjectDocument, screenId: string, path: string, value: unknown | undefined): CommandResult {
+  const screen = doc.screens.find((s) => s.id === screenId);
+  if (!screen) return fail("not-found", `Screen ${screenId} not found`);
+  const target = scaffoldRuleTarget(path);
+  if (typeof target === "string") return fail("invalid-props", target);
+  const elseMap = { ...(screen.scaffold?.propElse ?? {}) };
+  if (value === undefined) delete elseMap[path];
+  else elseMap[path] = { value: structuredClone(value) };
+  const merged: Record<string, unknown> = { ...(screen.scaffold ?? {}) };
+  if (Object.keys(elseMap).length > 0) merged.propElse = elseMap;
+  else delete merged.propElse;
+  return commitScaffold(doc, screenId, merged, `Set else of ${target.label.toLowerCase()}`, `scaffold-else:${screenId}:${path}`);
 }
 
 export function moveScaffoldRule(doc: ProjectDocument, screenId: string, path: string, index: number, delta: -1 | 1): CommandResult {

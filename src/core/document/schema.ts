@@ -7,7 +7,7 @@ import { customWidgetsSchema } from "./custom-widgets";
 import { routingSchema } from "./routing";
 import { stateSchema } from "./state";
 import { CURRENT_SCHEMA_VERSION } from "./types";
-import { propRulesSchema, visibilitySchema } from "./conditional";
+import { propElseSchema, propRulesSchema, visibilitySchema } from "./conditional";
 import { routeSchema, appThemeSchema, hexColorSchema, textStyleSchema } from "./values";
 
 const id = z.string().min(1);
@@ -92,6 +92,7 @@ export const knownNodeBaseSchema = z.strictObject({
   editor: nodeEditorSchema.optional(),
   visibleWhen: visibilitySchema.optional(),
   propRules: propRulesSchema.optional(),
+  propElse: propElseSchema.optional(),
 });
 
 /** Base shape of a node of an unknown type: extra keys are allowed and preserved in `raw`. */
@@ -102,4 +103,5 @@ export const unknownNodeBaseSchema = z.looseObject({
   editor: nodeEditorSchema.optional(),
   visibleWhen: visibilitySchema.optional(),
   propRules: propRulesSchema.optional(),
+  propElse: propElseSchema.optional(),
 });

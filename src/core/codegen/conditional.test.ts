@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPropRule, addVariable, createComponentFromNode, insertNode, setNodeVisibility } from "@/core/commands";
+import { addPropRule, addVariable, createComponentFromNode, insertNode, setNodeVisibility, setPropElse } from "@/core/commands";
 import { createProject, createWidgetNode, type Condition, type ProjectDocument, type WidgetNode } from "@/core/document";
 import { generateDart } from "./generate";
 
@@ -27,6 +27,18 @@ function base(): ProjectDocument {
 const add = (doc: ProjectDocument, parentId: string, n: WidgetNode) => ok(insertNode(doc, { parentId, node: n }));
 
 describe("conditional UI codegen", () => {
+  it("uses an explicit else value when no rule matches", () => {
+    let doc = base();
+    const text = node("Text", { text: "Title" });
+    doc = add(doc, doc.screens[0].root.id, text);
+    doc = ok(addPropRule(doc, text.id, "text", { when: eq(doc, "loggedIn", true), value: "Welcome" }));
+    doc = ok(setPropElse(doc, text.id, "text", "Guest"));
+    const screen = flat(screenFile(doc));
+    expect(screen).toContain("ref.watch(loggedInProvider) == true ? 'Welcome' : 'Guest'");
+    expect(screen).not.toContain("? 'Welcome' : 'Title'");
+    expect(generateDart(doc, { project: true }).diagnostics).toEqual([]);
+  });
+
   it("ORs the visibility else-if branches, including nested groups", () => {
     let doc = base();
     const text = node("Text", { text: "Hi" });

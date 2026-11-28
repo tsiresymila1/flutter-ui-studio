@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { ELSE_MODES, baseParamValue, canKeepSpace, customNodeValue, getComponent, getCustomWidget, getPathValue, resolveExposure, ruleContainerOf, ruleTargetOf, visibilityNodeError, type ProjectDocument, type ThemeDefinition, type WidgetNode } from "@/core/document";
-import { addPropRule, clearPropRules, movePropRule, removePropRule, setNodeVisibility, setVisibilityElse, updatePropRule } from "@/core/commands";
+import { addPropRule, clearPropRules, movePropRule, removePropRule, setNodeVisibility, setPropElse, setVisibilityElse, updatePropRule } from "@/core/commands";
 import { runInline } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { FieldError } from "./controls";
@@ -57,6 +57,7 @@ export function useNodeRuleHost(node: WidgetNode, theme: ThemeDefinition): RuleH
   return useMemo<RuleHost>(
     () => ({
       rules: node.propRules,
+      elseValues: node.propElse,
       theme,
       target: (path) => ruleTargetOf(doc, node, path),
       valueAt: (path) => valueOf(doc, node, path),
@@ -65,6 +66,7 @@ export function useNodeRuleHost(node: WidgetNode, theme: ThemeDefinition): RuleH
       remove: (path, index) => runInline((d) => removePropRule(d, node.id, path, index)),
       move: (path, index, delta) => runInline((d) => movePropRule(d, node.id, path, index, delta)),
       clear: (path) => runInline((d) => clearPropRules(d, node.id, path)),
+      setElse: (path, value) => runInline((d) => setPropElse(d, node.id, path, value)),
     }),
     [doc, node, theme],
   );

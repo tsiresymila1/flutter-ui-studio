@@ -3,7 +3,7 @@
 import { GitBranch, LayoutPanelTop, Plus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { FlowEditor } from "@/features/flows/FlowEditor";
-import { SCREEN_BODIES, addScaffoldRule, bodyKindOf, clearScaffoldRules, moveScaffoldRule, removeScaffoldRule, setScaffoldPart, setScreenBody, updateScaffoldRule, type ScreenBody } from "@/core/commands";
+import { SCREEN_BODIES, addScaffoldRule, bodyKindOf, clearScaffoldRules, setScaffoldPropElse, moveScaffoldRule, removeScaffoldRule, setScaffoldPart, setScreenBody, updateScaffoldRule, type ScreenBody } from "@/core/commands";
 import { SimpleSelect } from "@/components/ui/select";
 import { CONDITIONAL_PARTS, SCAFFOLD_PARTS, customPropControl, customPropInitial, customWidgetsOf, getPathValue, scaffoldRuleTarget, SCREEN_EVENTS, conditionCountOf, type ConditionalPart, type CustomPropValue, type PartSlot, SCREEN_EVENT_LABELS, getScreen, type ColorValue, type CustomWidgetDefinition, type FlowAction, type ScaffoldConfig, type ScaffoldPart, type ScreenEventPart, type ThemeDefinition } from "@/core/document";
 import { runInline } from "@/features/editor/actions";
@@ -107,6 +107,7 @@ function useScaffoldRuleHost(screenId: string, scaffold: ScaffoldConfig, theme: 
   return useMemo<RuleHost>(
     () => ({
       rules: scaffold.propRules,
+      elseValues: scaffold.propElse,
       theme,
       target: scaffoldRuleTarget,
       valueAt: (path) => getPathValue(scaffold, path),
@@ -115,6 +116,7 @@ function useScaffoldRuleHost(screenId: string, scaffold: ScaffoldConfig, theme: 
       remove: (path, index) => runInline((d) => removeScaffoldRule(d, screenId, path, index)),
       move: (path, index, delta) => runInline((d) => moveScaffoldRule(d, screenId, path, index, delta)),
       clear: (path) => runInline((d) => clearScaffoldRules(d, screenId, path)),
+      setElse: (path, value) => runInline((d) => setScaffoldPropElse(d, screenId, path, value)),
     }),
     [screenId, scaffold, theme],
   );

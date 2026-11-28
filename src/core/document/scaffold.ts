@@ -4,7 +4,7 @@ import { z } from "zod";
 import { iconNameSchema } from "./icons";
 import type { ObjectField, PropertyControl } from "./registry";
 import { actionSchema, colorValueSchema, textStyleSchema } from "./values";
-import { partVisibilitySchema, propRulesSchema } from "./visibility";
+import { partVisibilitySchema, propElseSchema, propRulesSchema } from "./visibility";
 import { SAFE_AREA } from "../layout/constants";
 
 /**
@@ -143,6 +143,7 @@ export const scaffoldSchema = z
     backgroundColor: optionalColor,
     /** Conditional values of the chrome: `appBar.title`, `appBar.actions.0.color`, `bottomNav.items.1.label`, `backgroundColor`... (first matching rule wins). */
     propRules: propRulesSchema.optional(),
+    propElse: propElseSchema.optional(),
   })
   // A Scaffold has one bottomNavigationBar slot.
   .refine((s) => !(s.bottomNav && s.bottomAppBar), { message: "Use either a bottom navigation or a bottom app bar, not both", path: ["bottomAppBar"] })
@@ -157,7 +158,7 @@ export type DrawerConfig = z.infer<typeof drawerSchema>;
 export type NavItem = z.infer<typeof navItemSchema>;
 export type BottomNavItem = z.infer<typeof bottomNavItemSchema>;
 export type ScaffoldConfig = z.infer<typeof scaffoldSchema>;
-export type ScaffoldPart = Exclude<keyof ScaffoldConfig, "propRules">;
+export type ScaffoldPart = Exclude<keyof ScaffoldConfig, "propRules" | "propElse">;
 
 /** Screen events: scaffold parts that hold a flow. */
 export const SCREEN_EVENTS = ["onLoad", "onDispose", "onResume", "onPause", "onRefresh"] as const;

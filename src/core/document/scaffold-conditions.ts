@@ -157,7 +157,7 @@ export function visibleSelectedIndex(shown: readonly boolean[], selectedIndex: n
 export function applyScaffoldConditions(declared: ScaffoldConfig, holds: (condition: Condition) => boolean): ScaffoldConfig {
   const shown = (v: PartVisibility | undefined): boolean => visibilityHolds(v, holds);
   // Conditional values first (they may change what is shown, e.g. a title), then visibility.
-  const scaffold = applyRules(declared as Record<string, unknown>, declared.propRules, holds) as ScaffoldConfig;
+  const scaffold = applyRules(declared as Record<string, unknown>, declared.propRules, holds, declared.propElse) as ScaffoldConfig;
   const out: ScaffoldConfig = { ...scaffold };
   for (const part of CONDITIONAL_PARTS) if (out[part] && !shown(out[part]?.visibleWhen)) delete out[part];
   if (out.appBar) {

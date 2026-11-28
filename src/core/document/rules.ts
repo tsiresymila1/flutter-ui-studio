@@ -167,12 +167,14 @@ export function pruneRules(rules: PropRules, check: (path: string, rule: PropRul
 /* ---------------------------------------------------------------- evaluation */
 
 /** The container with each path set to the value of its first rule whose condition holds (what the canvas shows). Same object when nothing matched. */
-export function applyRules<T extends Record<string, unknown>>(container: T, rules: PropRules | undefined, holds: (c: Condition) => boolean): T {
-  if (!rules) return container;
+export function applyRules<T extends Record<string, unknown>>(container: T, rules: PropRules | undefined, holds: (c: Condition) => boolean, elseValues?: Record<string, { value: unknown }> | undefined): T {
+  const paths = new Set([...Object.keys(rules ?? {}), ...Object.keys(elseValues ?? {})]);
+  if (paths.size === 0) return container;
   let out: Record<string, unknown> = container;
-  for (const [path, list] of Object.entries(rules)) {
-    const match = list.find((r) => holds(r.when));
+  for (const path of paths) {
+    const match = rules?.[path]?.find((r) => holds(r.when));
     if (match) out = setPathValue(out, path, structuredClone(match.value));
+    else if (elseValues?.[path]) out = setPathValue(out, path, structuredClone(elseValues[path].value));
   }
   return out as T;
 }
