@@ -1,10 +1,10 @@
 "use client";
 
-import { Plug, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Plug, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SimpleSelect } from "@/components/ui/select";
 import { addConnection, addEndpoint, removeConnection, removeEndpoint, updateConnection, updateEndpoint } from "@/core/commands";
-import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
+import { ENDPOINT_INPUT_TYPES, HTTP_METHODS, connectionsOf, headerEnvKey, parseOpenApi, supabaseConnection, supabaseEnvKey, type ConnectionKind, type ConnectionDefinition, type ConnectionHeader, type EndpointDefinition, type EndpointInputType, type HttpMethod } from "@/core/document";
 import { PanelSection, SectionEmpty, focusSoon } from "@/shared/ui";
 import { loadSecrets, saveSecret } from "./connection-secrets";
 import { selectDoc, useEditorStore } from "./store";
@@ -231,6 +231,89 @@ function Card({ connection, projectId, apply }: { connection: ConnectionDefiniti
 const kindLabel = (k: ConnectionKind) => (k === "supabase" ? "Supabase" : "REST");
 
 /** Backends: REST (base URL, headers, named endpoints) and Supabase (project URL, anon key). */
+/** Paste an OpenAPI 3 JSON document: it becomes a REST connection with one endpoint per operation. */
+function OpenApiImportDialog({ open, onClose, apply }: { open: boolean; onClose: () => void; apply: Apply }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState("");
+  const parsed = useMemo(() => (text.trim() ? parseOpenApi(text) : null), [text]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    if (!open && el.open) el.close();
+  }, [open]);
+  const doImport = () => {
+    if (!parsed?.ok) return;
+    const { name, baseUrl, endpoints } = parsed.value;
+    const ok = apply((d) => {
+      const added = addConnection(d, { name, baseUrl });
+      if (!added.ok || !added.doc) return added;
+      let doc = added.doc;
+      const cid = connectionsOf(doc).at(-1)?.id ?? "";
+      for (const e of endpoints) {
+        const created = addEndpoint(doc, cid, { name: e.name, method: e.method, path: e.path, inputs: e.inputs });
+        if (!created.ok || !created.doc) return created;
+        doc = created.doc;
+        if (e.mockBody) {
+          const eid = connectionsOf(doc).find((c) => c.id === cid)?.endpoints.at(-1)?.id;
+          const mocked = updateEndpoint(doc, cid, eid ?? "", { mockBody: e.mockBody });
+          if (!mocked.ok || !mocked.doc) return mocked;
+          doc = mocked.doc;
+        }
+      }
+      return { ok: true as const, doc, meta: { label: `Imported ${endpoints.length} endpoints` } };
+    });
+    if (ok) onClose();
+  };
+  if (!open) return null;
+  return (
+    <dialog ref={ref} aria-labelledby="openapi-title" className="m-auto h-[min(700px,92vh)] w-[min(760px,94vw)] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60" onClose={onClose}>
+      {open && (
+        <div className="flex h-full flex-col">
+          <div className="flex items-center justify-between border-b border-[var(--studio-border)] px-4 py-2.5">
+            <div>
+              <h2 id="openapi-title" className="text-sm font-semibold">Import OpenAPI 3</h2>
+              <p className="text-[11px] text-[var(--studio-muted)]">JSON only · one REST connection, one endpoint per operation · example responses become preview mocks</p>
+            </div>
+            <button type="button" className="studio-btn studio-icon-btn" aria-label="Close OpenAPI import" onClick={onClose}><X size={15} aria-hidden /></button>
+          </div>
+          <div className="min-h-0 flex-1 grid grid-cols-2 gap-3 p-4">
+            <label className="grid min-h-0 gap-1 text-xs">
+              OpenAPI document (JSON)
+              <textarea aria-label="OpenAPI JSON" spellCheck={false} className="studio-input h-full min-h-0 resize-none font-mono text-[11px]" placeholder={'{"openapi":"3.0.0","info":{"title":"My API"},"servers":[{"url":"https://api.example.com"}],"paths":{}}'} value={text} onChange={(e) => setText(e.target.value)} />
+            </label>
+            <div className="grid min-h-0 content-start gap-2 overflow-y-auto">
+              {parsed?.ok ? (
+                <>
+                  <div className="rounded border border-[var(--studio-border)] p-2 text-xs">
+                    <div><b>{parsed.value.name}</b></div>
+                    <div className="font-mono text-[11px] text-[var(--studio-muted)]">{parsed.value.baseUrl || "(no server URL)"}</div>
+                    <div className="text-[11px] text-[var(--studio-muted)]">{parsed.value.endpoints.length} endpoint{parsed.value.endpoints.length === 1 ? "" : "s"}</div>
+                  </div>
+                  <ul className="grid gap-1">
+                    {parsed.value.endpoints.map((e, i) => (
+                      <li key={i} className="rounded border border-[var(--studio-border)] px-2 py-1 font-mono text-[11px]">{e.method} {e.path} <span className="text-[var(--studio-muted)]">({e.inputs.map((x) => `${x.name}:${x.type}`).join(", ")})</span></li>
+                    ))}
+                  </ul>
+                  {parsed.warnings.map((w, i) => <p key={i} role="status" className="text-[11px] text-[var(--studio-warn)]">{w}</p>)}
+                </>
+              ) : parsed ? (
+                <p role="alert" className="text-xs" style={{ color: "var(--studio-danger)" }}>{parsed.error}</p>
+              ) : (
+                <p className="text-xs text-[var(--studio-muted)]">Paste a document to see which endpoints will be created.</p>
+              )}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-[var(--studio-border)] p-3">
+            <button type="button" className="studio-btn studio-btn-border" onClick={onClose}>Cancel</button>
+            <button type="button" className="studio-btn studio-btn-primary" aria-label="Import endpoints" disabled={!parsed?.ok} onClick={doImport}>Import</button>
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 export function ConnectionsSection() {
   const doc = useEditorStore(selectDoc);
   const run = useEditorStore((s) => s.run);
@@ -238,6 +321,7 @@ export function ConnectionsSection() {
   const [baseUrl, setBaseUrl] = useState("");
   const [kind, setKind] = useState<ConnectionKind>("rest");
   const [error, setError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const apply: Apply = (fn) => {
     const result = run(fn);
     setError(result.ok ? null : result.error.message);
@@ -253,17 +337,22 @@ export function ConnectionsSection() {
       count={connections.length}
       storageKey="studio.logic.connections"
       action={({ expand }) => (
-        <button
-          type="button"
-          className="studio-btn studio-btn-border h-6 shrink-0 px-2"
-          aria-label="New connection"
-          onClick={() => {
-            expand();
-            focusSoon("connection-name-input");
-          }}
-        >
-          <Plus size={12} aria-hidden /> Add
-        </button>
+        <div className="flex gap-1">
+          <button type="button" className="studio-btn studio-btn-border h-6 shrink-0 px-2" aria-label="Import OpenAPI" onClick={() => { expand(); setImportOpen(true); }}>
+            Import
+          </button>
+          <button
+            type="button"
+            className="studio-btn studio-btn-border h-6 shrink-0 px-2"
+            aria-label="New connection"
+            onClick={() => {
+              expand();
+              focusSoon("connection-name-input");
+            }}
+          >
+            <Plus size={12} aria-hidden /> Add
+          </button>
+        </div>
       )}
     >
       {connections.length === 0 && (
@@ -302,6 +391,7 @@ export function ConnectionsSection() {
           {error}
         </p>
       )}
+      <OpenApiImportDialog open={importOpen} onClose={() => setImportOpen(false)} apply={apply} />
     </PanelSection>
   );
 }

@@ -14,6 +14,7 @@ export * from "./state";
 export * from "./functions";
 export * from "./dependencies";
 export * from "./connections";
+export * from "./openapi";
 export * from "./custom-widgets";
 export * from "./builtin-slots";
 export * from "./flows";
