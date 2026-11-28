@@ -52,6 +52,10 @@ export type ForEachSpec = { listVariableId: string; itemVariableId: string; inde
 export type SetManySpec = { changes: { variableId: string; op: UpdateOp; value?: Operand }[] };
 /** Prints a value to the console while previewing the app. */
 export type LogSpec = { message: Operand };
+/** Drives an async UI with three existing variables: a text phase, optional JSON data and optional text error. */
+export const ASYNC_STATE_OPS = ["start", "success", "failure"] as const;
+export type AsyncStateOp = (typeof ASYNC_STATE_OPS)[number];
+export type AsyncStateSpec = { statusVariableId: string; dataVariableId?: string; errorVariableId?: string; op: AsyncStateOp; data?: Operand; message?: Operand };
 
 /* -------------------------------------------------- UI, network, device blocks */
 
@@ -233,6 +237,7 @@ const forEachShape = {
   max: z.number().int().min(1).max(FLOW_REPEAT_MAX).optional(),
 };
 const logShape = { message: operandSchema };
+const asyncStateShape = { statusVariableId: z.string().min(1), dataVariableId: z.string().min(1).optional(), errorVariableId: z.string().min(1).optional(), op: z.enum(ASYNC_STATE_OPS), data: operandSchema.optional(), message: operandSchema.optional() };
 
 /* ------------------------------------------------------- structured steps */
 
@@ -251,6 +256,7 @@ export type Step =
   | { type: "snackbar"; message: string }
   | { type: "wait"; ms: number }
   | ({ type: "log" } & LogSpec)
+  | ({ type: "setAsync" } & AsyncStateSpec)
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec & { then: Step[]; else?: Step[] })
   /** Runs the screen's field validators; `then` = every field is valid, `else` = at least one is not. */
@@ -291,6 +297,7 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("snackbar"), message: z.string().min(1).max(500) }),
     z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
     z.strictObject({ type: z.literal("log"), ...logShape }),
+    z.strictObject({ type: z.literal("setAsync"), ...asyncStateShape }),
     z.strictObject({ type: z.literal("terminate") }),
     z.strictObject({ type: z.literal("dialog"), ...dialogShape, then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
@@ -326,6 +333,7 @@ export type NodeBody =
   | { type: "snackbar"; message: string }
   | { type: "wait"; ms: number }
   | ({ type: "log" } & LogSpec)
+  | ({ type: "setAsync" } & AsyncStateSpec)
   | { type: "terminate" }
   | ({ type: "dialog" } & DialogSpec)
   | { type: "validateForm" }
@@ -363,6 +371,7 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("snackbar"), message: z.string().min(1).max(500) }),
   z.strictObject({ type: z.literal("wait"), ms: z.number().int().min(1).max(FLOW_WAIT_MAX_MS) }),
   z.strictObject({ type: z.literal("log"), ...logShape }),
+  z.strictObject({ type: z.literal("setAsync"), ...asyncStateShape }),
   z.strictObject({ type: z.literal("terminate") }),
   z.strictObject({ type: z.literal("dialog"), ...dialogShape }),
   z.strictObject({ type: z.literal("validateForm") }),

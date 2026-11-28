@@ -192,6 +192,16 @@ describe("shared field variable warning", () => {
 });
 
 describe("screen-scoped variables stay alive", () => {
+  it("does not add a dummy listener for a variable already watched by a widget", () => {
+    let doc = createProject("P");
+    const screenId = doc.screens[0].id;
+    doc = ok(addVariable(doc, { name: "username", type: "string", initial: "", scope: { type: "screen", screenId } }));
+    doc = build(doc, [node("TextField", { valueVariable: idOf(doc, "username") })]);
+    const screen = flat(generateDart(doc, { project: true }).files.find((f) => f.path.includes("/presentation/"))?.content ?? "");
+    expect(screen).toContain("ref.watch(usernameProvider)");
+    expect(screen).not.toContain("ref.listen(usernameProvider");
+  });
+
   it("listens to each screen variable in build, so a value written with ref.read is not dropped by autoDispose", () => {
     let doc = createProject("P");
     const screenId = doc.screens[0].id;

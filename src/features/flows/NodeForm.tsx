@@ -48,6 +48,7 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   snackbar: "Show snackbar",
   wait: "Wait",
   log: "Print to console",
+  setAsync: "Set async state",
   terminate: "Stop the flow",
   dialog: "Show dialog",
   sheet: "Show bottom sheet",
@@ -123,6 +124,8 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return `${body.ms} ms`;
     case "log":
       return opText(body.message, ctx);
+    case "setAsync":
+      return `${body.op} → ${varName(ctx, body.statusVariableId)}${body.dataVariableId ? ` + ${varName(ctx, body.dataVariableId)}` : ""}${body.errorVariableId ? ` + ${varName(ctx, body.errorVariableId)}` : ""}`;
     case "back":
       return "previous screen";
     case "terminate":
@@ -547,6 +550,41 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
           <input type="number" min={1} max={60000} className="studio-input h-7" aria-label="Milliseconds" value={body.ms} onChange={(e) => e.target.value !== "" && onChange({ ...body, ms: Math.min(60000, Math.max(1, Math.round(Number(e.target.value)))) })} />
         </Field>
       );
+    case "setAsync": {
+      const strings = ctx.variables.filter((v) => v.type === "string");
+      const jsons = ctx.variables.filter((v) => v.type === "json");
+      return (
+        <div className="grid gap-3">
+          <Field label="Phase">
+            <SimpleSelect label="Async phase" value={body.op} options={[{ value: "start", label: "Loading" }, { value: "success", label: "Data ready" }, { value: "failure", label: "Failed" }]} onValueChange={(op) => onChange({ ...body, op: op as typeof body.op })} />
+          </Field>
+          <Field label="Status variable (text)">
+            <SimpleSelect label="Status variable" value={body.statusVariableId} options={strings.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(statusVariableId) => onChange({ ...body, statusVariableId })} />
+          </Field>
+          {body.op !== "failure" && (
+            <Field label="Data variable (JSON)">
+              <SimpleSelect label="Async data variable" value={body.dataVariableId} options={jsons.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(dataVariableId) => onChange({ ...body, dataVariableId })} />
+            </Field>
+          )}
+          {body.op === "success" && (
+            <Field label="Data (JSON text)">
+              <OperandEditor label="Async data" value={body.data ?? { type: "value", value: "null" }} scope={scope} onChange={(data) => onChange({ ...body, data })} />
+            </Field>
+          )}
+          {body.op === "failure" && (
+            <>
+              <Field label="Error variable (text)">
+                <SimpleSelect label="Async error variable" value={body.errorVariableId} options={strings.map((v) => ({ value: v.id, label: v.name }))} onValueChange={(errorVariableId) => onChange({ ...body, errorVariableId })} />
+              </Field>
+              <Field label="Error message">
+                <OperandEditor label="Error message" value={body.message ?? { type: "value", value: "" }} scope={scope} onChange={(message) => onChange({ ...body, message })} />
+              </Field>
+            </>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Drives an AsyncBuilder: loading shows its spinner, data shows the child, failure shows the error text.</p>
+        </div>
+      );
+    }
     case "log":
       return (
         <Field label="Message">

@@ -24,7 +24,7 @@ export type RuleTarget = {
 };
 
 /** Controls whose values are not plain data: actions (use a flow / the If block), variable bindings, sample rows, imported images. */
-const NO_RULE_KINDS: ReadonlySet<string> = new Set(["action", "variable", "dataset", "asset"]);
+const NO_RULE_KINDS: ReadonlySet<string> = new Set(["action", "variable", "stateVariable", "dataset", "asset"]);
 export const controlTakesRules = (control: PropertyControl): boolean => !NO_RULE_KINDS.has(control.kind);
 
 export const RULE_SIDES = ["top", "right", "bottom", "left"] as const;

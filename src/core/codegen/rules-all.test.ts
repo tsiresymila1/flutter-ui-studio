@@ -205,7 +205,7 @@ describe("conditional values on every property of every widget (generic over the
       else expect(controlTakesRules(c.control), `${c.type}.${c.path}`).toBe(true);
     }
     const left = new Set(cases.filter((c) => !controlTakesRules(c.control)).map((c) => c.control.kind));
-    expect([...left].sort()).toEqual(["action", "asset", "dataset", "variable"].filter((k) => left.has(k as never)).sort());
+    expect([...left].sort()).toEqual(["action", "asset", "dataset", "stateVariable", "variable"].filter((k) => left.has(k as never)).sort());
   });
 
   /** Every optional property of the node set to its initial value (what turning each one on in the inspector does): the "fully set" widget. */

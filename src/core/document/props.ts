@@ -298,6 +298,13 @@ export const wrapPropsSchema = z.strictObject({
   runSpacing: nonNegative,
 });
 
+export const asyncBuilderPropsSchema = z.strictObject({
+  statusVariableId: z.string(),
+  dataVariableId: z.string(),
+  errorVariableId: z.string().min(1).optional(),
+  loadingText: z.string().max(120),
+  errorText: z.string().max(120),
+});
 export const listViewPropsSchema = z.strictObject({
   scrollDirection: scrollDirectionSchema,
   padding: edgeInsetsSchema.optional(),
@@ -376,6 +383,7 @@ export const propsSchemas = {
   Opacity: opacityPropsSchema,
   AspectRatio: aspectRatioPropsSchema,
   Wrap: wrapPropsSchema,
+  AsyncBuilder: asyncBuilderPropsSchema,
   ListView: listViewPropsSchema,
   SingleChildScrollView: singleChildScrollViewPropsSchema,
   GridView: gridViewPropsSchema,

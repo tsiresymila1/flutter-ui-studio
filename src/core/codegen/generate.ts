@@ -7,6 +7,8 @@ import {
   OUT_PLACEHOLDER_PATTERN,
   STATE_PLACEHOLDER_PATTERN,
   getVariable,
+  actionVariableUses,
+  nodeVariableUses,
   guardsOf,
   conditionVariableIds,
   flowIsAsync,
@@ -212,6 +214,8 @@ type Ctx = {
   actionFiles: Set<string>;
   /** The file reads or writes state: it imports Riverpod and its widget is a `ConsumerWidget` (`ref` is in scope). */
   usesState: boolean;
+  /** Variable ids already watched in this file: their auto-disposed provider stays alive without a dummy listener. */
+  watchedVariables: Set<string>;
   /** State files the file being generated imports. */
   stateFiles: Set<string>;
   /** Component id → its state file. */
@@ -291,7 +295,10 @@ function actionsPathOf(home: FunctionHome | undefined, ctx: Ctx): string {
   const feature = home?.type === "feature" ? ctx.features.get(home.screenId) : undefined;
   return feature ? featureActionsPath(feature) : SHARED_ACTIONS_PATH;
 }
-const readState = (v: StateVariable, mode: "watch" | "read"): string => `ref.${mode}(${providerRef(v)})`;
+const readState = (v: StateVariable, mode: "watch" | "read", ctx?: Ctx): string => {
+  if (mode === "watch") ctx?.watchedVariables.add(v.id);
+  return `ref.${mode}(${providerRef(v)})`;
+};
 const writeState = (v: StateVariable, valueExpr: string): string => `ref.read(${providerRef(v)}.notifier).set(${valueExpr})`;
 
 function buildTokenNames(doc: ProjectDocument): TokenNames {
@@ -989,7 +996,7 @@ function flowOperand(g: FlowGen, op: Operand, outputs: ReadonlyMap<string, FlowT
         diagnose(g.ctx, "error", "codegen/flow-json", `"${v.name}" is a JSON variable and cannot be used as a value; use Get from JSON.`, g.nodeId);
         return { expr: "''", type: "string" };
       }
-      return v ? { expr: readState(v, g.ctx.readMode), type: v.type as FlowType } : { expr: "''", type: "string" };
+      return v ? { expr: readState(v, g.ctx.readMode, g.ctx), type: v.type as FlowType } : { expr: "''", type: "string" };
     }
     case "event":
       return eventOperand(g) ?? { expr: "''", type: "string" };
@@ -1144,6 +1151,23 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
       case "log": {
         g.ctx.flowImports.add("import 'package:flutter/foundation.dart';");
         emit(`debugPrint(${asText(flowOperand(g, step.message, scope))});`);
+        break;
+      }
+      case "setAsync": {
+        const status = getVariable(g.ctx.doc, step.statusVariableId);
+        const data = step.dataVariableId ? getVariable(g.ctx.doc, step.dataVariableId) : undefined;
+        const error = step.errorVariableId ? getVariable(g.ctx.doc, step.errorVariableId) : undefined;
+        const phase = step.op === "start" ? "loading" : step.op === "success" ? "data" : "error";
+        if (status) emit(`${writeState(status, printExpr(dartString(phase), 0, 0))};`);
+        if (step.op === "success" && data) {
+          g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+          const value = step.data ? asText(flowOperand(g, step.data, scope)) : "null";
+          emit(`${writeState(data, `jsonDecode(${value})`)};`);
+        }
+        if (step.op === "failure" && error) {
+          const message = step.message ? asText(flowOperand(g, step.message, scope)) : "''";
+          emit(`${writeState(error, message)};`);
+        }
         break;
       }
       case "repeat": {
@@ -1557,7 +1581,7 @@ function itemString(text: string, ctx: Ctx, nodeId: string, encode = false): Dar
     if (m[1] !== undefined && m[2] === undefined) {
       // `{{state.name}}`: the variable's current value (rebuilds the widget when it changes).
       const variable = claimVariable(ctx, variablesOf(ctx.doc).find((v) => v.name === m[1]), `{{state.${m[1]}}}`, nodeId);
-      out += variable ? (encode ? `\${Uri.encodeComponent(${readState(variable, ctx.readMode)}.toString())}` : `\${${readState(variable, ctx.readMode)}}`) : literal(m[0]);
+      out += variable ? (encode ? `\${Uri.encodeComponent(${readState(variable, ctx.readMode, ctx)}.toString())}` : `\${${readState(variable, ctx.readMode, ctx)}}`) : literal(m[0]);
       last = (m.index ?? 0) + m[0].length;
       continue;
     }
@@ -1609,7 +1633,7 @@ function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): { args: DartArg
     rows = `rows${ctx.dataDecls.length + ctx.rowDepth + 1}`;
     ctx.dataDecls.push(""); // keeps the numbering of the next list unique
     const keys = `const {${data.fields.map((f) => `'${f}': ${printExpr(dartString(source.keys?.[f] ?? f), 0, 0)}`).join(", ")}}`;
-    const init = `final ${rows} = jsonRows(${readState(sourceVar, "watch")}, ${printExpr(dartString(source.path ?? ""), 0, 0)}, ${keys});`;
+    const init = `final ${rows} = jsonRows(${readState(sourceVar, "watch", ctx)}, ${printExpr(dartString(source.path ?? ""), 0, 0)}, ${keys});`;
     wrap = (list) => raw(`Consumer(builder: (context, ref, _) {\n${init}\nreturn ${printExpr(list, 0, 0)};\n})`);
   } else rows = declareRows(data, ctx);
   const outer = ctx.rowScope;
@@ -2019,13 +2043,13 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const field = call(variable || rules ? "TextFormField" : "TextField", args);
       if (!variable) return field;
       requireSyncedText(ctx);
-      return call("SyncedText", [named("value", raw(readState(variable, "watch"))), named("builder", raw(`(controller) => ${printExpr(field, 0, 0)}`))]);
+      return call("SyncedText", [named("value", raw(readState(variable, "watch", ctx))), named("builder", raw(`(controller) => ${printExpr(field, 0, 0)}`))]);
     }
     case "Checkbox": {
       const p = node.props;
       const variable = bound(p.valueVariable);
       const args: DartArg[] = variable
-        ? [named("value", raw(readState(variable, "watch"))), named("onChanged", handler("enabled", p.enabled, boundHandler("onChanged", p.onChanged, "bool? value", writeState(variable, "value ?? false"))))]
+        ? [named("value", raw(readState(variable, "watch", ctx))), named("onChanged", handler("enabled", p.enabled, boundHandler("onChanged", p.onChanged, "bool? value", writeState(variable, "value ?? false"))))]
         : [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Checkbox", args);
@@ -2034,7 +2058,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const p = node.props;
       const variable = bound(p.valueVariable);
       const args: DartArg[] = variable
-        ? [named("value", raw(readState(variable, "watch"))), named("onChanged", handler("enabled", p.enabled, boundHandler("onChanged", p.onChanged, "bool? value", writeState(variable, "value"))))]
+        ? [named("value", raw(readState(variable, "watch", ctx))), named("onChanged", handler("enabled", p.enabled, boundHandler("onChanged", p.onChanged, "bool? value", writeState(variable, "value"))))]
         : [named("value", raw(flag("value", p.value))), named("onChanged", handler("enabled", p.enabled, act("onChanged", p.onChanged, "bool? value", "(value) {}")))];
       if (p.activeColor) args.push(named("activeTrackColor", v("activeColor", () => colorExpr(p.activeColor as ColorValue, ctx, node.id))));
       return call("Switch", args);
@@ -2063,7 +2087,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
         diagnose(ctx, "warning", "codegen/state-range", `"${variable.name}" starts at ${variable.initial}, outside the slider's ${p.min}..${p.max}; the slider shows it clamped.`, node.id);
       }
       const range = (key: "min" | "max", value: number) => printExpr(v(key, () => dartNumber(value)), 0, 0);
-      const args: DartArg[] = [named("value", variable ? raw(`${readState(variable, "watch")}.clamp(${range("min", p.min)}, ${range("max", p.max)}).toDouble()`) : v("value", () => dartNumber(p.value)))];
+      const args: DartArg[] = [named("value", variable ? raw(`${readState(variable, "watch", ctx)}.clamp(${range("min", p.min)}, ${range("max", p.max)}).toDouble()`) : v("value", () => dartNumber(p.value)))];
       args.push(named("onChanged", handler("enabled", p.enabled, variable ? boundHandler("onChanged", p.onChanged, "double value", writeState(variable, "value")) : act("onChanged", p.onChanged, "double value", "(value) {}"))));
       if (p.min !== 0) args.push(named("min", v("min", () => dartNumber(p.min))));
       if (p.max !== 1) args.push(named("max", v("max", () => dartNumber(p.max))));
@@ -2086,7 +2110,7 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
         diagnose(ctx, "warning", "codegen/state-range", `"${variable.name}" starts at ${variable.initial}, which is not an option of this RadioGroup (0..${p.options.length - 1}); no option is selected.`, node.id);
       }
       const args: DartArg[] = [
-        named("groupValue", variable ? raw(`${optionList}.elementAtOrNull(${readState(variable, "watch")})`) : dartString(p.options[p.selected])),
+        named("groupValue", variable ? raw(`${optionList}.elementAtOrNull(${readState(variable, "watch", ctx)})`) : dartString(p.options[p.selected])),
         named("onChanged", raw(variable ? boundHandler("onChanged", p.onChanged, "String? value", `if (value != null) ${writeState(variable, `${optionList}.indexOf(value)`)}`) : act("onChanged", p.onChanged, "String? value", "(value) {}"))),
         named("child", call("Column", [named("children", list(tiles))])),
       ];
@@ -2117,6 +2141,22 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (p.runSpacing > 0 || isBound("runSpacing")) args.push(named("runSpacing", v("runSpacing", () => dartNumber(p.runSpacing))));
       args.push(...childrenArg(node, ctx));
       return call("Wrap", args);
+    }
+    case "AsyncBuilder": {
+      const p = node.props;
+      const status = getVariable(ctx.doc, p.statusVariableId);
+      if (!status) diagnose(ctx, "warning", "codegen/missing-variable", "Async builder has no status variable; it shows its data child until one is chosen.", node.id);
+      if (status) ctx.usesState = true;
+      const test = status ? `ref.watch(${providerRef(status)})` : "''";
+      const loadingChild = call("Column", [
+        named("mainAxisSize", raw("MainAxisSize.min")),
+        named("children", raw(`[const CircularProgressIndicator(), const SizedBox(height: 8), Text(${printExpr(dartString(p.loadingText), 0, 0)})]`)),
+      ]);
+      const loading = call("Center", [named("child", loadingChild)]);
+      const error = call("Text", [positional(dartString(p.errorText))]);
+      const data = node.children[0] ? genNode(node.children[0], ctx) : call("SizedBox.shrink");
+      const dataCode = data.kind === "ternary" ? `(${printExpr(data, 0, 0)})` : printExpr(data, 0, 0);
+      return raw(`${test} == 'loading' ? ${printExpr(loading, 0, 0)} : ${test} == 'error' ? ${printExpr(error, 0, 0)} : ${dataCode}`);
     }
     case "ListView": {
       const p = node.props;
@@ -2487,6 +2527,7 @@ function beginFile(ctx: Ctx, owner: { screenId?: string; componentId?: string },
   ctx.flowNames = new Set();
   ctx.readMode = "watch";
   ctx.usesState = false;
+  ctx.watchedVariables = new Set();
   ctx.stateFiles = new Set();
   ctx.usesComponentScope = false;
 }
@@ -2682,6 +2723,20 @@ function genDrawer(screen: ScreenDocument, drawer: NonNullable<NonNullable<Scree
 /** Widgets a `RefreshIndicator` can react to when they are the screen body. */
 const SCROLLABLE_ROOTS: ReadonlySet<string> = new Set(["ListView", "SingleChildScrollView"]);
 
+/** Variable ids referenced anywhere on a screen (widget bindings, flows, chrome). */
+function usedVariableIdsInScreen(screen: ScreenDocument): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: WidgetNode) => {
+    for (const use of nodeVariableUses(n)) out.add(use.variableId);
+    for (const child of n.children ?? []) walk(child);
+  };
+  walk(screen.root);
+  for (const value of Object.values(screen.scaffold ?? {})) {
+    if (value && typeof value === "object") for (const use of actionVariableUses(value)) out.add(use.variableId);
+  }
+  return out;
+}
+
 function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx): ExportFile {
   const path = ctx.screenPaths.get(screen.id) ?? screenPath("screen", className);
   beginFile(ctx, { screenId: screen.id }, path);
@@ -2858,8 +2913,13 @@ function generateScreenFile(screen: ScreenDocument, className: string, ctx: Ctx)
     "  @override",
     `  Widget build(BuildContext context${ctx.usesState && !stateful ? ", WidgetRef ref" : ""}) {`,
     ...aliases,
-    // A screen's variables are auto-disposed providers: without a listener a value written by a field or a flow (`ref.read`) would be dropped at once.
-    ...(ctx.usesState ? variablesOf(ctx.doc).filter((v) => v.scope.type === "screen" && v.scope.screenId === screen.id).map((v) => `    ref.listen(${providerRef(v)}, (previous, next) {});`) : []),
+    // Only screen variables that flows write with `ref.read` need a listener: a widget binding already calls `ref.watch` and keeps the provider alive.
+    ...(() => {
+      if (!ctx.usesState) return [];
+      const used = usedVariableIdsInScreen(screen);
+      const needed = variablesOf(ctx.doc).filter((v) => v.scope.type === "screen" && v.scope.screenId === screen.id && used.has(v.id) && !ctx.watchedVariables.has(v.id));
+      return needed.length > 0 ? ["    // Keep flow-written screen variables alive while this screen is mounted.", ...needed.map((v) => `    ref.listen(${providerRef(v)}, (previous, next) {});`)] : [];
+    })(),
     `    return ${returnExpr};`,
     "  }",
     ...flowMethodLines(ctx),
@@ -3387,6 +3447,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     assetsUsed: new Set(),
     actionFiles: new Set(),
     usesState: false,
+    watchedVariables: new Set(),
     stateFiles: new Set(),
     componentStates,
     usesComponentScope: false,

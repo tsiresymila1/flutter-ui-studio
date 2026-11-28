@@ -124,6 +124,7 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
     if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
     if (value.type === "setMany" && Array.isArray(value.changes)) for (const change of value.changes) actionVariableUses({ ...(isRecord(change) ? change : {}), type: "update" }, out);
+    if (value.type === "setAsync") for (const key of ["statusVariableId", "dataVariableId", "errorVariableId"]) if (typeof value[key] === "string") out.push(key === "dataVariableId" ? { kind: "json", variableId: value[key] as string } : { kind: "set", variableId: value[key] as string, value: "" });
     if (value.type === "forEach") {
       for (const key of ["listVariableId", "itemVariableId"]) if (typeof value[key] === "string") out.push({ kind: "json", variableId: value[key] as string });
       if (typeof value.indexVariableId === "string") out.push({ kind: "update", variableId: value.indexVariableId });

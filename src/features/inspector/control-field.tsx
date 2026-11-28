@@ -59,6 +59,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 /** Renders the editor for one value according to its descriptor `control`. Recursive for `object` / `list`. */
 export function ControlField({ id, label, control, value, theme, onCommit, path, rulePath }: ControlFieldProps): ReactNode {
+  const allVariables = useVisibleVariables();
   switch (control.kind) {
     case "text":
       return <TextControl id={id} label={label} value={String(value ?? "")} onCommit={onCommit} multiline={control.multiline} />;
@@ -115,6 +116,10 @@ export function ControlField({ id, label, control, value, theme, onCommit, path,
       return <ActionControl id={id} label={label} allow={control.allow} value={isObj(value) ? (value as Action) : undefined} onCommit={onCommit} path={path} />;
     case "variable":
       return <VariableControl id={id} label={label} value={typeof value === "string" ? value : undefined} onCommit={onCommit} />;
+    case "stateVariable": {
+      const options = allVariables.filter((v) => !control.type || v.type === control.type);
+      return <SimpleSelect id={id} label={label} value={typeof value === "string" ? value : undefined} placeholder="Choose a variable…" options={options.map((v) => ({ value: v.id, label: `${v.name} (${v.type})` }))} onValueChange={(v) => onCommit(v)} />;
+    }
     case "textStyleToken":
       return (
         <SimpleSelect

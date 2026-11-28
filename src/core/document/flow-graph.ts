@@ -74,6 +74,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.variableId ? { type: "setMany", changes: [{ variableId: ctx.variableId, op: "reset" }] } : null;
     case "log":
       return { type: "log", message: { type: "value", value: "Hello from the flow" } };
+    case "setAsync":
+      return ctx.variableId && ctx.jsonVariableId
+        ? { type: "setAsync", op: "start", statusVariableId: ctx.variableId, dataVariableId: ctx.jsonVariableId }
+        : null;
     case "repeat":
       return { type: "repeat", count: { type: "value", value: 3 } };
     case "while":

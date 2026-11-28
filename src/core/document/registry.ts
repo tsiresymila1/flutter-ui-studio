@@ -32,6 +32,8 @@ export type PropertyControl =
   | { kind: "action"; allow: "any" | "call" }
   /** Two-way binding to a state variable of the widget's type (stored as the variable id). Not a component parameter. */
   | { kind: "variable" }
+  /** Picks a state variable by id, optionally of one type (a reference, not a binding). */
+  | { kind: "stateVariable"; type?: import("./state").StateVariableType }
   | { kind: "textStyleToken" }
   /** A plain object whose fields are all required (border side, gradient, shadow…). Committed as a whole. */
   | { kind: "object"; fields: ObjectField[] }
@@ -768,6 +770,24 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
       { path: "runSpacing", label: "Run spacing", group: "layout", control: num(0) },
     ],
     codegenKey: "Wrap",
+  },
+  AsyncBuilder: {
+    type: "AsyncBuilder",
+    displayName: "Async builder",
+    category: "layout",
+    description: "Shows a spinner while loading, the child with data, or an error message. Driven by a Set async state flow block.",
+    icon: "sync",
+    propsSchema: propsSchemas.AsyncBuilder,
+    defaultProps: () => ({ statusVariableId: "", dataVariableId: "", loadingText: "Loading…", errorText: "Something went wrong" }),
+    childRule: "single",
+    properties: [
+      { path: "statusVariableId", label: "Status variable (text)", group: "behavior", control: { kind: "stateVariable", type: "string" } },
+      { path: "dataVariableId", label: "Data variable (JSON)", group: "behavior", control: { kind: "stateVariable", type: "json" } },
+      { path: "errorVariableId", label: "Error variable (text)", group: "behavior", control: { kind: "stateVariable", type: "string" }, optional: true },
+      { path: "loadingText", label: "Loading text", group: "text", control: { kind: "text" } },
+      { path: "errorText", label: "Error text", group: "text", control: { kind: "text" } },
+    ],
+    codegenKey: "AsyncBuilder",
   },
   ListView: {
     type: "ListView",

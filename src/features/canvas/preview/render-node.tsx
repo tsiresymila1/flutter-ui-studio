@@ -1004,6 +1004,17 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         </div>
       );
 
+    case "AsyncBuilder": {
+      const statusName = ctx.variables?.find((v) => v.id === node.props.statusVariableId)?.name ?? "status";
+      return (
+        <div key={node.id} {...attrs} title="Async builder: loading / data / error" style={{ ...BASE, ...hidden, display: "grid", gap: 4, padding: 8, minHeight: 72, border: "1px dashed var(--studio-accent)", borderRadius: 6, fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
+          <span style={{ color: "var(--studio-accent)", fontWeight: 600 }}>Async builder · {statusName}</span>
+          <span style={{ opacity: 0.8 }}>{String(node.props.loadingText)} → {String(node.props.errorText)}</span>
+          {node.children[0] && renderNode(node.children[0], { boundedW: false, boundedH: false }, ctx)}
+        </div>
+      );
+    }
+
     case "Unsupported":
       return (
         <div

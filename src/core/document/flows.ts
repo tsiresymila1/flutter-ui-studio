@@ -471,6 +471,30 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         operandType(doc, step.message, scope, ctx, errors);
         break;
       }
+      case "setAsync": {
+        const status = getVariable(doc, step.statusVariableId);
+        if (!status) fail("the status variable does not exist");
+        else if (status.type !== "string") fail(`the status variable must be text, but "${status.name}" is ${status.type}`);
+        if (step.dataVariableId) {
+          const v = getVariable(doc, step.dataVariableId);
+          if (!v) fail("the data variable does not exist");
+          else if (v.type !== "json") fail(`"${v.name}" is ${v.type}: async data needs a JSON variable`);
+        } else if (step.op === "success") fail("success needs a JSON data variable");
+        if (step.errorVariableId) {
+          const v = getVariable(doc, step.errorVariableId);
+          if (!v) fail("the error variable does not exist");
+          else if (v.type !== "string") fail(`"${v.name}" is ${v.type}: the error needs a text variable`);
+        } else if (step.op === "failure") fail("failure needs a text error variable");
+        if (step.data) {
+          const t = operandType(doc, step.data, scope, ctx, errors);
+          if (t && t !== "string") fail("async data must be JSON text");
+        }
+        if (step.message) {
+          const t = operandType(doc, step.message, scope, ctx, errors);
+          if (t && t !== "string") fail("the error message must be text");
+        }
+        break;
+      }
       case "repeat": {
         const t = operandType(doc, step.count, scope, ctx, errors);
         if (t && !numeric(t)) fail(`repeat needs a number, but the count is a ${t}`);
