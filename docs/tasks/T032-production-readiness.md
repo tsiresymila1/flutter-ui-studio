@@ -27,4 +27,4 @@ Close the gap between the feature-rich editor and a production-ready tool: relia
 - `typecheck`, `lint` and the full Vitest suite pass.
 
 ## Not included
-A full Dart LSP (completion from the analyser) still needs a persistent analyzer server; the editor keeps local prop-aware completion plus analyzer diagnostics in the code panel.
+Dart LSP completion, hover and go-to-definition are now wired into the generated-code panel through a local analysis server. The body editors (function/custom widget) still use the prop-aware local completion; they do not run the LSP on every keystroke.

@@ -51,7 +51,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (session === null) {
     return (
-      <div className="grid h-screen place-items-center text-xs text-[var(--studio-muted)]" role="status">
+      <div className="grid h-dvh place-items-center text-xs text-[var(--studio-muted)]" role="status">
         Loading…
       </div>
     );
@@ -71,7 +71,7 @@ function LoginPage({ configured, error }: { configured: boolean; error: string |
     };
   }, []);
   return (
-    <main className="grid min-h-screen place-items-center px-6 py-10" aria-labelledby="login-title">
+    <main className="grid min-h-dvh place-items-center px-6 py-10" aria-labelledby="login-title">
       <div className="grid w-full max-w-[22rem] gap-6">
         <header className="grid justify-items-center gap-3 text-center">
           <Logo size={48} />

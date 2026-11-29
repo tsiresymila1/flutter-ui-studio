@@ -139,7 +139,7 @@ function EditorShellInner() {
 
   if (!ready) {
     return (
-      <div className="grid h-screen place-items-center text-xs text-[var(--studio-muted)]" role="status">
+      <div className="grid h-dvh place-items-center text-xs text-[var(--studio-muted)]" role="status">
         Loading project…
       </div>
     );
@@ -147,7 +147,7 @@ function EditorShellInner() {
 
   return (
     <EditorDndProvider>
-      <div className="flex h-screen flex-col">
+      <div className="flex h-dvh flex-col">
         <Toolbar
           onOpenProjects={() => setProjectsOpen(true)}
           panels={{ left: leftOpen, right: rightOpen, toggleLeft: () => toggle(leftRef), toggleRight: () => toggle(rightRef) }}

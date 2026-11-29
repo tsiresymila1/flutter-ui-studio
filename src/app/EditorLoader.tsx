@@ -7,7 +7,7 @@ import { AuthGate } from "@/features/github/AuthGate";
 const EditorShell = dynamic(() => import("@/features/editor/EditorShell").then((m) => m.EditorShell), {
   ssr: false,
   loading: () => (
-    <div className="grid h-screen place-items-center text-xs text-[var(--studio-muted)]" role="status">
+    <div className="grid h-dvh place-items-center text-xs text-[var(--studio-muted)]" role="status">
       Loading editor…
     </div>
   ),

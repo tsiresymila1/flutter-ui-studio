@@ -239,7 +239,7 @@ export class EditorErrorBoundary extends Component<{ children: ReactNode }, { er
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="grid h-screen place-items-center p-6" role="alert">
+      <div className="grid h-dvh place-items-center p-6" role="alert">
         <div className="grid max-w-md gap-3 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-5 text-center">
           <h2 className="text-sm font-semibold">The editor hit an unexpected error</h2>
           <p className="text-xs text-[var(--studio-muted)]">

@@ -6,6 +6,7 @@ import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, X } from "luci
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Monaco, OnMount } from "@monaco-editor/react";
 import type { AnalysisDiagnostic } from "@/server/dart-analyzer";
+import type { LspResult } from "@/server/dart-lsp";
 import { locateNodeInProject } from "@/core/document";
 import { selectActiveScreen, selectDoc, useEditorStore } from "@/features/editor/store";
 import { basename, downloadTextFile } from "@/shared/download";
@@ -25,8 +26,12 @@ function CodeView({ path, content, files }: { path: string; content: string; fil
   const [failed, setFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [markers, setMarkers] = useState<AnalysisDiagnostic[]>([]);
+  const disposables = useRef<{ dispose(): void }[]>([]);
+  useEffect(() => { filesRef.current = files; }, [files]);
+  useEffect(() => () => { for (const d of disposables.current) d.dispose(); disposables.current = []; }, []);
   const monacoRef = useRef<Monaco | null>(null);
   const modelRef = useRef<ReturnType<ReturnType<Monaco["editor"]["getModel"]> | null> | null>(null);
+  const filesRef = useRef(files);
   const applyMarkers = (monaco: Monaco, model: NonNullable<ReturnType<Monaco["editor"]["getModel"]>>, list: AnalysisDiagnostic[]) => {
     monaco.editor.setModelMarkers(model, "flutter-analyze", list.map((d) => ({
       message: d.message,
@@ -64,7 +69,60 @@ function CodeView({ path, content, files }: { path: string; content: string; fil
     if (model) {
       modelRef.current = model;
       applyMarkers(monaco, model, markers);
-    }
+        const askLsp = async (action: "completion" | "hover" | "signature" | "definition", position: { lineNumber: number; column: number }): Promise<LspResult> => {
+          try {
+            const response = await fetch("/api/lsp", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action, files: filesRef.current.map((f) => ({ path: f.path, content: f.content })), path, line: position.lineNumber - 1, character: position.column - 1 }),
+            });
+            return response.ok ? ((await response.json()) as LspResult) : {};
+          } catch {
+            return {};
+          }
+        };
+        const kinds = [
+          monaco.languages.CompletionItemKind.Text, monaco.languages.CompletionItemKind.Method, monaco.languages.CompletionItemKind.Function,
+          monaco.languages.CompletionItemKind.Constructor, monaco.languages.CompletionItemKind.Field, monaco.languages.CompletionItemKind.Variable,
+          monaco.languages.CompletionItemKind.Class, monaco.languages.CompletionItemKind.Interface, monaco.languages.CompletionItemKind.Module,
+          monaco.languages.CompletionItemKind.Property, monaco.languages.CompletionItemKind.Unit, monaco.languages.CompletionItemKind.Value,
+          monaco.languages.CompletionItemKind.Enum, monaco.languages.CompletionItemKind.Keyword, monaco.languages.CompletionItemKind.Snippet,
+        ];
+        type LspModel = NonNullable<ReturnType<Monaco["editor"]["getModel"]>>;
+        type LspPos = Parameters<LspModel["getWordUntilPosition"]>[0];
+        const completionProvider: Monaco["languages"]["CompletionItemProvider"] = {
+          provideCompletionItems: async (m: LspModel, position: LspPos) => {
+            if (m !== model) return null;
+            const result = await askLsp("completion", position);
+            const word = m.getWordUntilPosition(position);
+            const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
+            return { suggestions: (result.items ?? []).map((item) => ({
+              label: item.label,
+              detail: item.detail,
+              insertText: item.insertText ?? item.label,
+              kind: item.kind ? (kinds[Number(item.kind) - 1] ?? monaco.languages.CompletionItemKind.Text) : monaco.languages.CompletionItemKind.Text,
+              range,
+            })) };
+          },
+        };
+        disposables.current.push(monaco.languages.registerCompletionItemProvider("dart", completionProvider));
+        const hoverProvider: Monaco["languages"]["HoverProvider"] = {
+          provideHover: async (m: LspModel, position: LspPos) => {
+            if (m !== model) return null;
+            const result = await askLsp("hover", position);
+            return result.hover ? { contents: [{ value: result.hover }] } : null;
+          },
+        };
+        disposables.current.push(monaco.languages.registerHoverProvider("dart", hoverProvider));
+        const definitionProvider: Monaco["languages"]["DefinitionProvider"] = {
+          provideDefinition: async (m: LspModel, position: LspPos) => {
+            if (m !== model) return null;
+            const result = await askLsp("definition", position);
+            const at = result.locations?.find((loc) => loc.path === path || path.endsWith(loc.path));
+            return at ? { uri: m.uri, range: { startLineNumber: at.line, endLineNumber: at.line, startColumn: at.character, endColumn: at.character + 1 } } : null;
+          },
+        };
+        disposables.current.push(monaco.languages.registerDefinitionProvider("dart", definitionProvider));    }
   };
   // Monaco loads from a CDN; if it never arrives (offline), fall back to a plain read-only view.
   useEffect(() => {
