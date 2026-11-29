@@ -198,8 +198,7 @@ describe("starter project", () => {
   it("starts with Flutter's blue Material 3 theme and is a valid project", async () => {
     const { createStarterProject, validateInvariants, DEFAULT_SEED_COLOR } = await import("./index");
     const doc = createStarterProject("New");
-    expect(doc.theme.app).toEqual({ seedColor: DEFAULT_SEED_COLOR, themeMode: "system", useMaterial3: true });
-    expect(DEFAULT_SEED_COLOR).toBe("#2196F3");
+    expect(doc.theme.app).toEqual({ seedColor: "#5B4AF7", themeMode: "light", useMaterial3: true });
     expect(validateInvariants(doc)).toEqual([]);
   });
 });

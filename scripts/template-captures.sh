@@ -6,8 +6,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${1:-${TMPDIR:-/tmp}/studio_template_captures}"
 OUT="${2:-$ROOT/exports/template-captures-real}"
 CHROME="${CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
-SHOT="python3 $ROOT/scripts/chrome-shot.py"
-export CHROME_SHOT_TIMEOUT="${CHROME_SHOT_TIMEOUT:-90}"
 
 rm -rf "$WORK"
 mkdir -p "$WORK" "$OUT"
@@ -28,19 +26,28 @@ for i in "${!KINDS[@]}"; do
   fi
   python3 -m http.server --directory "$app/build/web" "$PORT" >/dev/null 2>&1 & server=$!
   sleep 2
-  capture() {
-    $SHOT "$CHROME" --headless=new --disable-gpu --no-sandbox --hide-scrollbars \
-      --user-data-dir="$WORK/chrome-$kind-$2" --window-size=393,852 --virtual-time-budget="$1" \
-      --screenshot="$OUT/$kind.png" "http://127.0.0.1:$PORT/" >/dev/null 2>&1
-  }
-  capture 30000 1
-  mean=$(identify -format '%[fx:mean]' "$OUT/$kind.png" 2>/dev/null || echo 1)
-  if awk -v m="$mean" 'BEGIN { exit !(m > 0.9) }'; then
-    echo "$kind: blank frame, retrying"
-    capture 60000 2
-  fi
+  for attempt in 1 2; do
+    budget=$((attempt * 30000))
+    CHROME_SHOT_TIMEOUT=120 python3 "$ROOT/scripts/chrome-shot.py" "$CHROME" --headless=new --disable-gpu --no-sandbox \
+      --hide-scrollbars --user-data-dir="$WORK/profile-$kind-$attempt" --window-size=500,939 \
+      --virtual-time-budget="$budget" --screenshot="$OUT/$kind.png" "http://127.0.0.1:$PORT/" >/dev/null 2>&1
+    mean=$(identify -format '%[standard-deviation]' "$OUT/$kind.png" 2>/dev/null || echo 0)
+    if awk -v m="$mean" 'BEGIN { exit !(m < 0.02) }'; then
+      echo "$kind: retry $attempt (blank frame)"
+    else
+      break
+    fi
+  done
   kill "$server" 2>/dev/null
-  identify -format '%wx%h (mean %[fx:mean])\n' "$OUT/$kind.png" 2>/dev/null || echo "$kind: capture failed"
+  if [ -f "$OUT/$kind.png" ]; then
+    mean=$(identify -format '%[fx:mean]' "$OUT/$kind.png" 2>/dev/null || echo 0)
+    bg='#F6F7FB'
+    if awk -v m="$mean" 'BEGIN { exit !(m < 0.5) }'; then bg='#111827'; fi
+    magick "$OUT/$kind.png" -crop 500x852+0+0 +repage -resize 393x669 \
+      -background "$bg" -gravity center -extent 393x852 "$OUT/$kind.final.png" 2>/dev/null
+    mv "$OUT/$kind.final.png" "$OUT/$kind.png"
+  fi
+  identify -format '%wx%h (std %[standard-deviation])\n' "$OUT/$kind.png" 2>/dev/null || echo "$kind: capture failed"
   PORT=$((PORT + 1))
 done
 
