@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { addScreen, insertNode } from "@/core/commands";
 import { aiSpecToNodes, parseAiScreen, type AiScreenSpec } from "@/core/document";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
+import { SimpleSelect } from "@/components/ui/select";
 
 type Mode = "generate" | "explain";
 type Status = { provider: string; model: string; hasKey: boolean } | null;
+type McpTool = { name: string; description?: string };
 
 function projectContext(doc: ReturnType<typeof selectDoc>): string {
   const screens = doc.screens.map((s) => {
@@ -37,6 +39,11 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
   const [busy, setBusy] = useState(false);
   const [spec, setSpec] = useState<AiScreenSpec | null>(null);
   const [status, setStatus] = useState<Status>(null);
+  const [mcpTools, setMcpTools] = useState<McpTool[]>([]);
+  const [mcpConfigured, setMcpConfigured] = useState(false);
+  const [mcpTool, setMcpTool] = useState("");
+  const [mcpArgs, setMcpArgs] = useState("{}");
+  const [mcpResult, setMcpResult] = useState("");
 
   useEffect(() => {
     const el = ref.current;
@@ -47,7 +54,13 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
   useEffect(() => {
     if (!open) return;
     void fetch("/api/ai").then((r) => (r.ok ? r.json() : null)).then((s: Status) => s && setStatus(s)).catch(() => undefined);
-  }, [open]);
+    void fetch("/api/mcp").then((r) => (r.ok ? r.json() : null)).then((s: { configured?: boolean; tools?: McpTool[] } | null) => {
+      if (!s) return;
+      setMcpConfigured(Boolean(s.configured));
+      setMcpTools(s.tools ?? []);
+      if (s.tools?.length && !mcpTool) setMcpTool(s.tools[0].name);
+    }).catch(() => undefined);
+  }, [open, mcpTool]);
   if (!open) return null;
 
   const send = async () => {
@@ -114,6 +127,27 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
             Local by default: run Ollama and pull <code>llama3.2</code>. For a remote model set <code>AI_BASE_URL</code>, <code>AI_MODEL</code> and optionally <code>AI_API_KEY</code> on the server.
           </p>
           <p className="text-[10px] text-[var(--studio-muted)]">The project summary is sent as context. No keys are stored in the project.</p>
+          <div className="mt-3 grid gap-1 border-t border-[var(--studio-border)] pt-3">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">MCP tools · {mcpTools.length}</span>
+            {mcpConfigured ? (
+              <>
+                <SimpleSelect label="MCP tool" value={mcpTool} placeholder="Choose a tool…" options={mcpTools.map((t) => ({ value: t.name, label: t.name }))} onValueChange={setMcpTool} />
+                <textarea aria-label="MCP tool arguments" rows={2} className="studio-input font-mono text-[10px]" value={mcpArgs} onChange={(e) => setMcpArgs(e.target.value)} />
+                <button type="button" className="studio-btn studio-btn-border w-full justify-start text-[11px]" disabled={!mcpTool} onClick={() => void (async () => {
+                  try {
+                    const response = await fetch("/api/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: mcpTool, args: JSON.parse(mcpArgs) }) });
+                    const data = (await response.json()) as { result?: unknown; error?: string };
+                    setMcpResult(response.ok ? JSON.stringify(data.result, null, 2) : (data.error ?? "MCP call failed"));
+                  } catch (err) {
+                    setMcpResult(err instanceof Error ? err.message : "Invalid JSON arguments");
+                  }
+                })()}>Call tool</button>
+                {mcpResult && <pre className="max-h-24 overflow-auto rounded bg-[var(--studio-bg)] p-2 font-mono text-[10px] text-[var(--studio-muted)]">{mcpResult}</pre>}
+              </>
+            ) : (
+              <p className="text-[10px] leading-relaxed text-[var(--studio-muted)]">Set <code>MCP_COMMAND</code> and optionally <code>MCP_ARGS</code> on the server to connect an MCP server.</p>
+            )}
+          </div>
         </aside>
         <div className="grid min-h-0 grid-rows-[auto_1fr_auto] gap-3 p-4">
           <label className="grid gap-1 text-xs">

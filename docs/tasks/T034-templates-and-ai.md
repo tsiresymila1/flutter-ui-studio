@@ -8,7 +8,7 @@
 ## Scope
 - Ten starters: blank, auth, dashboard, commerce, gspend, todo, chat, notes, fitness, recipes. Five full apps built from a shared declarative builder with CRUD functions, persistent state, navigation and JSON-bound lists.
 - Ten SVG thumbnails in `public/templates/` and a visual template picker in the New project dialog.
-- AI assistant: Ollama local by default, OpenAI-compatible endpoint via `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY`; `/api/ai` with `generate` and `explain` modes; strict JSON screen spec validated before applying.
+- AI assistant: providers Ollama (local), OpenAI-compatible, Anthropic Claude API and local Claude/Codex CLIs via `AI_PROVIDER`; `/api/ai` with `generate` and `explain` modes; strict JSON screen spec validated before applying. MCP stdio bridge (`MCP_COMMAND` / `MCP_ARGS`) exposes tools in the panel through `/api/mcp`.
 - Scripts: `scripts/starters-check.sh` compiles all ten exports with Flutter.
 
 ## Acceptance criteria
