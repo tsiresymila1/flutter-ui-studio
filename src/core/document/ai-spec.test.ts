@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { aiSpecToNodes, parseAiScreen } from "./ai-spec";
+
+describe("AI screen spec", () => {
+  it("parses a fenced JSON reply", () => {
+    const parsed = parseAiScreen('```json\n{"name":"Dashboard","widgets":[{"type":"Text","text":"Welcome"},{"type":"Button","label":"Go"}]}\n```');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.spec.widgets).toHaveLength(2);
+  });
+
+  it("refuses unknown fields and widget types", () => {
+    expect(parseAiScreen('{"name":"X","widgets":[{"type":"Image"}]}').ok).toBe(false);
+    expect(parseAiScreen('{"name":"X","widgets":[{"type":"Text","text":"ok","action":"danger"}]}').ok).toBe(false);
+    expect(parseAiScreen("not json").ok).toBe(false);
+  });
+
+  it("binds only variables that exist", () => {
+    const parsed = parseAiScreen('{"name":"Form","widgets":[{"type":"TextField","labelText":"Email","variableName":"email"},{"type":"TextField","labelText":"Other","variableName":"missing"}]}');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const nodes = aiSpecToNodes(parsed.spec, [{ id: "v1", name: "email", type: "string", initial: "", scope: { type: "app" } }]);
+    expect(((nodes[0] as { props: { valueVariable?: string } }).props).valueVariable).toBe("v1");
+    expect(((nodes[1] as { props: { valueVariable?: string } }).props).valueVariable).toBeUndefined();
+  });
+});

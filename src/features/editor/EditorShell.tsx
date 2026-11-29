@@ -15,6 +15,7 @@ import { EditorDndProvider } from "@/features/widget-library/DndProvider";
 import { WidgetLibrary } from "@/features/widget-library/WidgetLibrary";
 import { WidgetTree } from "@/features/widget-tree/WidgetTree";
 import { EditorErrorBoundary, PanelHeader } from "@/shared/ui";
+import { AiDialog } from "@/features/ai/AiDialog";
 import { NoticeToast } from "./NoticeToast";
 import { FlowsPanel } from "./FlowsPanel";
 import { ScreensPanel } from "./ScreensPanel";
@@ -102,6 +103,7 @@ function EditorShellInner() {
   const bottomOpen = useEditorStore((s) => s.bottomOpen);
   const setBottomOpen = useEditorStore((s) => s.setBottomOpen);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const leftRef = useRef<ImperativePanelHandle>(null);
@@ -150,6 +152,7 @@ function EditorShellInner() {
       <div className="flex h-dvh flex-col">
         <Toolbar
           onOpenProjects={() => setProjectsOpen(true)}
+          onOpenAi={() => setAiOpen(true)}
           panels={{ left: leftOpen, right: rightOpen, toggleLeft: () => toggle(leftRef), toggleRight: () => toggle(rightRef) }}
         />
         <div className="min-h-0 flex-1">
@@ -202,6 +205,7 @@ function EditorShellInner() {
       </div>
       <ProjectsDialog open={projectsOpen} onClose={() => setProjectsOpen(false)} />
       <ShortcutsDialog />
+      <AiDialog open={aiOpen} onClose={() => setAiOpen(false)} />
       <NoticeToast />
     </EditorDndProvider>
   );

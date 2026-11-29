@@ -21,6 +21,7 @@ import {
   ZoomIn,
   ZoomOut,
   Keyboard,
+  Sparkles,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { REOPEN_KEY, loadLink, type GitHubLink } from "@/features/github/api";
@@ -176,9 +177,11 @@ function ExportMenu() {
 
 export function Toolbar({
   onOpenProjects,
+  onOpenAi,
   panels,
 }: {
   onOpenProjects: () => void;
+  onOpenAi: () => void;
   panels: { left: boolean; right: boolean; toggleLeft: () => void; toggleRight: () => void };
 }) {
   const doc = useEditorStore(selectDoc);
@@ -276,6 +279,9 @@ export function Toolbar({
         <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Run" aria-pressed={runOpen && !runHidden} title={!runOpen ? "Run the app with your own Flutter SDK" : runHidden ? "Show the running app" : "Hide the running app (it keeps running)"} onClick={() => (runOpen ? setRunHidden((v) => !v) : (setRunOpen(true), setRunHidden(false)))}>
           <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">Run</span>{runOpen && runHidden && <span aria-label="running in the background" className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--studio-accent)]" />}
+        </button>
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="AI assistant" title="Generate a screen or explain the project with a local or remote AI" onClick={onOpenAi}>
+          <Sparkles size={13} aria-hidden /> <span className="hidden 2xl:inline">AI</span>
         </button>
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="DartPad" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
           <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">DartPad</span>

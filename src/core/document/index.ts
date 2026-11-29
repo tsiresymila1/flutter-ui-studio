@@ -17,6 +17,8 @@ export * from "./connections";
 export * from "./openapi";
 export * from "./widget-templates";
 export * from "./gspend";
+export * from "./starter-templates";
+export * from "./ai-spec";
 export * from "./custom-widgets";
 export * from "./builtin-slots";
 export * from "./flows";

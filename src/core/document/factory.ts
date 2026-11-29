@@ -1,6 +1,7 @@
 import { createId } from "./ids";
 import { getWidgetDefinition } from "./registry";
 import { buildGSpend } from "./gspend";
+import { applyFullTemplate, hasFullTemplate } from "./starter-templates";
 import type { WidgetType } from "./props";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -30,9 +31,9 @@ export function createScreen(name: string, width = 393, height = 852): ScreenDoc
 export const DEFAULT_SEED_COLOR = "#2196F3";
 
 /** Starters offered when creating a project. */
-export const STARTER_KINDS = ["blank", "auth", "dashboard", "commerce", "gspend"] as const;
+export const STARTER_KINDS = ["blank", "auth", "dashboard", "commerce", "gspend", "todo", "chat", "notes", "fitness", "recipes"] as const;
 export type StarterKind = (typeof STARTER_KINDS)[number];
-export const STARTER_LABELS: Record<StarterKind, string> = { blank: "Blank", auth: "Login screen", dashboard: "Dashboard", commerce: "Product grid", gspend: "G-Spend · expense tracker" };
+export const STARTER_LABELS: Record<StarterKind, string> = { blank: "Blank", auth: "Login screen", dashboard: "Dashboard", commerce: "Product grid", gspend: "G-Spend · expense tracker", todo: "Tasks & checklist", chat: "Chat app", notes: "Notes app", fitness: "Workout tracker", recipes: "Recipe browser" };
 
 /** What the studio creates for "New project": a themed project with an optional starting layout. */
 export function createStarterProject(name: string, kind: StarterKind = "blank"): ProjectDocument {
@@ -43,6 +44,7 @@ export function createStarterProject(name: string, kind: StarterKind = "blank"):
     const node = createWidgetNode(type);
     return { ...node, props: { ...(node as { props: object }).props, ...props }, children } as WidgetNode;
   };
+  if (hasFullTemplate(kind)) return applyFullTemplate(doc, kind);
   if (kind === "auth") {
     const email = add("TextField", { labelText: "Email", hintText: "you@example.com" });
     const password = add("TextField", { labelText: "Password", obscureText: true });

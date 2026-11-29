@@ -1,0 +1,40 @@
+import { aiAllowsRequest, aiConfig, askAi } from "@/server/ai";
+
+export const dynamic = "force-dynamic";
+
+function isLocal(request: Request): boolean {
+  const host = (request.headers.get("host") ?? "").replace(/:\d+$/, "");
+  const origin = request.headers.get("origin");
+  let originHost = host;
+  try {
+    if (origin) originHost = new URL(origin).hostname;
+  } catch {
+    return false;
+  }
+  const loopback = (h: string) => h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
+  return loopback(host) && loopback(originHost);
+}
+
+const SYSTEM_GENERATE = `You design screens for a visual Flutter editor. Reply with ONE JSON object and nothing else, no markdown fences:
+{"name":"Screen name","widgets":[{"type":"Text","text":"Hello"},{"type":"Button","label":"Continue"},{"type":"TextField","labelText":"Email","variableName":"email"},{"type":"Card","text":"A card"},{"type":"Switch","label":"Enabled","variableName":"enabled"},{"type":"ListView","itemLabel":"title"}]}
+Allowed types: Text, Button, TextField, Card, Switch, ListView, Row, Column. Keep 2-8 widgets. Use only properties shown in the example. Do not invent actions, imports or Dart code.`;
+const SYSTEM_EXPLAIN = `You are a senior Flutter engineer reviewing a visual project description. Explain what the app does, point out missing behaviour and suggest concrete next features in a short, structured answer. Be specific about screens, state and navigation.`;
+
+export async function POST(request: Request): Promise<Response> {
+  const config = aiConfig();
+  if (!aiAllowsRequest(config, isLocal(request))) return Response.json({ error: "The local AI provider is only available from this machine. Set AI_BASE_URL to use a remote provider." }, { status: 403 });
+  const body = (await request.json().catch(() => null)) as { prompt?: string; mode?: string; context?: string } | null;
+  if (!body || typeof body.prompt !== "string") return Response.json({ error: "Bad request" }, { status: 400 });
+  const mode = body.mode === "generate" ? "generate" : "explain";
+  try {
+    const reply = await askAi(body.prompt, mode === "generate" ? SYSTEM_GENERATE : SYSTEM_EXPLAIN, typeof body.context === "string" ? body.context : "");
+    return Response.json(reply);
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "AI request failed" }, { status: 502 });
+  }
+}
+
+export async function GET() {
+  const config = aiConfig();
+  return Response.json({ provider: config.provider, model: config.model, baseUrl: config.provider === "ollama" ? config.baseUrl : "(configured)", hasKey: config.hasKey });
+}

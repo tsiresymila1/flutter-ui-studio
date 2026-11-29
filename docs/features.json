@@ -601,7 +601,12 @@
     "auth",
     "dashboard",
     "commerce",
-    "gspend"
+    "gspend",
+    "todo",
+    "chat",
+    "notes",
+    "fitness",
+    "recipes"
   ],
   "codegen": {
     "state": "Riverpod Notifier providers (global/screen/component scope, persistence, async phase helpers)",

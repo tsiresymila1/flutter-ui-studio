@@ -3,7 +3,6 @@
 import { FileUp, FolderOpen, Github, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STARTER_KINDS, STARTER_LABELS, type StarterKind, type ValidationIssue } from "@/core/document";
-import { SimpleSelect } from "@/components/ui/select";
 import { parseProjectFile, type ProjectMeta } from "@/core/persistence";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { GitHubDialog } from "@/features/github/GitHubDialog";
@@ -70,7 +69,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
     <dialog
       ref={dialogRef}
       aria-labelledby="projects-title"
-      className="m-auto w-[min(560px,92vw)] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60"
+      className="m-auto max-h-[94vh] w-[min(760px,94vw)] overflow-y-auto rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-0 text-[var(--studio-text)] backdrop:bg-black/60"
       onClose={onClose}
     >
       <div className="flex items-center justify-between border-b border-[var(--studio-border)] px-4 py-3">
@@ -180,7 +179,29 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
         )}
       </div>
 
-      <div className="flex items-center gap-2 border-t border-[var(--studio-border)] px-4 py-3">
+      <div className="border-t border-[var(--studio-border)] px-4 py-3">
+        <div className="mb-2 flex items-baseline justify-between">
+          <h3 className="text-xs font-semibold">Start from a template</h3>
+          <span className="text-[10px] text-[var(--studio-muted)]">{STARTER_LABELS[starter]}</span>
+        </div>
+        <div className="grid grid-cols-5 gap-2" role="group" aria-label="Project templates">
+          {STARTER_KINDS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-label={`Use ${STARTER_LABELS[kind]} template`}
+              aria-pressed={starter === kind}
+              onClick={() => setStarter(kind)}
+              className={`grid gap-1 rounded-lg border p-1 text-left transition-colors ${starter === kind ? "border-[var(--studio-accent)] bg-[var(--studio-accent-soft)]" : "border-[var(--studio-border)] hover:border-[var(--studio-muted)]"}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- local static SVG thumbnails */}
+              <img src={`/templates/${kind}.svg`} alt={`${STARTER_LABELS[kind]} preview`} className="aspect-[240/220] w-full rounded-md bg-[var(--studio-bg)] object-cover" />
+              <span className="truncate px-0.5 text-[10px] text-[var(--studio-text)]" title={STARTER_LABELS[kind]}>{STARTER_LABELS[kind]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--studio-border)] px-4 py-3">
         <button
           type="button"
           className="studio-btn studio-btn-primary"
@@ -194,9 +215,6 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
         >
           <Plus size={14} aria-hidden /> New project
         </button>
-        <div className="w-36">
-          <SimpleSelect label="Starter" value={starter} options={STARTER_KINDS.map((k) => ({ value: k, label: STARTER_LABELS[k] }))} onValueChange={(k) => setStarter(k as StarterKind)} />
-        </div>
         <button type="button" className="studio-btn studio-btn-border" disabled={busy} onClick={() => fileRef.current?.click()}>
           <FileUp size={14} aria-hidden /> Import JSON…
         </button>
