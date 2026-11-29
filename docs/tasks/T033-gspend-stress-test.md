@@ -11,7 +11,7 @@ Prove the tool end-to-end with a real application and publish a machine-readable
 ## Scope
 - `docs/features.json` generated from the registries (widgets, flow blocks, types, protocols, templates, starters, codegen).
 - `fl_chart` line-chart template.
-- `gspend` starter: two screens, chart custom widget, global state, async phases, mocked REST endpoint with response binding, navigation.
+- `gspend` starter: five screens, four Dart functions, persistent app state, categories, JSON-bound transactions list, chart custom widget and navigation.
 - `scripts/gspend-check.sh`: exports the starter and runs `flutter analyze` + `flutter test`.
 - Fixed two real codegen defects found by the stress test: state imports for variables used only by newer flow blocks, and unnecessary `dart:convert` / `http` imports in generated files.
 

@@ -16,6 +16,7 @@ export * from "./dependencies";
 export * from "./connections";
 export * from "./openapi";
 export * from "./widget-templates";
+export * from "./gspend";
 export * from "./custom-widgets";
 export * from "./builtin-slots";
 export * from "./flows";
