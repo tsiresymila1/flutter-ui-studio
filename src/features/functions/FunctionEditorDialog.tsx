@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import type { Monaco } from "@monaco-editor/react";
 import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addFunction, updateFunction } from "@/core/commands";
@@ -18,20 +19,28 @@ import {
   type FunctionValueType,
 } from "@/core/document";
 import { dartMarkers, dartSuggestions, projectSuggestions, type DartSuggestion } from "@/features/code/dart-intellisense";
+import { draftLspFiles, type DraftLspContext } from "@/features/code/draft-lsp";
+import type { LspResult } from "@/server/dart-lsp";
 import { selectDoc, useEditorStore, type EditorState } from "@/features/editor/store";
+import { variablesOf } from "@/core/document";
 import { useFunctionSignature } from "./useFunctionSignature";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
 
 /** Dart body editor: Monaco with prop-aware completion and inline structural markers when it loads (CDN), a plain textarea otherwise. */
-export function BodyEditor({ value, onChange, label, suggestions }: { value: string; onChange: (v: string) => void; label: string; suggestions?: readonly DartSuggestion[] }) {
+export function BodyEditor({ value, onChange, label, suggestions, lspContext }: { value: string; onChange: (v: string) => void; label: string; suggestions?: readonly DartSuggestion[]; lspContext?: DraftLspContext }) {
   const [failed, setFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const latestSuggestions = useRef<readonly DartSuggestion[] | undefined>(suggestions);
+  const latestDraft = useRef(value);
+  const latestContext = useRef(lspContext);
+  const cache = useRef(new Map<string, Promise<LspResult>>());
   const disposables = useRef<{ dispose(): void }[]>([]);
   useEffect(() => {
     latestSuggestions.current = suggestions;
-  }, [suggestions]);
+    latestDraft.current = value;
+    latestContext.current = lspContext;
+  }, [suggestions, value, lspContext]);
   useEffect(() => {
     const t = setTimeout(() => !mounted && setFailed(true), 6000);
     return () => clearTimeout(t);
@@ -95,6 +104,54 @@ export function BodyEditor({ value, onChange, label, suggestions }: { value: str
           },
         };
         disposables.current.push(monaco.languages.registerCompletionItemProvider("dart", provider));
+
+        type DraftModel = NonNullable<ReturnType<typeof editor.getModel>>;
+        type DraftPos = Parameters<DraftModel["getWordUntilPosition"]>[0];
+        const ask = (action: "completion" | "hover" | "definition", position: DraftPos): Promise<LspResult> => {
+          const virtual = draftLspFiles(latestDraft.current, latestContext.current);
+          const payload = {
+            action,
+            files: virtual.files,
+            path: virtual.path,
+            line: position.lineNumber - 1 + virtual.lineOffset,
+            character: position.column - 1,
+          };
+          const key = JSON.stringify(payload);
+          let pending = cache.current.get(key);
+          if (!pending) {
+            pending = fetch("/api/lsp", { method: "POST", headers: { "Content-Type": "application/json" }, body: key })
+              .then((res) => (res.ok ? (res.json() as Promise<LspResult>) : Promise.resolve({})))
+              .catch(() => ({}));
+            cache.current.set(key, pending);
+            if (cache.current.size > 60) cache.current.delete(cache.current.keys().next().value as string);
+          }
+          return pending;
+        };
+        const lspKinds = [
+          monaco.languages.CompletionItemKind.Text, monaco.languages.CompletionItemKind.Method, monaco.languages.CompletionItemKind.Function,
+          monaco.languages.CompletionItemKind.Constructor, monaco.languages.CompletionItemKind.Field, monaco.languages.CompletionItemKind.Variable,
+          monaco.languages.CompletionItemKind.Class, monaco.languages.CompletionItemKind.Interface, monaco.languages.CompletionItemKind.Module,
+          monaco.languages.CompletionItemKind.Property, monaco.languages.CompletionItemKind.Unit, monaco.languages.CompletionItemKind.Value,
+          monaco.languages.CompletionItemKind.Enum, monaco.languages.CompletionItemKind.Keyword, monaco.languages.CompletionItemKind.Snippet,
+        ];
+        const lspCompletion: Monaco["languages"]["CompletionItemProvider"] = {
+          provideCompletionItems: async (m: DraftModel, position: DraftPos) => {
+            if (m !== model) return null;
+            const result = await ask("completion", position);
+            const word = m.getWordUntilPosition(position);
+            const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
+            return { suggestions: (result.items ?? []).map((item) => ({ label: item.label, detail: item.detail, insertText: item.insertText ?? item.label, kind: item.kind ? (lspKinds[Number(item.kind) - 1] ?? monaco.languages.CompletionItemKind.Text) : monaco.languages.CompletionItemKind.Text, range })) };
+          },
+        };
+        disposables.current.push(monaco.languages.registerCompletionItemProvider("dart", lspCompletion));
+        const lspHover: Monaco["languages"]["HoverProvider"] = {
+          provideHover: async (m: DraftModel, position: DraftPos) => {
+            if (m !== model) return null;
+            const result = await ask("hover", position);
+            return result.hover ? { contents: [{ value: result.hover }] } : null;
+          },
+        };
+        disposables.current.push(monaco.languages.registerHoverProvider("dart", lspHover));
       }}
       onChange={(v) => onChange(v ?? "")}
       options={{ minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true, ariaLabel: label, tabSize: 2 }}
@@ -191,7 +248,16 @@ function Body({ def, run, onClose }: { def: FunctionDefinition; run: EditorState
     <>
       <SignatureEditor def={def} run={run} />
       <div className="min-h-0 flex-1 border-b border-[var(--studio-border)]">
-        <BodyEditor value={draft} onChange={editBody} label="Function body (Dart)" suggestions={suggestions} />
+        <BodyEditor
+          value={draft}
+          onChange={editBody}
+          label="Function body (Dart)"
+          suggestions={suggestions}
+          lspContext={{
+            props: (def.params ?? []).map((p) => ({ name: p.name, type: p.type })),
+            variables: variablesOf(doc).filter((v) => v.type !== "json").map((v) => ({ name: v.name, type: v.type })),
+          }}
+        />
       </div>
       <div className="grid gap-2 p-3">
         <div className="grid grid-cols-[1fr_auto] items-start gap-3">

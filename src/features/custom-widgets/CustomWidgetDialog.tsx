@@ -17,6 +17,7 @@ import {
   type CustomWidgetProp,
 } from "@/core/document";
 import { dartTypeLabel, projectSuggestions, type DartSuggestion } from "@/features/code/dart-intellisense";
+import { variablesOf } from "@/core/document";
 import { selectDoc, useEditorStore, type EditorState } from "@/features/editor/store";
 import { BodyEditor } from "@/features/functions/FunctionEditorDialog";
 
@@ -260,6 +261,10 @@ function Editor({ def, run, onClose }: { def: CustomWidgetDefinition; run: Edito
           value={bodyDraft}
           label="Widget build body (Dart)"
           suggestions={suggestions}
+          lspContext={{
+            props: def.props.filter((p) => p.type !== "widget").map((p) => ({ name: p.key, type: dartTypeLabel(p.type) })),
+            variables: variablesOf(doc).filter((v) => v.type !== "json").map((v) => ({ name: v.name, type: v.type })),
+          }}
           onChange={(v) => {
             setBodyDraft(v);
             if (functionBodyError(v) === null) save({ body: v });

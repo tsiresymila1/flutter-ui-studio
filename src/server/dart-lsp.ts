@@ -97,6 +97,18 @@ class Client {
   }
 }
 
+/** Resolves packages of a temporary project so `package:flutter/...` imports are known to the analyser. */
+function pubGet(dir: string, dartBin: string): Promise<void> {
+  const flutterBin = process.env.FLUTTER_BIN?.trim() || "flutter";
+  const executable = dartBin === "dart" ? flutterBin : path.join(path.dirname(dartBin), "flutter");
+  return new Promise((resolve) => {
+    const child = spawn(executable, ["pub", "get", "--offline"], { cwd: dir });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+    child.on("error", () => { clearTimeout(timer); resolve(); });
+    child.on("close", () => { clearTimeout(timer); resolve(); });
+  });
+}
+
 const cache = new Map<string, LspResult>();
 const CACHE_LIMIT = 40;
 
@@ -119,6 +131,7 @@ export async function lspRequest(request: LspRequest, dartBin = process.env.DART
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, file.content);
     }
+    await pubGet(dir, dartBin);
     client = new Client(dir, dartBin);
     await client.request("initialize", {
       processId: process.pid,
