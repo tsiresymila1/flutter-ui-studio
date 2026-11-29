@@ -1,0 +1,311 @@
+{
+  "schemaVersion": 1,
+  "id": "prj_YwNwlS42II",
+  "name": "G-Spend",
+  "createdAt": "2026-11-29T11:14:41.031Z",
+  "updatedAt": "2026-11-29T11:14:41.031Z",
+  "theme": {
+    "app": {
+      "seedColor": "#2196F3",
+      "themeMode": "system",
+      "useMaterial3": true
+    },
+    "colors": [],
+    "textStyles": []
+  },
+  "state": {
+    "variables": [
+      {
+        "id": "var_zmy5vuNbOz",
+        "name": "total",
+        "type": "double",
+        "initial": 0,
+        "scope": {
+          "type": "app"
+        }
+      },
+      {
+        "id": "var_c0y_ja8uS6",
+        "name": "history",
+        "type": "json",
+        "initial": "[]",
+        "scope": {
+          "type": "app"
+        }
+      },
+      {
+        "id": "var_C6_S2DDwTw",
+        "name": "note",
+        "type": "string",
+        "initial": "",
+        "scope": {
+          "type": "app"
+        }
+      }
+    ]
+  },
+  "connections": [
+    {
+      "id": "con_X5Xu61xN3B",
+      "name": "expenses",
+      "baseUrl": "https://api.example.com",
+      "headers": [],
+      "endpoints": [
+        {
+          "id": "end_H7fVayyHwu",
+          "name": "listExpenses",
+          "method": "GET",
+          "path": "/expenses",
+          "inputs": [],
+          "mockBody": "{\"items\":[{\"amount\":12},{\"amount\":25},{\"amount\":18}]}"
+        }
+      ]
+    }
+  ],
+  "customWidgets": [
+    {
+      "id": "cwd_9P3evlMLSY",
+      "name": "SpendChart",
+      "props": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "string",
+          "default": "Overview"
+        },
+        {
+          "key": "values",
+          "label": "Values (comma-separated)",
+          "type": "string",
+          "default": "12,25,18,30,22"
+        },
+        {
+          "key": "height",
+          "label": "Height",
+          "type": "double",
+          "default": 180
+        }
+      ],
+      "imports": [
+        "package:fl_chart/fl_chart.dart"
+      ],
+      "body": "final spots = values.split(',').map((s) => double.tryParse(s.trim()) ?? 0).toList();\nreturn Column(\n  crossAxisAlignment: CrossAxisAlignment.start,\n  children: [\n    Text(title),\n    SizedBox(\n      height: height,\n      child: LineChart(LineChartData(\n        lineBarsData: [\n          LineChartBarData(\n            spots: [for (var i = 0; i < spots.length; i++) FlSpot(i.toDouble(), spots[i])],\n            isCurved: true,\n            barWidth: 3,\n          ),\n        ],\n        titlesData: const FlTitlesData(show: false),\n        borderData: FlBorderData(show: false),\n      )),\n    ),\n  ],\n);\n",
+      "doc": "Plots comma-separated numbers as a line chart. Replace `values` with your own data."
+    }
+  ],
+  "screens": [
+    {
+      "id": "scr_2L4Ii_27u7",
+      "name": "Home",
+      "width": 393,
+      "height": 852,
+      "root": {
+        "id": "nod_t1aqzvooHA",
+        "type": "Column",
+        "props": {
+          "mainAxisAlignment": "start",
+          "crossAxisAlignment": "stretch",
+          "mainAxisSize": "max",
+          "spacing": 0
+        },
+        "children": [
+          {
+            "id": "nod_QkdloUUO7I",
+            "type": "Text",
+            "props": {
+              "text": "G-Spend · track every expense"
+            },
+            "children": []
+          },
+          {
+            "id": "nod_2pVJygg57h",
+            "type": "CustomWidget",
+            "props": {
+              "widgetId": "cwd_9P3evlMLSY",
+              "values": {
+                "title": "Spending",
+                "values": "12,25,18"
+              }
+            },
+            "children": []
+          },
+          {
+            "id": "nod_gPVm-Zfsho",
+            "type": "Text",
+            "props": {
+              "text": "Total: 0.0"
+            },
+            "children": []
+          },
+          {
+            "id": "nod_ajvl3OwZEO",
+            "type": "Button",
+            "props": {
+              "label": "Add expense",
+              "variant": "elevated",
+              "enabled": true,
+              "onPressed": {
+                "type": "navigate",
+                "screenId": "scr_eS0oWyZ8xg",
+                "mode": "push"
+              }
+            },
+            "children": []
+          }
+        ]
+      },
+      "scaffold": {
+        "onLoad": {
+          "type": "flow",
+          "nodes": [
+            {
+              "id": "nod_yz6apOygw-",
+              "position": {
+                "x": 0,
+                "y": 120
+              },
+              "body": {
+                "type": "setAsync",
+                "statusVariableId": "var_C6_S2DDwTw",
+                "dataVariableId": "var_c0y_ja8uS6",
+                "op": "start"
+              }
+            },
+            {
+              "id": "nod_LcWf8y1wra",
+              "position": {
+                "x": 0,
+                "y": 240
+              },
+              "body": {
+                "type": "endpoint",
+                "connectionId": "con_X5Xu61xN3B",
+                "endpointId": "end_H7fVayyHwu",
+                "args": {},
+                "result": [
+                  {
+                    "variableId": "var_c0y_ja8uS6",
+                    "path": "items"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "nod_H31Bl0e6b5",
+              "position": {
+                "x": 0,
+                "y": 360
+              },
+              "body": {
+                "type": "setAsync",
+                "statusVariableId": "var_C6_S2DDwTw",
+                "dataVariableId": "var_c0y_ja8uS6",
+                "op": "success",
+                "data": {
+                  "type": "value",
+                  "value": "[]"
+                }
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "port": "next",
+              "to": "nod_yz6apOygw-"
+            },
+            {
+              "from": "nod_yz6apOygw-",
+              "port": "next",
+              "to": "nod_LcWf8y1wra"
+            },
+            {
+              "from": "nod_LcWf8y1wra",
+              "port": "next",
+              "to": "nod_H31Bl0e6b5"
+            }
+          ],
+          "start": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "scr_eS0oWyZ8xg",
+      "name": "Add expense",
+      "width": 393,
+      "height": 852,
+      "root": {
+        "id": "nod_LM_8LjCUyV",
+        "type": "Column",
+        "props": {
+          "mainAxisAlignment": "start",
+          "crossAxisAlignment": "stretch",
+          "mainAxisSize": "max",
+          "spacing": 0
+        },
+        "children": [
+          {
+            "id": "nod_ijpQ99k_g-",
+            "type": "TextField",
+            "props": {
+              "labelText": "Expense note",
+              "border": "outline",
+              "filled": false,
+              "obscureText": false,
+              "enabled": true,
+              "valueVariable": "var_C6_S2DDwTw"
+            },
+            "children": []
+          },
+          {
+            "id": "nod_pGHyU_j2pC",
+            "type": "Button",
+            "props": {
+              "label": "Save expense",
+              "variant": "elevated",
+              "enabled": true,
+              "onPressed": {
+                "type": "flow",
+                "nodes": [
+                  {
+                    "id": "nod_01xFQREqk3",
+                    "position": {
+                      "x": 0,
+                      "y": 120
+                    },
+                    "body": {
+                      "type": "update",
+                      "variableId": "var_zmy5vuNbOz",
+                      "op": "set",
+                      "value": {
+                        "type": "value",
+                        "value": 25
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "start",
+                    "port": "next",
+                    "to": "nod_01xFQREqk3"
+                  }
+                ],
+                "start": {
+                  "x": 0,
+                  "y": 0
+                }
+              }
+            },
+            "children": []
+          }
+        ]
+      }
+    }
+  ],
+  "assets": [],
+  "components": []
+}

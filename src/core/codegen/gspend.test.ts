@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createStarterProject } from "@/core/document/factory";
 import { parseProject } from "@/core/document/validate";
+import { parseProjectFile } from "@/core/persistence/project-file";
 import { generateDart } from "./generate";
 
 const project = () => {
@@ -14,6 +15,14 @@ const project = () => {
 const build = () => generateDart(project(), { project: true });
 
 describe("G-Spend starter (tool stress test)", () => {
+  it("writes an importable project file when GSPEND_PROJECT_FILE is set", () => {
+    const out = process.env.GSPEND_PROJECT_FILE;
+    if (!out) return;
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, `${JSON.stringify(project(), null, 2)}\n`);
+    expect(parseProjectFile(readFileSync(out, "utf8")).ok).toBe(true);
+  });
+
   it("dumps the full project when GSPEND_DIR is set", () => {
     const out = process.env.GSPEND_DIR;
     if (!out) return;
