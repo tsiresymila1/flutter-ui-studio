@@ -14,7 +14,7 @@ import { ProjectsDialog } from "@/features/projects/ProjectsDialog";
 import { EditorDndProvider } from "@/features/widget-library/DndProvider";
 import { WidgetLibrary } from "@/features/widget-library/WidgetLibrary";
 import { WidgetTree } from "@/features/widget-tree/WidgetTree";
-import { PanelHeader } from "@/shared/ui";
+import { EditorErrorBoundary, PanelHeader } from "@/shared/ui";
 import { NoticeToast } from "./NoticeToast";
 import { FlowsPanel } from "./FlowsPanel";
 import { ScreensPanel } from "./ScreensPanel";
@@ -94,6 +94,10 @@ function LeftDock() {
 }
 
 export function EditorShell() {
+  return <EditorErrorBoundary><EditorShellInner /></EditorErrorBoundary>;
+}
+
+function EditorShellInner() {
   const ready = useEditorStore((s) => s.ready);
   const bottomOpen = useEditorStore((s) => s.bottomOpen);
   const setBottomOpen = useEditorStore((s) => s.setBottomOpen);

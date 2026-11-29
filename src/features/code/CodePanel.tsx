@@ -3,11 +3,14 @@
 import { SimpleSelect } from "@/components/ui/select";
 import dynamic from "next/dynamic";
 import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Monaco, OnMount } from "@monaco-editor/react";
+import type { AnalysisDiagnostic } from "@/server/dart-analyzer";
 import { locateNodeInProject } from "@/core/document";
 import { selectActiveScreen, selectDoc, useEditorStore } from "@/features/editor/store";
 import { basename, downloadTextFile } from "@/shared/download";
 import { useDartExport } from "./useDartExport";
+import type { ExportFile } from "@/core/codegen";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
 
@@ -18,9 +21,51 @@ function languageOf(path: string): string {
   return "plaintext";
 }
 
-function CodeView({ path, content }: { path: string; content: string }) {
+function CodeView({ path, content, files }: { path: string; content: string; files: ExportFile[] }) {
   const [failed, setFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [markers, setMarkers] = useState<AnalysisDiagnostic[]>([]);
+  const monacoRef = useRef<Monaco | null>(null);
+  const modelRef = useRef<ReturnType<ReturnType<Monaco["editor"]["getModel"]> | null> | null>(null);
+  const applyMarkers = (monaco: Monaco, model: NonNullable<ReturnType<Monaco["editor"]["getModel"]>>, list: AnalysisDiagnostic[]) => {
+    monaco.editor.setModelMarkers(model, "flutter-analyze", list.map((d) => ({
+      message: d.message,
+      severity: d.severity === "error" ? monaco.MarkerSeverity.Error : d.severity === "warning" ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Info,
+      startLineNumber: d.line,
+      startColumn: d.column,
+      endLineNumber: d.line,
+      endColumn: d.column + 1,
+    })));
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files: files.map((f) => ({ path: f.path, content: f.content })) }),
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? res.json() : Promise.resolve(null)))
+        .then((data: { diagnostics?: AnalysisDiagnostic[] } | null) => {
+          if (data && Array.isArray(data.diagnostics)) setMarkers(data.diagnostics.filter((d) => d.path.endsWith(path)));
+        })
+        .catch(() => undefined);
+    }, 800);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [files, path]);
+  useEffect(() => {
+    if (monacoRef.current && modelRef.current) applyMarkers(monacoRef.current, modelRef.current, markers);
+  }, [markers]);
+  const onMount: OnMount = (editor, monaco) => {
+    setMounted(true);
+    monacoRef.current = monaco;
+    const model = editor.getModel();
+    if (model) {
+      modelRef.current = model;
+      applyMarkers(monaco, model, markers);
+    }
+  };
   // Monaco loads from a CDN; if it never arrives (offline), fall back to a plain read-only view.
   useEffect(() => {
     const t = setTimeout(() => !mounted && setFailed(true), 6000);
@@ -42,7 +87,7 @@ function CodeView({ path, content }: { path: string; content: string }) {
       path={path}
       value={content}
       loading={<pre className="p-3 font-mono text-xs text-[var(--studio-muted)]">Loading editor…</pre>}
-      onMount={() => setMounted(true)}
+      onMount={onMount}
       options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, automaticLayout: true, ariaLabel: `Generated code for ${path}` }}
     />
   );
@@ -143,7 +188,7 @@ export function BottomPanel() {
 
       <div className="min-h-0 flex-1" role="tabpanel">
         {tab === "code" ? (
-          file ? <CodeView path={file.path} content={file.content} /> : null
+          file ? <CodeView path={file.path} content={file.content} files={files} /> : null
         ) : result.allDiagnostics.length === 0 ? (
           <p className="p-4 text-xs text-[var(--studio-muted)]">No problems found. Layout and code generation are clean.</p>
         ) : (

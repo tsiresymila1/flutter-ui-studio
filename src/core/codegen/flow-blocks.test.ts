@@ -134,7 +134,7 @@ describe("secure storage", () => {
     const out = generateDart(ok(addVariable(createProject("Plain"), { name: "token", type: "string", initial: "" })), { project: true });
     expect(out.files.some((f) => f.path.endsWith("persistence.dart"))).toBe(false);
     expect(out.files.find((f) => f.path === "pubspec.yaml")?.content).not.toContain("flutter_secure_storage");
-    expect(out.files.find((f) => f.path === "lib/main.dart")?.content).toContain("void main() => runApp(const App());");
+    expect(out.files.find((f) => f.path === "lib/main.dart")?.content).toContain("ErrorWidget.builder =");
   });
 
   it("only global variables can be persisted", () => {

@@ -2,7 +2,8 @@
 
 import { FileUp, FolderOpen, Github, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ValidationIssue } from "@/core/document";
+import { STARTER_KINDS, STARTER_LABELS, type StarterKind, type ValidationIssue } from "@/core/document";
+import { SimpleSelect } from "@/components/ui/select";
 import { parseProjectFile, type ProjectMeta } from "@/core/persistence";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { GitHubDialog } from "@/features/github/GitHubDialog";
@@ -20,6 +21,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [pending, setPending] = useState<Pending>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [starter, setStarter] = useState<StarterKind>("blank");
   const [github, setGithub] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -185,13 +187,16 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
           disabled={busy}
           onClick={() =>
             void guard(async () => {
-              await createNewProject();
+              await createNewProject("Untitled project", starter);
               onClose();
             })
           }
         >
           <Plus size={14} aria-hidden /> New project
         </button>
+        <div className="w-36">
+          <SimpleSelect label="Starter" value={starter} options={STARTER_KINDS.map((k) => ({ value: k, label: STARTER_LABELS[k] }))} onValueChange={(k) => setStarter(k as StarterKind)} />
+        </div>
         <button type="button" className="studio-btn studio-btn-border" disabled={busy} onClick={() => fileRef.current?.click()}>
           <FileUp size={14} aria-hidden /> Import JSON…
         </button>

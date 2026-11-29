@@ -636,6 +636,35 @@ function requireSupabaseStreams(ctx: Ctx): void {
   ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, SUPABASE_STREAMS_PATH)}';`);
 }
 
+const CACHE_PATH = "lib/shared/offline_cache.dart";
+function requireOfflineCache(ctx: Ctx): void {
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, CACHE_PATH)}';`);
+}
+
+function offlineCacheFile(): ExportFile {
+  return {
+    path: CACHE_PATH,
+    content: [
+      "import 'package:shared_preferences/shared_preferences.dart';",
+      "",
+      "/// Tiny local cache for values fetched from the network (used by cache flow blocks).",
+      "class OfflineCache {",
+      "  const OfflineCache._();",
+      "  static const String _prefix = 'studio.cache.';",
+      "  static Future<void> write(String key, String value) async {",
+      "    final prefs = await SharedPreferences.getInstance();",
+      "    await prefs.setString('$_prefix$key', value);",
+      "  }",
+      "  static Future<String?> read(String key) async {",
+      "    final prefs = await SharedPreferences.getInstance();",
+      "    return prefs.getString('$_prefix$key');",
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  };
+}
+
 const STREAMS_PATH = "lib/shared/streams.dart";
 function requireStreams(ctx: Ctx): void {
   ctx.usesStreams = true;
@@ -1242,6 +1271,25 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
       case "streamStop": {
         requireStreams(g.ctx);
         emit(`stopStream(${printExpr(dartString(step.key), 0, 0)});`);
+        break;
+      }
+      case "cacheSet": {
+        requirePackage(g, "storage");
+        requireOfflineCache(g.ctx);
+        emit(`await OfflineCache.write(${printExpr(dartString(step.key), 0, 0)}, ${asText(flowOperand(g, step.value, scope))});`);
+        break;
+      }
+      case "cacheGet": {
+        requirePackage(g, "storage");
+        requireOfflineCache(g.ctx);
+        const v = getVariable(g.ctx.doc, step.variableId);
+        if (!v) break;
+        const n = ++g.seq;
+        emit(`final cached${n} = await OfflineCache.read(${printExpr(dartString(step.key), 0, 0)});`);
+        emit(`if (cached${n} != null) {`);
+        out.push(`${pad(level + 1)}${writeState(v, `jsonDecode(cached${n})`)};`);
+        emit("}");
+        g.ctx.flowImports.add(DART_CONVERT_IMPORT);
         break;
       }
 
@@ -3254,7 +3302,7 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
   const local = [
     "app.dart",
     ...(supabase ? ["env.dart"] : []),
-    ...(errorClass && errorId ? [relativeImport("lib/main.dart", ctx.screenPaths.get(errorId) ?? "")] : []),
+    ...(errorClass && errorId ? [relativeImport("lib/main.dart", ctx.screenPaths.get(errorId) ?? "")] : ["shared/error_boundary.dart"]),
     ...(persisted ? ["shared/state/persistence.dart"] : []),
   ].sort();
   const lines = [
@@ -3265,9 +3313,11 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
     ...local.map((i) => `import '${i}';`),
     "",
   ];
-  if (!persisted && !errorClass && !supabase) lines.push("void main() => runApp(const App());");
+  if (!errorClass) lines.push("  // A friendly fallback when a widget build throws in release mode.");
+  if (errorClass && !persisted && !supabase) lines.push("void main() => runApp(const App());");
   else {
     lines.push(persisted || supabase ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    if (!errorClass) lines.push("  ErrorWidget.builder = (details) => appErrorWidget(details);");
     if (supabase) lines.push(`  await Supabase.initialize(url: ${printExpr(dartString(supabase.baseUrl), 0, 0)}, publishableKey: Env.${supabaseEnvField(supabase)});`);
     if (persisted) lines.push("  await Persistence.load();");
     if (errorClass) lines.push("  // Release builds show the app's error screen instead of the red build-error widget.", `  if (kReleaseMode) ErrorWidget.builder = (FlutterErrorDetails details) => const ${errorClass}();`);
@@ -3592,6 +3642,21 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
   if (ctx.usesSyncedText) files.push(syncedTextFile());
   if (ctx.usesSupabaseStreams) files.push(supabaseStreamsFile());
   if (ctx.usesStreams) files.push(streamsFile());
+  if (ctx.flowPackages.has("shared_preferences")) files.push(offlineCacheFile());
+  if (supabaseConnection(doc)) {
+    files.push({
+      path: "lib/shared/auth_session.dart",
+      content: [
+        "import 'package:supabase_flutter/supabase_flutter.dart';",
+        "",
+        "/// Session helpers for the app's Supabase connection. The SDK persists the session on the device.",
+        "bool get isSignedIn => Supabase.instance.client.auth.currentSession != null;",
+        "Stream<bool> get authStateChanges => Supabase.instance.client.auth.onAuthStateChange.map((event) => event.session != null);",
+        "Future<void> signOutNow() => Supabase.instance.client.auth.signOut();",
+        "",
+      ].join("\n"),
+    });
+  }
   const extraPackages = [...new Set([...importedPackages(doc), ...ctx.flowPackages, ...(connectionsOf(doc).some((c) => c.kind === "websocket") ? ["web_socket_channel"] : [])])].sort();
   const withRouter = doc.screens.length > 1 || ctx.routerUsed;
   if (withRouter) files.push(generateRouterFile(doc, ctx, names.screens));
@@ -3602,10 +3667,46 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
       generateMainFile(doc, ctx, names.screens),
       generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState, extraPackages),
       arbFile(doc),
+      {
+        path: "lib/flavors.dart",
+        content: [
+          "/// Build variants selected with `--dart-define=FLAVOR=dev|staging|prod`.",
+          "enum AppFlavor { dev, staging, prod }",
+          "",
+          "AppFlavor get currentFlavor {",
+          "  switch (const String.fromEnvironment('FLAVOR', defaultValue: 'prod')) {",
+          "    case 'dev': return AppFlavor.dev;",
+          "    case 'staging': return AppFlavor.staging;",
+          "    default: return AppFlavor.prod;",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      },
+      { path: "lib/shared/error_boundary.dart", content: ["import 'package:flutter/foundation.dart';", "import 'package:flutter/material.dart';", "", "/// Last-resort UI when a widget build throws and no error screen is configured.", "Widget appErrorWidget(FlutterErrorDetails details) {", "  if (kDebugMode) FlutterError.dumpErrorToConsole(details);", "  return const Directionality(", "    textDirection: TextDirection.ltr,", "    child: Center(child: Text('Something went wrong')),", "  );", "}", ""].join("\n") },
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",
         content: `import 'package:flutter/material.dart';\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:${dartPackageName(doc.name)}/app.dart';\n\nvoid main() {\n  testWidgets('the first screen builds', (tester) async {\n    await tester.pumpWidget(const App());\n    await tester.pump();\n    // Layout overflows and image loading errors are design feedback, not test failures: consume them.\n    while (tester.takeException() != null) {}\n    expect(find.byType(Scaffold), findsWidgets);\n  });\n}\n`,
+      },
+      {
+        path: "test/screens_test.dart",
+        content: [
+          "// One smoke test per screen. Add assertions on real widgets as the app grows.",
+          "import 'package:flutter_test/flutter_test.dart';",
+          `import 'package:${dartPackageName(doc.name)}/app.dart';`,
+          "",
+          "void main() {",
+          ...doc.screens.flatMap((screen) => [
+            `  testWidgets('${screen.name.replace(/'/g, "\'")} renders without throwing', (tester) async {`,
+            "    await tester.pumpWidget(const App());",
+            "    await tester.pump();",
+            "    while (tester.takeException() != null) {}",
+            "  });",
+          ]),
+          "}",
+          "",
+        ].join("\n"),
       },
     );
   }

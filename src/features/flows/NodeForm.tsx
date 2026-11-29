@@ -51,6 +51,8 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   setAsync: "Set async state",
   streamListen: "Listen to stream",
   streamStop: "Stop stream",
+  cacheSet: "Cache a value",
+  cacheGet: "Read cached value",
   terminate: "Stop the flow",
   dialog: "Show dialog",
   sheet: "Show bottom sheet",
@@ -126,6 +128,10 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       return `${body.ms} ms`;
     case "log":
       return opText(body.message, ctx);
+    case "cacheSet":
+      return `cache ${body.key}`;
+    case "cacheGet":
+      return `uncache ${body.key} → ${varName(ctx, body.variableId)}`;
     case "streamListen":
       return `listen ${body.key} → ${varName(ctx, body.variableId)}`;
     case "streamStop":
@@ -555,6 +561,25 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
         <Field label="Wait (milliseconds)">
           <input type="number" min={1} max={60000} className="studio-input h-7" aria-label="Milliseconds" value={body.ms} onChange={(e) => e.target.value !== "" && onChange({ ...body, ms: Math.min(60000, Math.max(1, Math.round(Number(e.target.value)))) })} />
         </Field>
+      );
+    case "cacheSet":
+    case "cacheGet":
+      return (
+        <div className="grid gap-3">
+          <Field label="Cache key">
+            <DraftInput label="Cache key" value={body.key} mono placeholder="user.profile" onCommit={(key) => onChange({ ...body, key })} />
+          </Field>
+          {body.type === "cacheSet" ? (
+            <Field label="Text to store">
+              <OperandEditor label="Cached value" value={body.value} scope={scope} onChange={(value) => onChange({ ...body, value })} />
+            </Field>
+          ) : (
+            <Field label="Put it in">
+              <SimpleSelect label="Cache variable" value={body.variableId} options={ctx.variables.filter((v) => v.type === "string" || v.type === "json").map((v) => ({ value: v.id, label: `${v.name} (${v.type})` }))} onValueChange={(variableId) => onChange({ ...body, variableId })} />
+            </Field>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Stored on the device with shared_preferences. Useful for showing the last fetched data while offline.</p>
+        </div>
       );
     case "streamListen": {
       const strings = ctx.variables.filter((v) => v.type === "string");

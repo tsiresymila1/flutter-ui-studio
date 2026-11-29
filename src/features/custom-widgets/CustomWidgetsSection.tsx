@@ -1,9 +1,10 @@
 "use client";
 
-import { Code2, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Code2, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { useRef, useState } from "react";
 import { addCustomWidget, countCustomInstances, deleteCustomWidget, updateCustomWidget } from "@/core/commands";
-import { WIDGET_TEMPLATES, customWidgetsOf, templateDefinition } from "@/core/document";
+import { WIDGET_TEMPLATES, customWidgetsOf, parseWidgetLibrary, serializeWidgetLibrary, templateDefinition } from "@/core/document";
+import { downloadTextFile } from "@/shared/download";
 import { addCustomWidgetInstance } from "@/features/editor/actions";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { useSubjectDrag } from "@/features/widget-library/drag-source";
@@ -14,6 +15,26 @@ export function CustomWidgetsSection() {
   const doc = useEditorStore(selectDoc);
   const run = useEditorStore((s) => s.run);
   const [editing, setEditing] = useState<string | null>(null);
+  const libraryFile = useRef<HTMLInputElement>(null);
+  const importLibrary = async (file: File | undefined) => {
+    if (!file) return;
+    const parsed = parseWidgetLibrary(await file.text());
+    if (!parsed.ok) {
+      useEditorStore.getState().notify("error", `Widget library: ${parsed.error}`);
+      return;
+    }
+    let count = 0;
+    for (const widget of parsed.widgets) {
+      const taken = new Set([...customWidgetsOf(useEditorStore.getState().history.present).map((w) => w.name.toLowerCase()), ...useEditorStore.getState().history.present.components.map((c) => c.name.toLowerCase())]);
+      const name = taken.has(widget.name.toLowerCase()) ? `${widget.name}${++count}` : widget.name;
+      const result = run((d) => addCustomWidget(d, { name, props: widget.props, body: widget.body }));
+      if (result.ok) {
+        const created = customWidgetsOf(useEditorStore.getState().history.present).find((w) => w.name === name);
+        if (created && (widget.imports?.length || widget.doc)) run((d) => updateCustomWidget(d, created.id, { imports: widget.imports, doc: widget.doc }));
+      }
+    }
+    useEditorStore.getState().notify("info", `Imported ${parsed.widgets.length} widget${parsed.widgets.length === 1 ? "" : "s"}.`);
+  };
   const widgets = customWidgetsOf(doc);
   const drag = useSubjectDrag("custom-widget-instance", (target) => {
     if (!(target instanceof Element) || target.closest("input")) return null;
@@ -42,18 +63,23 @@ export function CustomWidgetsSection() {
     <section aria-label="Custom widgets" className="mt-5 border-t border-[var(--studio-border)] pt-3">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="studio-section-title">Custom widgets</h3>
-        <button
-          type="button"
-          className="studio-btn studio-btn-border"
-          aria-label="Add custom widget"
-          onClick={() => {
-            const name = nextName();
-            const result = run((d) => addCustomWidget(d, { name }));
-            if (result.ok) setEditing(customWidgetsOf(useEditorStore.getState().history.present).find((w) => w.name === name)?.id ?? null);
-          }}
-        >
-          <Plus size={13} aria-hidden /> Add
-        </button>
+        <div className="flex items-center gap-1">
+          <input ref={libraryFile} type="file" accept=".json,application/json" className="hidden" aria-label="Widget library file" onChange={(e) => { void importLibrary(e.target.files?.[0]); e.target.value = ""; }} />
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label="Import widget library" title="Import a widget library JSON" onClick={() => libraryFile.current?.click()}><Upload size={12} aria-hidden /></button>
+          <button type="button" className="studio-btn studio-icon-btn h-6 w-6" aria-label="Export widget library" title="Export a widget library JSON" onClick={() => downloadTextFile(serializeWidgetLibrary(doc), "widget-library.json", "application/json")}><Download size={12} aria-hidden /></button>
+          <button
+            type="button"
+            className="studio-btn studio-btn-border"
+            aria-label="Add custom widget"
+            onClick={() => {
+              const name = nextName();
+              const result = run((d) => addCustomWidget(d, { name }));
+              if (result.ok) setEditing(customWidgetsOf(useEditorStore.getState().history.present).find((w) => w.name === name)?.id ?? null);
+            }}
+          >
+            <Plus size={13} aria-hidden /> Add
+          </button>
+        </div>
       </div>
       <div className="mb-2 grid gap-1" aria-label="Widget templates">
         <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">Templates</span>

@@ -230,3 +230,34 @@ export function customWidgetDefinitionProblems(doc: ProjectDocument): { path: st
   });
   return issues;
 }
+
+/** Portable library of custom widgets, shared between projects as a JSON file. */
+export type WidgetLibrary = { format: "studio-widget-library"; version: 1; widgets: CustomWidgetDefinition[] };
+export const widgetLibraryOf = (doc: ProjectDocument): WidgetLibrary => ({ format: "studio-widget-library", version: 1, widgets: customWidgetsOf(doc) });
+export const serializeWidgetLibrary = (doc: ProjectDocument): string => `${JSON.stringify(widgetLibraryOf(doc), null, 2)}\n`;
+
+/** Parses and validates a widget library file. Never mutates the input. */
+export function parseWidgetLibrary(text: string): { ok: true; widgets: CustomWidgetDefinition[] } | { ok: false; error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "This is not valid JSON." };
+  }
+  if (typeof raw !== "object" || raw === null) return { ok: false, error: "Expected a library object." };
+  const value = raw as Partial<WidgetLibrary>;
+  if (value.format !== "studio-widget-library" || value.version !== 1 || !Array.isArray(value.widgets)) return { ok: false, error: "Not a Flutter UI Studio widget library (format/version)." };
+  const widgets: CustomWidgetDefinition[] = [];
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  for (const [i, item] of value.widgets.entries()) {
+    const parsed = customWidgetSchema.safeParse(item);
+    if (!parsed.success) return { ok: false, error: `Widget ${i + 1}: ${parsed.error.issues[0]?.message ?? "invalid"}` };
+    if (ids.has(parsed.data.id)) return { ok: false, error: `Widget ${i + 1}: duplicate id` };
+    if (names.has(parsed.data.name.toLowerCase())) return { ok: false, error: `Widget ${i + 1}: duplicate name` };
+    ids.add(parsed.data.id);
+    names.add(parsed.data.name.toLowerCase());
+    widgets.push(parsed.data);
+  }
+  return { ok: true, widgets };
+}

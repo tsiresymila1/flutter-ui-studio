@@ -42,10 +42,13 @@ describe("parseProject", () => {
     expect(parseProject(createProject("New")).ok).toBe(true);
   });
 
-  it("rejects non-objects and missing/unsupported schema versions", () => {
+  it("rejects non-objects and unsupported schema versions, and migrates unversioned ones", () => {
     expect(errorsOf(null)[0].message).toMatch(/project object/);
-    expect(errorsOf({})[0].path).toBe("schemaVersion");
+    expect(errorsOf({ ...createSampleProject(), schemaVersion: "1" })[0].path).toBe("schemaVersion");
     expect(errorsOf({ ...createSampleProject(), schemaVersion: 2 })[0].message).toMatch(/unsupported schema version 2/);
+    const old = clone(createSampleProject()) as Record<string, unknown>;
+    delete old.schemaVersion;
+    expect(parseProject(old).ok).toBe(true);
   });
 
   it("reports path-addressed errors for bad props", () => {

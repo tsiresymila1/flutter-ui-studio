@@ -446,10 +446,12 @@ export function parseProject(raw: unknown): ParseResult {
   if (!isRecord(raw)) return { ok: false, errors: [{ path: "", message: "expected a project object" }] };
 
   const version = raw.schemaVersion;
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
-    return { ok: false, errors: [{ path: "schemaVersion", message: "missing or invalid schemaVersion" }] };
+  if (version !== undefined && (typeof version !== "number" || !Number.isInteger(version) || version < 0)) {
+    return { ok: false, errors: [{ path: "schemaVersion", message: "invalid schemaVersion" }] };
   }
-  if (version > CURRENT_SCHEMA_VERSION) {
+  // Documents saved before versioning had no `schemaVersion`: treat them as v0 and migrate upwards.
+  const source: Record<string, unknown> = version === undefined ? { ...raw, schemaVersion: 0 } : raw;
+  if (version !== undefined && version > CURRENT_SCHEMA_VERSION) {
     return {
       ok: false,
       errors: [
@@ -460,7 +462,7 @@ export function parseProject(raw: unknown): ParseResult {
       ],
     };
   }
-  const migrated = migrate(raw);
+  const migrated = migrate(source);
 
   const structure = projectStructureSchema.safeParse(migrated);
   if (!structure.success) return { ok: false, errors: zodIssues(structure.error, []) };
@@ -484,8 +486,21 @@ export function parseProject(raw: unknown): ParseResult {
   return { ok: true, value: doc };
 }
 
-/** Migration steps keyed by the version they upgrade *from*. Empty while only v1 exists. */
-const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {};
+/** Migration steps keyed by the version they upgrade from. Each step must produce the next version intact. */
+const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
+  /** v0 (unversioned, early editor saves) → v1: version stamp + the arrays introduced with v1. */
+  0: (doc) => ({
+    ...doc,
+    schemaVersion: 1,
+    assets: Array.isArray(doc.assets) ? doc.assets : [],
+    components: Array.isArray(doc.components) ? doc.components : [],
+    functions: Array.isArray(doc.functions) ? doc.functions : [],
+    dependencies: Array.isArray(doc.dependencies) ? doc.dependencies : [],
+    connections: Array.isArray(doc.connections) ? doc.connections : [],
+    customWidgets: Array.isArray(doc.customWidgets) ? doc.customWidgets : [],
+    routing: doc.routing ?? undefined,
+  }),
+};
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> {
   let current = raw;

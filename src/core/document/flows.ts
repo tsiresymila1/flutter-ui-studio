@@ -484,6 +484,15 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
       }
       case "streamStop":
         break;
+      case "cacheSet":
+        operandType(doc, step.value, scope, ctx, errors);
+        break;
+      case "cacheGet": {
+        const v = getVariable(doc, step.variableId);
+        if (!v) fail("the cache variable does not exist");
+        else if (v.type !== "string" && v.type !== "json") fail(`"${v.name}" is ${v.type}: a cache value needs text or JSON`);
+        break;
+      }
       case "setAsync": {
         const status = getVariable(doc, step.statusVariableId);
         if (!status) fail("the status variable does not exist");

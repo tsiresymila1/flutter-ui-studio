@@ -46,7 +46,7 @@ describe("Supabase connection export", () => {
 
   it("a project without a Supabase connection keeps the plain main and no Supabase package", () => {
     const f = files(createProject("Plain"));
-    expect(f["lib/main.dart"]).toContain("void main() => runApp(const App());");
+    expect(f["lib/main.dart"]).toContain("ErrorWidget.builder =");
     expect(f["pubspec.yaml"]).not.toContain("supabase_flutter");
   });
 });

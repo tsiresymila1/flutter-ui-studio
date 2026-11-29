@@ -1,4 +1,4 @@
-import { createStarterProject, type ProjectDocument } from "@/core/document";
+import { createStarterProject, type ProjectDocument, type StarterKind } from "@/core/document";
 import { prepareImport, type AssetFiles, type ProjectMeta } from "@/core/persistence";
 import { base64ToBlob } from "@/shared/base64";
 import { getAssetStore } from "./asset-service";
@@ -53,11 +53,11 @@ export async function listProjects(): Promise<ProjectMeta[]> {
   return getStorage().list();
 }
 
-export async function createNewProject(name = "Untitled project"): Promise<void> {
+export async function createNewProject(name = "Untitled project", starter: StarterKind = "blank"): Promise<void> {
   await saveNow();
   const storage = getStorage();
   const existing = await storage.list();
-  const doc = prepareImport(createStarterProject(name), existing);
+  const doc = prepareImport(createStarterProject(name, starter), existing);
   await storage.save(doc);
   useEditorStore.getState().loadProject(doc);
   remember(doc.id);

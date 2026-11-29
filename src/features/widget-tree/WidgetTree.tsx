@@ -45,12 +45,25 @@ export function WidgetTree() {
   }
 
   const rows = useMemo(() => flattenVisible(screen.root, collapsed), [screen.root, collapsed]);
+  /* Large designs: only render the rows near the scroll position (the tree can hold thousands of nodes). */
+  const [scrollTop, setScrollTop] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const ROW_HEIGHT = 28;
+  const windowed = rows.length > 200;
+  const start = windowed ? Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 10) : 0;
+  const end = windowed ? Math.min(rows.length, start + 50) : rows.length;
+  const view = rows.slice(start, end);
   const activeFocusId = focusId && rows.some((r) => r.node.id === focusId) ? focusId : (selectedId && rows.some((r) => r.node.id === selectedId) ? selectedId : rows[0]?.node.id ?? null);
 
   const focusRow = useCallback((id: string) => {
     setFocusId(id);
+    const index = rows.findIndex((r) => r.node.id === id);
+    if (windowed && index >= 0 && listRef.current) {
+      listRef.current.scrollTop = Math.max(0, index * ROW_HEIGHT - ROW_HEIGHT * 4);
+      setScrollTop(listRef.current.scrollTop);
+    }
     requestAnimationFrame(() => rowRefs.current.get(id)?.focus());
-  }, []);
+  }, [rows, windowed]);
 
   const toggle = (id: string, expand: boolean) =>
     setCollapsed((prev) => {
@@ -130,8 +143,9 @@ export function WidgetTree() {
   if (rows.length === 0) return <EmptyState icon={Layers} title="No layers" />;
 
   return (
-    <div {...drag} role="tree" aria-label={`Layers of ${screen.name}`} className="h-full overflow-y-auto py-1" style={{ touchAction: "none" }}>
-      {rows.map(({ node, depth, hasChildren, expanded }) => (
+    <div {...drag} ref={listRef} onScroll={(e) => windowed && setScrollTop(e.currentTarget.scrollTop)} role="tree" aria-label={`Layers of ${screen.name}`} className="h-full overflow-y-auto py-1" style={{ touchAction: "none" }}>
+      {start > 0 && <div aria-hidden style={{ height: start * ROW_HEIGHT }} />}
+      {view.map(({ node, depth, hasChildren, expanded }) => (
         <LayerRow
           key={node.id}
           node={node}
@@ -149,6 +163,7 @@ export function WidgetTree() {
           actions={actions}
         />
       ))}
+      {windowed && end < rows.length && <div aria-hidden style={{ height: (rows.length - end) * ROW_HEIGHT }} />}
     </div>
   );
 }

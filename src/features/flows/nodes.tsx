@@ -24,6 +24,8 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   setAsync: RotateCw,
   streamListen: Radio,
   streamStop: CircleStop,
+  cacheSet: HardDrive,
+  cacheGet: Database,
   terminate: Ban,
   dialog: AppWindow,
   sheet: PanelBottom,
@@ -49,7 +51,7 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
 
 /** The palette, by what the blocks do. Every kind appears once. */
 export const KIND_GROUPS: { title: string; kinds: NodeKind[] }[] = [
-  { title: "Logic", kinds: ["if", "elseIf", "repeat", "forEach", "while", "wait", "terminate", "validateForm", "log", "setAsync", "streamListen", "streamStop"] },
+  { title: "Logic", kinds: ["if", "elseIf", "repeat", "forEach", "while", "wait", "terminate", "validateForm", "log", "setAsync", "streamListen", "streamStop", "cacheSet", "cacheGet"] },
   { title: "Data", kinds: ["update", "setMany", "call", "storage", "parseJson", "jsonGet"] },
   { title: "Screen", kinds: ["navigate", "back", "snackbar", "dialog", "sheet"] },
   { title: "Network", kinds: ["http", "endpoint"] },

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { ComponentType, KeyboardEvent, ReactNode } from "react";
+import { Component, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { LucideProps } from "lucide-react";
 
@@ -226,4 +226,29 @@ export function SegmentedTabs<T extends string>({
 /** Focuses an element once it is rendered (after a section was expanded). */
 export function focusSoon(id: string): void {
   window.requestAnimationFrame(() => document.getElementById(id)?.focus());
+}
+
+/** Catches a render crash in the editor and offers a safe recovery without losing the last saved project. */
+export class EditorErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="grid h-screen place-items-center p-6" role="alert">
+        <div className="grid max-w-md gap-3 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel)] p-5 text-center">
+          <h2 className="text-sm font-semibold">The editor hit an unexpected error</h2>
+          <p className="text-xs text-[var(--studio-muted)]">
+            Your last saved project is safe. Reload to reopen it. If this keeps happening, export your project from the Projects panel on a working screen first.
+          </p>
+          <pre className="max-h-32 overflow-auto rounded bg-[var(--studio-bg)] p-2 text-left font-mono text-[10px] text-[var(--studio-muted)]">{this.state.error.message}</pre>
+          <button type="button" className="studio-btn studio-btn-primary justify-center" onClick={() => window.location.reload()}>Reload the editor</button>
+        </div>
+      </div>
+    );
+  }
 }

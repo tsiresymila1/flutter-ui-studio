@@ -85,4 +85,20 @@ describe("async state", () => {
     expect(errors.some((e) => e.includes("status variable must be text"))).toBe(true);
     expect(errors.some((e) => e.includes("needs a JSON variable"))).toBe(true);
   });
+
+  it("exports local cache read/write blocks with shared_preferences", () => {
+    const { doc: startDoc, status } = base();
+    const steps: Step[] = [
+      { type: "cacheSet", key: "phase", value: { type: "value", value: '{"a":1}' } },
+      { type: "cacheGet", key: "phase", variableId: status },
+    ];
+    const n = createWidgetNode("Button") as WidgetNode;
+    const doc = ok(insertNode(startDoc, { parentId: startDoc.screens[0].root.id, node: { ...n, props: { ...(n as { props: object }).props, onPressed: { type: "flow", steps } } } as unknown as WidgetNode }));
+    const all = Object.fromEntries(generateDart(doc, { project: true }).files.map((f) => [f.path, f.content]));
+    expect(all["lib/shared/offline_cache.dart"]).toContain("class OfflineCache");
+    const screen = all["lib/features/home/presentation/home_screen.dart"];
+    expect(screen).toContain("OfflineCache.write('phase', '{\"a\":1}')");
+    expect(screen).toContain("OfflineCache.read('phase')");
+    expect(all["pubspec.yaml"]).toContain("shared_preferences:");
+  });
 });

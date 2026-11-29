@@ -74,6 +74,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.variableId ? { type: "setMany", changes: [{ variableId: ctx.variableId, op: "reset" }] } : null;
     case "log":
       return { type: "log", message: { type: "value", value: "Hello from the flow" } };
+    case "cacheSet":
+      return { type: "cacheSet", key: "response", value: { type: "value", value: "" } };
+    case "cacheGet":
+      return ctx.variableId ? { type: "cacheGet", key: "response", variableId: ctx.variableId } : null;
     case "streamListen":
       return ctx.endpoint && ctx.jsonVariableId ? { type: "streamListen", connectionId: ctx.endpoint.connectionId, endpointId: ctx.endpoint.endpointId, key: "events", variableId: ctx.jsonVariableId } : null;
     case "streamStop":
