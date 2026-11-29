@@ -32,6 +32,7 @@ import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
 import { PreviewDialog } from "@/features/code/PreviewDialog";
 import { Logo } from "@/components/Logo";
+import { McpBridgeControl } from "@/features/mcp/McpBridgeControl";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RunPanel } from "@/features/code/RunPanel";
 import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
@@ -283,6 +284,7 @@ export function Toolbar({
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="AI assistant" title="Generate a screen or explain the project with a local or remote AI" onClick={onOpenAi}>
           <Sparkles size={13} aria-hidden /> <span className="hidden 2xl:inline">AI</span>
         </button>
+        <McpBridgeControl />
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="DartPad" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
           <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">DartPad</span>
         </button>
