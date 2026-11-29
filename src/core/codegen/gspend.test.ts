@@ -1,0 +1,63 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createStarterProject } from "@/core/document/factory";
+import { parseProject } from "@/core/document/validate";
+import { generateDart } from "./generate";
+
+const project = () => {
+  const doc = createStarterProject("G-Spend", "gspend");
+  const parsed = parseProject(JSON.parse(JSON.stringify(doc)));
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+  return parsed.value;
+};
+const build = () => generateDart(project(), { project: true });
+
+describe("G-Spend starter (tool stress test)", () => {
+  it("dumps the full project when GSPEND_DIR is set", () => {
+    const out = process.env.GSPEND_DIR;
+    if (!out) return;
+    for (const file of build().files) {
+      const target = join(out, file.path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, file.content);
+    }
+  });
+
+  const result = build();
+  const files = Object.fromEntries(result.files.map((f) => [f.path, f.content]));
+  const all = Object.values(files).join("\n");
+
+  it("has no codegen errors", () => {
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("exports the chart custom widget with fl_chart", () => {
+    expect(all).toContain("package:fl_chart/fl_chart.dart");
+    expect(all).toContain("LineChart(");
+    expect(all).toContain("SpendChart(");
+  });
+
+  it("exports the mocked API, response binding and async flow", () => {
+    expect(files["pubspec.yaml"]).toContain("http:");
+    expect(files["lib/api.dart"]).toContain("http.get(");
+    const preview = Object.fromEntries(generateDart(project(), { project: true, previewMocks: true }).files.map((f) => [f.path, f.content]));
+    expect(preview["lib/api.dart"]).toContain("http.Response('{\"items\"");
+    expect(all).toContain("jsonAt(");
+    expect(all).toContain("ref.read(noteProvider.notifier).set('loading')");
+  });
+
+  it("exports two screens with navigation and state", () => {
+    expect(files["lib/features/home/presentation/home_screen.dart"]).toBeDefined();
+    expect(files["lib/features/add_expense/presentation/add_expense_screen.dart"]).toBeDefined();
+    expect(all).toContain("context.push(");
+    expect(all).toContain("ref.read(totalProvider.notifier).set(25.0)");
+  });
+
+  it("ships the production extras", () => {
+    expect(files["lib/l10n/app_en.arb"]).toBeDefined();
+    expect(files["lib/flavors.dart"]).toBeDefined();
+    expect(files["lib/shared/error_boundary.dart"]).toBeDefined();
+    expect(files["test/screens_test.dart"]).toContain("renders without throwing");
+  });
+});

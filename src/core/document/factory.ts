@@ -1,5 +1,8 @@
 import { createId } from "./ids";
 import { getWidgetDefinition } from "./registry";
+import { singleNodeFlow, stepsToFlow } from "./flow-model";
+import { templateDefinition } from "./widget-templates";
+import { WIDGET_TEMPLATES } from "./widget-templates";
 import type { WidgetType } from "./props";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -29,14 +32,14 @@ export function createScreen(name: string, width = 393, height = 852): ScreenDoc
 export const DEFAULT_SEED_COLOR = "#2196F3";
 
 /** Starters offered when creating a project. */
-export const STARTER_KINDS = ["blank", "auth", "dashboard", "commerce"] as const;
+export const STARTER_KINDS = ["blank", "auth", "dashboard", "commerce", "gspend"] as const;
 export type StarterKind = (typeof STARTER_KINDS)[number];
-export const STARTER_LABELS: Record<StarterKind, string> = { blank: "Blank", auth: "Login screen", dashboard: "Dashboard", commerce: "Product grid" };
+export const STARTER_LABELS: Record<StarterKind, string> = { blank: "Blank", auth: "Login screen", dashboard: "Dashboard", commerce: "Product grid", gspend: "G-Spend · expense tracker" };
 
 /** What the studio creates for "New project": a themed project with an optional starting layout. */
 export function createStarterProject(name: string, kind: StarterKind = "blank"): ProjectDocument {
   const base = createProject(name);
-  const doc: ProjectDocument = { ...base, theme: { ...base.theme, app: { seedColor: DEFAULT_SEED_COLOR, themeMode: "system", useMaterial3: true } } };
+  let doc: ProjectDocument = { ...base, theme: { ...base.theme, app: { seedColor: DEFAULT_SEED_COLOR, themeMode: "system", useMaterial3: true } } };
   const root = doc.screens[0].root;
   const add = (type: Parameters<typeof createWidgetNode>[0], props: Record<string, unknown> = {}, children: WidgetNode[] = []): WidgetNode => {
     const node = createWidgetNode(type);
@@ -50,6 +53,47 @@ export function createStarterProject(name: string, kind: StarterKind = "blank"):
   } else if (kind === "dashboard") {
     const title = add("Text", { text: "Dashboard", style: { fontSize: 24, fontWeight: 700 } } as never);
     root.children = [title, add("Card", {}, [add("Text", { text: "Welcome back" })])];
+  } else if (kind === "gspend") {
+    // A full expense tracker: chart, async state, API mock, state bindings, two screens and navigation.
+    const chartTemplate = WIDGET_TEMPLATES.find((t) => t.id === "line-chart")!;
+    const chartDef = { id: createId("customWidget"), name: "SpendChart", ...templateDefinition(chartTemplate) };
+    const cid = createId("connection");
+    const eid = createId("endpoint");
+    doc = {
+      ...doc,
+      customWidgets: [chartDef],
+      connections: [{
+        id: cid, name: "expenses", baseUrl: "https://api.example.com", headers: [],
+        endpoints: [{ id: eid, name: "listExpenses", method: "GET", path: "/expenses", inputs: [], mockBody: "{\"items\":[{\"amount\":12},{\"amount\":25},{\"amount\":18}]}" }],
+      }],
+      state: { variables: [
+        { id: createId("variable"), name: "total", type: "double", initial: 0, scope: { type: "app" } },
+        { id: createId("variable"), name: "history", type: "json", initial: "[]", scope: { type: "app" } },
+        { id: createId("variable"), name: "note", type: "string", initial: "", scope: { type: "app" } },
+      ] },
+    };
+    const [total, history, note] = doc.state!.variables.map((v) => v.id);
+    const chart = { ...createWidgetNode("CustomWidget"), props: { widgetId: chartDef.id, values: { title: "Spending", values: "12,25,18" } } } as WidgetNode;
+    const summary = add("Text", { text: "G-Spend · track every expense" });
+    const totalText = add("Text", { text: "Total: 0.0" });
+    const openButton = add("Button", { label: "Add expense", onPressed: { type: "navigate", screenId: "", mode: "push" } } as never);
+    doc.screens[0].name = "Home";
+    doc.screens[0].root.children = [summary, chart, totalText, openButton];
+    doc.screens[0].scaffold = { onLoad: stepsToFlow([
+      { type: "setAsync", op: "start", statusVariableId: note, dataVariableId: history },
+      { type: "endpoint", connectionId: cid, endpointId: eid, args: {}, result: [{ variableId: history, path: "items" }] },
+      { type: "setAsync", op: "success", statusVariableId: note, dataVariableId: history, data: { type: "value", value: "[]" } },
+    ]) };
+    const addScreen = { ...doc.screens[0], id: createId("screen"), name: "Add expense" };
+    addScreen.root = { ...createRootNode(), children: [] };
+    addScreen.scaffold = undefined;
+    const field = add("TextField", { labelText: "Expense note", valueVariable: note });
+    const save = add("Button", { label: "Save expense", onPressed: singleNodeFlow({ type: "update", variableId: total, op: "set", value: { type: "value", value: 25 } }) });
+    addScreen.root.children = [field, save];
+    doc.screens.push(addScreen);
+    // Now that the second screen exists, point the navigation action at it.
+    (openButton as { props: { onPressed: { screenId: string } } }).props.onPressed.screenId = addScreen.id;
+    void total;
   } else if (kind === "commerce") {
     const title = add("Text", { text: "Products", style: { fontSize: 24, fontWeight: 700 } } as never);
     root.children = [title, add("GridView", { crossAxisCount: 2 }, [add("Card", {}, [add("Text", { text: "Product" })])])];

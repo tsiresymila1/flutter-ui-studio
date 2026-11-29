@@ -17,7 +17,8 @@ export type EndpointDefinition = { id: string; name: string; method: HttpMethod;
  * `kind` unset = REST. `"supabase"`: `baseUrl` is the (public) project URL, there are no headers or endpoints, and the anon key is a secret
  * read from `--dart-define` (see `supabaseEnvKey`); the project has at most one.
  */
-export type ConnectionKind = "rest" | "supabase" | "graphql" | "websocket" | "sse";
+export const CONNECTION_KINDS = ["rest", "supabase", "graphql", "websocket", "sse"] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 export type ConnectionDefinition = { id: string; name: string; kind?: "supabase" | "graphql" | "websocket" | "sse"; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
 
 export const CONNECTION_LIMIT = 10;
@@ -47,7 +48,7 @@ const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNam
 export const connectionSchema = z.strictObject({
   id: z.string().min(1),
   name: functionNameSchema,
-  kind: z.enum(["supabase", "graphql", "websocket", "sse"]).optional(),
+  kind: z.enum(CONNECTION_KINDS.filter((k) => k !== "rest") as unknown as ["supabase", "graphql", "websocket", "sse"]).optional(),
   baseUrl: z.string(),
   headers: z.array(headerSchema).max(HEADER_LIMIT),
   endpoints: z.array(endpointSchema).max(ENDPOINT_LIMIT),

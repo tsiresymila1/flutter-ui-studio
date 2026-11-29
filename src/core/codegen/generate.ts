@@ -786,7 +786,12 @@ function generateApiFiles(doc: ProjectDocument, options: GenerateOptions): Expor
   const secrets = secretHeaders(doc);
   const rest = connectionsOf(doc).filter((c) => c.kind !== "supabase");
   const needsSocket = rest.some((c) => c.kind === "websocket");
-  const lines = ["import 'dart:convert';", "", "import 'package:http/http.dart' as http;", ...(needsSocket ? ["import 'package:web_socket_channel/web_socket_channel.dart';", ""] : []), ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
+  const needsConvert = rest.some((c) => c.kind === "graphql" || c.kind === "sse" || c.endpoints.some((e) => {
+    if (e.method === "GET" || e.method === "DELETE") return false;
+    const inPath = new Set(pathParams(e.path));
+    return e.inputs.some((i) => !inPath.has(i.name));
+  }));
+  const lines = [...(needsConvert ? ["import 'dart:convert';", ""] : []), "import 'package:http/http.dart' as http;", ...(needsSocket ? ["import 'package:web_socket_channel/web_socket_channel.dart';", ""] : []), ...(secrets.length > 0 ? ["", "import 'env.dart';"] : []), ""];
   for (const c of rest) {
     lines.push(`/// REST connection "${c.name}": ${c.baseUrl.replace(/[\r\n]/g, " ")}`, `class ${connectionClass(c)} {`, `  const ${connectionClass(c)}._();`, "", `  static const String _baseUrl = ${printExpr(dartString(c.baseUrl), 0, 0)};`);
     const headers = c.headers.map((h) => `${printExpr(dartString(h.name), 0, 0)}: ${h.secret ? `Env.${secrets.find((s) => s.connection === c.name && s.header === h.name)?.field ?? "unknown"}` : printExpr(dartString(h.value ?? ""), 0, 0)}`);
@@ -1235,9 +1240,9 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         break;
       }
       case "setAsync": {
-        const status = getVariable(g.ctx.doc, step.statusVariableId);
-        const data = step.dataVariableId ? getVariable(g.ctx.doc, step.dataVariableId) : undefined;
-        const error = step.errorVariableId ? getVariable(g.ctx.doc, step.errorVariableId) : undefined;
+        const status = claimVariable(g.ctx, getVariable(g.ctx.doc, step.statusVariableId), "An async status variable", g.nodeId);
+        const data = step.dataVariableId ? claimVariable(g.ctx, getVariable(g.ctx.doc, step.dataVariableId), "Async data", g.nodeId) : undefined;
+        const error = step.errorVariableId ? claimVariable(g.ctx, getVariable(g.ctx.doc, step.errorVariableId), "Async error", g.nodeId) : undefined;
         const phase = step.op === "start" ? "loading" : step.op === "success" ? "data" : "error";
         if (status) emit(`${writeState(status, printExpr(dartString(phase), 0, 0))};`);
         if (step.op === "success" && data) {
@@ -1254,7 +1259,7 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
       case "streamListen": {
         const connection = getConnection(g.ctx.doc, step.connectionId);
         const endpoint = getEndpoint(g.ctx.doc, step.connectionId, step.endpointId);
-        const variable = getVariable(g.ctx.doc, step.variableId);
+        const variable = claimVariable(g.ctx, getVariable(g.ctx.doc, step.variableId), "A stream variable", g.nodeId);
         if (!connection || !endpoint || !variable) {
           diagnose(g.ctx, "error", "codegen/stream-missing", "A stream block points at a missing endpoint or variable; it was skipped.", g.nodeId);
           break;
@@ -1282,7 +1287,7 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
       case "cacheGet": {
         requirePackage(g, "storage");
         requireOfflineCache(g.ctx);
-        const v = getVariable(g.ctx.doc, step.variableId);
+        const v = claimVariable(g.ctx, getVariable(g.ctx.doc, step.variableId), "A cache variable", g.nodeId);
         if (!v) break;
         const n = ++g.seq;
         emit(`final cached${n} = await OfflineCache.read(${printExpr(dartString(step.key), 0, 0)});`);
@@ -1397,7 +1402,7 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
       }
       case "endpoint":
       case "http": {
-        requirePackage(g, "http");
+        if (step.type === "http") requirePackage(g, "http");
         const n = ++g.seq;
         let request: string;
         if (step.type === "endpoint") {
@@ -1436,7 +1441,7 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         const emitBindings = (indent: string) => {
           out.push(`${indent}final decoded${n} = decodeJsonSafe(${res}.body);`);
           for (const binding of bindings) {
-            const v = getVariable(g.ctx.doc, binding.variableId);
+            const v = claimVariable(g.ctx, getVariable(g.ctx.doc, binding.variableId), "A response binding", g.nodeId);
             if (!v) continue;
             const path = printExpr(dartString(binding.path), 0, 0);
             const read = (fn: string, fallback: string) => `${fn}(decoded${n}, ${path}) ?? ${fallback}`;

@@ -124,8 +124,8 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
     if (value.type === "set" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: value.value });
     if (value.type === "update" && typeof value.variableId === "string") out.push({ kind: "update", variableId: value.variableId });
     if (value.type === "setMany" && Array.isArray(value.changes)) for (const change of value.changes) actionVariableUses({ ...(isRecord(change) ? change : {}), type: "update" }, out);
-    if (value.type === "streamListen" && typeof value.variableId === "string") out.push({ kind: "set", variableId: value.variableId, value: "" });
-    if (value.type === "setAsync") for (const key of ["statusVariableId", "dataVariableId", "errorVariableId"]) if (typeof value[key] === "string") out.push(key === "dataVariableId" ? { kind: "json", variableId: value[key] as string } : { kind: "set", variableId: value[key] as string, value: "" });
+    if (value.type === "streamListen" && typeof value.variableId === "string") out.push({ kind: "arg", variableId: value.variableId });
+    if (value.type === "setAsync") for (const key of ["statusVariableId", "dataVariableId", "errorVariableId"]) if (typeof value[key] === "string") out.push({ kind: "arg", variableId: value[key] as string });
     if (value.type === "forEach") {
       for (const key of ["listVariableId", "itemVariableId"]) if (typeof value[key] === "string") out.push({ kind: "json", variableId: value[key] as string });
       if (typeof value.indexVariableId === "string") out.push({ kind: "update", variableId: value.indexVariableId });
@@ -133,7 +133,7 @@ export function actionVariableUses(value: unknown, out: VariableUse[] = []): Var
     if ((value.type === "parseJson" || value.type === "jsonGet" || value.type === "supabaseTable" || value.type === "supabaseRpc" || value.type === "supabaseFunction" || value.type === "supabaseStream") && typeof value.variableId === "string") out.push({ kind: "json", variableId: value.variableId });
     if (value.type === "jsonGet" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
     if (value.type === "supabaseStorage" && typeof value.into === "string") out.push({ kind: "scalar", variableId: value.into });
-    if ((value.type === "http" || value.type === "endpoint") && Array.isArray(value.result)) for (const binding of value.result) if (isRecord(binding) && typeof binding.variableId === "string") out.push({ kind: "set", variableId: binding.variableId, value: binding.path });
+    if ((value.type === "http" || value.type === "endpoint") && Array.isArray(value.result)) for (const binding of value.result) if (isRecord(binding) && typeof binding.variableId === "string") out.push({ kind: "arg", variableId: binding.variableId });
     if (value.type === "supabaseUser") for (const key of ["idInto", "emailInto", "signedInInto"]) if (typeof value[key] === "string") out.push({ kind: "scalar", variableId: value[key] as string });
     // A `variable` operand: a call argument, a flow condition side, a value to write…
     if (value.type === "variable" && typeof value.variableId === "string") out.push({ kind: "arg", variableId: value.variableId });

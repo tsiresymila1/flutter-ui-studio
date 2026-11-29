@@ -46,6 +46,20 @@ export const WIDGET_TEMPLATES: readonly WidgetTemplate[] = [
     body: "final urls = imageUrls.split(',').map((u) => u.trim()).where((u) => u.isNotEmpty).toList();\nreturn CarouselSlider(\n  items: [for (final url in urls) Image.network(url, fit: BoxFit.cover)],\n  options: CarouselOptions(height: height, viewportFraction: viewportFraction),\n);\n",
   },
   {
+    id: "line-chart",
+    title: "Line chart",
+    description: "A simple line chart from comma-separated numbers, with fl_chart.",
+    package: "fl_chart",
+    imports: ["package:fl_chart/fl_chart.dart"],
+    props: [
+      { key: "title", label: "Title", type: "string", default: "Overview" },
+      { key: "values", label: "Values (comma-separated)", type: "string", default: "12,25,18,30,22" },
+      { key: "height", label: "Height", type: "double", default: 180 },
+    ],
+    doc: "Plots comma-separated numbers as a line chart. Replace `values` with your own data.",
+    body: "final spots = values.split(',').map((s) => double.tryParse(s.trim()) ?? 0).toList();\nreturn Column(\n  crossAxisAlignment: CrossAxisAlignment.start,\n  children: [\n    Text(title),\n    SizedBox(\n      height: height,\n      child: LineChart(LineChartData(\n        lineBarsData: [\n          LineChartBarData(\n            spots: [for (var i = 0; i < spots.length; i++) FlSpot(i.toDouble(), spots[i])],\n            isCurved: true,\n            barWidth: 3,\n          ),\n        ],\n        titlesData: const FlTitlesData(show: false),\n        borderData: FlBorderData(show: false),\n      )),\n    ),\n  ],\n);\n",
+  },
+  {
     id: "custom-bottom-bar",
     title: "Custom bottom bar",
     description: "A Material navigation bar with your own labels and a tap callback — no extra package needed.",

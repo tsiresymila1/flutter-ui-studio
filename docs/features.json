@@ -1,0 +1,616 @@
+{
+  "meta": {
+    "generator": "Flutter UI Studio",
+    "schemaVersion": 1,
+    "description": "Capability manifest of the editor: widgets, flow blocks, types, protocols, templates and starters."
+  },
+  "widgets": [
+    {
+      "type": "Text",
+      "name": "Text",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "text",
+        "style.tokenId",
+        "style.fontSize",
+        "style.fontWeight",
+        "style.fontStyle",
+        "style.fontFamily",
+        "style.color",
+        "style.decoration",
+        "style.height",
+        "style.letterSpacing",
+        "style.wordSpacing",
+        "textAlign",
+        "maxLines",
+        "overflow",
+        "softWrap",
+        "semanticsLabel",
+        "onTap"
+      ]
+    },
+    {
+      "type": "Icon",
+      "name": "Icon",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "icon",
+        "size",
+        "color",
+        "semanticLabel",
+        "onTap"
+      ]
+    },
+    {
+      "type": "Button",
+      "name": "Button",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "label",
+        "variant",
+        "icon",
+        "iconSize",
+        "iconColor",
+        "enabled",
+        "onPressed",
+        "backgroundColor",
+        "foregroundColor",
+        "side",
+        "borderRadius",
+        "elevation",
+        "fontSize",
+        "fontWeight",
+        "padding",
+        "minWidth",
+        "minHeight"
+      ]
+    },
+    {
+      "type": "Container",
+      "name": "Container",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "width",
+        "height",
+        "constraints.minWidth",
+        "constraints.maxWidth",
+        "constraints.minHeight",
+        "constraints.maxHeight",
+        "padding",
+        "margin",
+        "alignment",
+        "clipBehavior",
+        "decoration.color",
+        "decoration.gradient",
+        "decoration.shape",
+        "decoration.borderRadius",
+        "decoration.border",
+        "decoration.borderSides",
+        "decoration.boxShadow",
+        "onTap"
+      ]
+    },
+    {
+      "type": "Row",
+      "name": "Row",
+      "category": "layout",
+      "childRule": "multi",
+      "properties": [
+        "mainAxisAlignment",
+        "crossAxisAlignment",
+        "mainAxisSize",
+        "spacing"
+      ]
+    },
+    {
+      "type": "Column",
+      "name": "Column",
+      "category": "layout",
+      "childRule": "multi",
+      "properties": [
+        "mainAxisAlignment",
+        "crossAxisAlignment",
+        "mainAxisSize",
+        "spacing"
+      ]
+    },
+    {
+      "type": "Padding",
+      "name": "Padding",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "padding"
+      ]
+    },
+    {
+      "type": "SizedBox",
+      "name": "SizedBox",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "width",
+        "height"
+      ]
+    },
+    {
+      "type": "Center",
+      "name": "Center",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "widthFactor",
+        "heightFactor"
+      ]
+    },
+    {
+      "type": "Align",
+      "name": "Align",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "alignment",
+        "widthFactor",
+        "heightFactor"
+      ]
+    },
+    {
+      "type": "Stack",
+      "name": "Stack",
+      "category": "layout",
+      "childRule": "multi",
+      "properties": [
+        "alignment",
+        "fit",
+        "clipBehavior"
+      ]
+    },
+    {
+      "type": "Positioned",
+      "name": "Positioned",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "left",
+        "top",
+        "right",
+        "bottom",
+        "width",
+        "height"
+      ]
+    },
+    {
+      "type": "Expanded",
+      "name": "Expanded",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "flex"
+      ]
+    },
+    {
+      "type": "Flexible",
+      "name": "Flexible",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "flex",
+        "fit"
+      ]
+    },
+    {
+      "type": "Spacer",
+      "name": "Spacer",
+      "category": "layout",
+      "childRule": "none",
+      "properties": [
+        "flex"
+      ]
+    },
+    {
+      "type": "Divider",
+      "name": "Divider",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "thickness",
+        "height",
+        "indent",
+        "endIndent",
+        "color"
+      ]
+    },
+    {
+      "type": "Image",
+      "name": "Image",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "asset",
+        "url",
+        "fit",
+        "width",
+        "height",
+        "borderRadius",
+        "semanticLabel",
+        "onTap"
+      ]
+    },
+    {
+      "type": "IconButton",
+      "name": "IconButton",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "icon",
+        "variant",
+        "size",
+        "color",
+        "tooltip",
+        "enabled",
+        "onPressed"
+      ]
+    },
+    {
+      "type": "TextField",
+      "name": "TextField",
+      "category": "basic",
+      "childRule": "multi",
+      "properties": [
+        "labelText",
+        "hintText",
+        "helperText",
+        "errorText",
+        "prefixIcon",
+        "prefixIconColor",
+        "prefixIconSize",
+        "suffixIcon",
+        "suffixIconColor",
+        "suffixIconSize",
+        "border",
+        "filled",
+        "fillColor",
+        "textAlign",
+        "keyboardType",
+        "obscureText",
+        "minLines",
+        "maxLines",
+        "enabled",
+        "valueVariable",
+        "textStyle",
+        "labelStyle",
+        "hintStyle",
+        "validation",
+        "onChanged",
+        "onSubmitted"
+      ]
+    },
+    {
+      "type": "Checkbox",
+      "name": "Checkbox",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "value",
+        "enabled",
+        "activeColor",
+        "valueVariable",
+        "onChanged"
+      ]
+    },
+    {
+      "type": "Switch",
+      "name": "Switch",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "value",
+        "enabled",
+        "activeColor",
+        "valueVariable",
+        "onChanged"
+      ]
+    },
+    {
+      "type": "ListTile",
+      "name": "ListTile",
+      "category": "basic",
+      "childRule": "multi",
+      "properties": [
+        "title",
+        "subtitle",
+        "leadingIcon",
+        "trailingIcon",
+        "iconColor",
+        "dense",
+        "enabled",
+        "onTap"
+      ]
+    },
+    {
+      "type": "Slider",
+      "name": "Slider",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "value",
+        "min",
+        "max",
+        "divisions",
+        "activeColor",
+        "enabled",
+        "valueVariable",
+        "onChanged"
+      ]
+    },
+    {
+      "type": "RadioGroup",
+      "name": "RadioGroup",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "options",
+        "selected",
+        "activeColor",
+        "enabled",
+        "valueVariable",
+        "onChanged"
+      ]
+    },
+    {
+      "type": "Card",
+      "name": "Card",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "color",
+        "elevation",
+        "borderRadius",
+        "margin",
+        "clipBehavior",
+        "onTap"
+      ]
+    },
+    {
+      "type": "Opacity",
+      "name": "Opacity",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "opacity"
+      ]
+    },
+    {
+      "type": "AspectRatio",
+      "name": "AspectRatio",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "aspectRatio"
+      ]
+    },
+    {
+      "type": "Wrap",
+      "name": "Wrap",
+      "category": "layout",
+      "childRule": "multi",
+      "properties": [
+        "direction",
+        "alignment",
+        "runAlignment",
+        "crossAxisAlignment",
+        "spacing",
+        "runSpacing"
+      ]
+    },
+    {
+      "type": "AsyncBuilder",
+      "name": "Async builder",
+      "category": "layout",
+      "childRule": "single",
+      "properties": [
+        "statusVariableId",
+        "dataVariableId",
+        "errorVariableId",
+        "loadingText",
+        "errorText"
+      ]
+    },
+    {
+      "type": "ListView",
+      "name": "ListView",
+      "category": "scroll",
+      "childRule": "multi",
+      "properties": [
+        "scrollDirection",
+        "padding",
+        "itemSpacing",
+        "shrinkWrap",
+        "data"
+      ]
+    },
+    {
+      "type": "SingleChildScrollView",
+      "name": "ScrollView",
+      "category": "scroll",
+      "childRule": "single",
+      "properties": [
+        "scrollDirection",
+        "padding"
+      ]
+    },
+    {
+      "type": "GridView",
+      "name": "GridView",
+      "category": "scroll",
+      "childRule": "multi",
+      "properties": [
+        "scrollDirection",
+        "crossAxisCount",
+        "mainAxisSpacing",
+        "crossAxisSpacing",
+        "childAspectRatio",
+        "padding",
+        "shrinkWrap",
+        "data"
+      ]
+    },
+    {
+      "type": "ComponentInstance",
+      "name": "Component",
+      "category": "component",
+      "childRule": "multi",
+      "properties": []
+    },
+    {
+      "type": "SlotContent",
+      "name": "Slot content",
+      "category": "component",
+      "childRule": "multi",
+      "properties": []
+    },
+    {
+      "type": "CustomWidget",
+      "name": "Custom widget",
+      "category": "component",
+      "childRule": "multi",
+      "properties": []
+    }
+  ],
+  "flowBlocks": [
+    "back",
+    "cacheGet",
+    "cacheSet",
+    "call",
+    "copy",
+    "dialog",
+    "elseIf",
+    "endpoint",
+    "forEach",
+    "haptic",
+    "http",
+    "if",
+    "jsonGet",
+    "log",
+    "navigate",
+    "openUrl",
+    "parseJson",
+    "repeat",
+    "setAsync",
+    "setMany",
+    "share",
+    "sheet",
+    "snackbar",
+    "storage",
+    "streamListen",
+    "streamStop",
+    "supabaseAuth",
+    "supabaseFunction",
+    "supabaseRpc",
+    "supabaseStorage",
+    "supabaseStream",
+    "supabaseStreamStop",
+    "supabaseTable",
+    "supabaseUser",
+    "terminate",
+    "update",
+    "validateForm",
+    "wait",
+    "while"
+  ],
+  "stateVariableTypes": [
+    "string",
+    "int",
+    "double",
+    "bool",
+    "json"
+  ],
+  "customPropTypes": [
+    "string",
+    "int",
+    "double",
+    "bool",
+    "color",
+    "asset",
+    "select",
+    "action",
+    "widget"
+  ],
+  "httpMethods": [
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE"
+  ],
+  "connectionKinds": [
+    "rest",
+    "supabase",
+    "graphql",
+    "websocket",
+    "sse"
+  ],
+  "widgetTemplates": [
+    {
+      "id": "audio-player",
+      "title": "Audio player",
+      "package": "audioplayers",
+      "props": [
+        "url",
+        "buttonLabel",
+        "autoPlay"
+      ]
+    },
+    {
+      "id": "carousel",
+      "title": "Image carousel",
+      "package": "carousel_slider",
+      "props": [
+        "imageUrls",
+        "height",
+        "viewportFraction"
+      ]
+    },
+    {
+      "id": "line-chart",
+      "title": "Line chart",
+      "package": "fl_chart",
+      "props": [
+        "title",
+        "values",
+        "height"
+      ]
+    },
+    {
+      "id": "custom-bottom-bar",
+      "title": "Custom bottom bar",
+      "package": null,
+      "props": [
+        "labels",
+        "selectedIndex",
+        "onTap"
+      ]
+    }
+  ],
+  "starters": [
+    "blank",
+    "auth",
+    "dashboard",
+    "commerce",
+    "gspend"
+  ],
+  "codegen": {
+    "state": "Riverpod Notifier providers (global/screen/component scope, persistence, async phase helpers)",
+    "navigation": "go_router with guarded routes, route parameters, 404 and error screens",
+    "api": "REST, GraphQL, WebSocket, SSE and Supabase clients; response→state bindings; preview mocks",
+    "offline": "shared_preferences cache and offline_cache.dart",
+    "analysis": "flutter analyze diagnostics + Dart LSP completion/hover in local editors",
+    "tests": "widget smoke test, per-screen smoke tests, golden export snapshots",
+    "i18n": "app_en.arb skeleton from literal UI strings",
+    "flavors": "dev/staging/prod via --dart-define=FLAVOR"
+  }
+}
