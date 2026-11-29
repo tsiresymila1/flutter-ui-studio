@@ -196,7 +196,7 @@ describe("Flutter constructor assertions", () => {
 
 describe("starter project", () => {
   it("starts with Flutter's blue Material 3 theme and is a valid project", async () => {
-    const { createStarterProject, validateInvariants, DEFAULT_SEED_COLOR } = await import("./index");
+    const { createStarterProject, validateInvariants } = await import("./index");
     const doc = createStarterProject("New");
     expect(doc.theme.app).toEqual({ seedColor: "#5B4AF7", themeMode: "light", useMaterial3: true });
     expect(validateInvariants(doc)).toEqual([]);
