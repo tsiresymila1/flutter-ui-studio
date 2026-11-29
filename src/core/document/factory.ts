@@ -1,8 +1,6 @@
 import { createId } from "./ids";
 import { getWidgetDefinition } from "./registry";
 import { singleNodeFlow, stepsToFlow } from "./flow-model";
-import { templateDefinition } from "./widget-templates";
-import { WIDGET_TEMPLATES } from "./widget-templates";
 import type { WidgetType } from "./props";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -55,8 +53,18 @@ export function createStarterProject(name: string, kind: StarterKind = "blank"):
     root.children = [title, add("Card", {}, [add("Text", { text: "Welcome back" })])];
   } else if (kind === "gspend") {
     // A full expense tracker: chart, async state, API mock, state bindings, two screens and navigation.
-    const chartTemplate = WIDGET_TEMPLATES.find((t) => t.id === "line-chart")!;
-    const chartDef = { id: createId("customWidget"), name: "SpendChart", ...templateDefinition(chartTemplate) };
+    // A pure-Flutter bar chart: no external package, so the browser preview compiles out of the box.
+    const chartDef = {
+      id: createId("customWidget"),
+      name: "SpendChart",
+      props: [
+        { key: "title", label: "Title", type: "string" as const, default: "Spending" },
+        { key: "values", label: "Values", type: "string" as const, default: "12,25,18" },
+        { key: "height", label: "Height", type: "double" as const, default: 180 },
+      ],
+      doc: "A small bar chart drawn with plain Flutter widgets (works in the browser preview).",
+      body: "final bars = values.split(',').map((s) => double.tryParse(s.trim()) ?? 0).toList();\nfinal biggest = bars.fold<double>(0, (a, b) => a > b ? a : b);\nreturn Column(\n  crossAxisAlignment: CrossAxisAlignment.start,\n  children: [\n    Text(title),\n    SizedBox(\n      height: height,\n      child: Row(\n        crossAxisAlignment: CrossAxisAlignment.end,\n        children: [\n          for (final value in bars)\n            Expanded(\n              child: Container(\n                margin: const EdgeInsets.symmetric(horizontal: 2),\n                height: biggest == 0 ? 0 : (value / biggest) * height,\n                decoration: BoxDecoration(color: Colors.blue, borderRadius: BorderRadius.circular(4)),\n              ),\n            ),\n        ],\n      ),\n    ),\n  ],\n);\n",
+    };
     const cid = createId("connection");
     const eid = createId("endpoint");
     doc = {

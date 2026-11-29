@@ -5,6 +5,7 @@ import { createStarterProject } from "@/core/document/factory";
 import { parseProject } from "@/core/document/validate";
 import { parseProjectFile } from "@/core/persistence/project-file";
 import { generateDart } from "./generate";
+import { buildPreviewSource } from "@/features/code/preview-source";
 
 const project = () => {
   const doc = createStarterProject("G-Spend", "gspend");
@@ -15,6 +16,17 @@ const project = () => {
 const build = () => generateDart(project(), { project: true });
 
 describe("G-Spend starter (tool stress test)", () => {
+  it("writes the DartPad preview project when GSPEND_PREVIEW_DIR is set", () => {
+    const out = process.env.GSPEND_PREVIEW_DIR;
+    if (!out) return;
+    const { files } = buildPreviewSource(project());
+    for (const file of files) {
+      const target = join(out, file.path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, file.content);
+    }
+  });
+
   it("writes an importable project file when GSPEND_PROJECT_FILE is set", () => {
     const out = process.env.GSPEND_PROJECT_FILE;
     if (!out) return;
@@ -41,10 +53,11 @@ describe("G-Spend starter (tool stress test)", () => {
     expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 
-  it("exports the chart custom widget with fl_chart", () => {
-    expect(all).toContain("package:fl_chart/fl_chart.dart");
-    expect(all).toContain("LineChart(");
+  it("exports a pure-Flutter chart that also works in the preview", () => {
+    expect(all).not.toContain("fl_chart");
     expect(all).toContain("SpendChart(");
+    expect(all).toContain("Colors.blue");
+    expect(all).toContain("crossAxisAlignment: CrossAxisAlignment.end");
   });
 
   it("exports the mocked API, response binding and async flow", () => {
