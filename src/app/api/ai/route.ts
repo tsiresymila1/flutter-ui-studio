@@ -1,4 +1,4 @@
-import { aiAllowsRequest, aiConfig, askAi } from "@/server/ai";
+import { aiAllowsRequest, aiConfig, askAi, cliAvailable } from "@/server/ai";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!body || typeof body.prompt !== "string") return Response.json({ error: "Bad request" }, { status: 400 });
   const mode = body.mode === "generate" ? "generate" : "explain";
   try {
-    const reply = await askAi(body.prompt, mode === "generate" ? SYSTEM_GENERATE : SYSTEM_EXPLAIN, typeof body.context === "string" ? body.context : "");
+    const reply = await askAi(body.prompt, mode === "generate" ? SYSTEM_GENERATE : SYSTEM_EXPLAIN, typeof body.context === "string" ? body.context : "", mode === "generate");
     return Response.json(reply);
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "AI request failed" }, { status: 502 });
@@ -36,5 +36,5 @@ export async function POST(request: Request): Promise<Response> {
 
 export async function GET() {
   const config = aiConfig();
-  return Response.json({ provider: config.provider, model: config.model, baseUrl: config.provider === "ollama" ? config.baseUrl : "(configured)", hasKey: config.hasKey });
+  return Response.json({ provider: config.provider, model: config.model, baseUrl: config.provider === "ollama" ? config.baseUrl : "(configured)", hasKey: config.hasKey, claudeCli: cliAvailable(process.env.CLAUDE_BIN?.trim() || "claude"), codexCli: cliAvailable(process.env.CODEX_BIN?.trim() || "codex"), opencodeCli: cliAvailable(process.env.OPENCODE_BIN?.trim() || "opencode") });
 }

@@ -40,7 +40,7 @@ function manifest() {
       analysis: "flutter analyze diagnostics + Dart LSP completion/hover in local editors",
       tests: "widget smoke test, per-screen smoke tests, golden export snapshots",
       i18n: "app_en.arb skeleton from literal UI strings",
-      ai: "Ollama local, OpenAI-compatible API, Anthropic Claude API, local Claude/Codex CLIs; MCP stdio bridge",
+      ai: "Ollama local, OpenAI-compatible API, Anthropic Claude API, local Claude/Codex/OpenCode CLIs (opencode/hy4-flash-free); MCP stdio bridge",
       flavors: "dev/staging/prod via --dart-define=FLAVOR",
     },
   };
