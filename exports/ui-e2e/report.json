@@ -1,0 +1,59 @@
+{
+  "url": "http://localhost:3000",
+  "checks": [
+    {
+      "name": "toolbar renders Projects button",
+      "pass": true
+    },
+    {
+      "name": "toolbar renders AI button",
+      "pass": true
+    },
+    {
+      "name": "toolbar renders MCP bridge button",
+      "pass": true
+    },
+    {
+      "name": "AI dialog opens",
+      "pass": true
+    },
+    {
+      "name": "AI dialog has mode cards",
+      "pass": true
+    },
+    {
+      "name": "AI dialog has prompt textarea",
+      "pass": true
+    },
+    {
+      "name": "AI dialog has send button",
+      "pass": true
+    },
+    {
+      "name": "AI dialog has MCP tools section",
+      "pass": true
+    },
+    {
+      "name": "mode switch changes prompt",
+      "pass": true
+    },
+    {
+      "name": "AI dialog closes",
+      "pass": true
+    },
+    {
+      "name": "MCP panel opens with token field",
+      "pass": true
+    },
+    {
+      "name": "no console errors",
+      "pass": true
+    }
+  ],
+  "consoleErrors": [],
+  "screenshots": [
+    "01-studio.png",
+    "02-ai-dialog.png",
+    "03-mcp-panel.png"
+  ]
+}

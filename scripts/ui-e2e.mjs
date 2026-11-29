@@ -1,0 +1,123 @@
+// End-to-end UI check of the studio with headless Chrome driven over CDP.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const CHROME = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const URL = process.env.STUDIO_URL || "http://localhost:3000";
+const OUT = process.env.UI_E2E_OUT || "exports/ui-e2e";
+const PROFILE = process.env.UI_E2E_PROFILE || "/private/var/folders/l2/vgqt2l4n11zddq69v4tdc0d00000gn/T/opencode/ui-e2e-profile";
+mkdirSync(OUT, { recursive: true });
+rmSync(PROFILE, { recursive: true, force: true });
+mkdirSync(PROFILE, { recursive: true });
+
+const child = spawn(CHROME, [
+  "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--no-first-run",
+  `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--window-size=1440,900", "about:blank",
+], { stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const die = (msg) => { console.error(msg); child.kill("SIGKILL"); process.exit(1); };
+const portFile = join(PROFILE, "DevToolsActivePort");
+
+let port = 0;
+for (let i = 0; i < 100; i++) {
+  if (existsSync(portFile)) { port = Number(readFileSync(portFile, "utf8").split("\n")[0]); break; }
+  await sleep(100);
+}
+if (!port) die("Chrome debugging port not available");
+
+let target;
+for (let i = 0; i < 100; i++) {
+  try {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    target = targets.find((t) => t.type === "page");
+    if (target?.webSocketDebuggerUrl) break;
+  } catch { /* starting */ }
+  await sleep(100);
+}
+if (!target?.webSocketDebuggerUrl) die("Chrome page target not found");
+
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+let id = 0;
+const pending = new Map();
+const errors = [];
+ws.onmessage = (event) => {
+  const message = JSON.parse(event.data);
+  if (message.method === "Runtime.exceptionThrown") errors.push(message.params?.exceptionDetails?.text || "exception");
+  if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") errors.push(message.params.entry.text);
+  if (message.id && pending.has(message.id)) {
+    const handlers = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) handlers.reject(new Error(JSON.stringify(message.error)));
+    else handlers.resolve(message.result);
+  }
+};
+const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const current = ++id;
+  pending.set(current, { resolve, reject });
+  ws.send(JSON.stringify({ id: current, method, params }));
+});
+const evaluate = async (expression) => {
+  const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  return r.result?.value;
+};
+const shot = async (name) => {
+  const result = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  writeFileSync(join(OUT, name), Buffer.from(result.data, "base64"));
+};
+const waitFor = async (expression, label, timeout = 60000) => {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    if (await evaluate(expression)) return;
+    await sleep(250);
+  }
+  die(`Timeout waiting for ${label}`);
+};
+
+const checks = [];
+const check = (name, value) => { checks.push({ name, pass: Boolean(value) }); console.log(`${value ? "PASS" : "FAIL"} ${name}`); };
+
+try {
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Log.enable");
+  await send("Network.enable");
+  await send("Network.setBlockedURLs", { urls: ["*api/auth/session*"] });
+  await send("Page.navigate", { url: URL });
+  await waitFor("!!document.querySelector(\"[aria-label='Open projects']\")", "studio load");
+
+  check("toolbar renders Projects button", await evaluate("!!document.querySelector('[aria-label=\"Open projects\"]')"));
+  check("toolbar renders AI button", await evaluate("!!document.querySelector('[aria-label=\"AI assistant\"]')"));
+  check("toolbar renders MCP bridge button", await evaluate("!!document.querySelector('[aria-label=\"Claude Code MCP bridge\"]')"));
+  await shot("01-studio.png");
+
+  await evaluate("document.querySelector('[aria-label=\"AI assistant\"]').click()");
+  await waitFor("!!document.querySelector('[aria-labelledby=\"ai-title\"]')", "AI dialog");
+  check("AI dialog opens", await evaluate("!!document.querySelector('[aria-labelledby=\"ai-title\"]')"));
+  check("AI dialog has mode cards", await evaluate("document.body.innerText.includes('Generate a screen') && document.body.innerText.includes('Explain the project')"));
+  check("AI dialog has prompt textarea", await evaluate("!!document.querySelector('[aria-label=\"AI prompt\"]')"));
+  check("AI dialog has send button", await evaluate("!!document.querySelector('[aria-label=\"Send prompt to AI\"]')"));
+  check("AI dialog has MCP tools section", await evaluate("document.body.innerText.toLowerCase().includes('mcp tools')"));
+  await shot("02-ai-dialog.png");
+
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Explain the project'))?.click()");
+  check("mode switch changes prompt", await evaluate("document.querySelector('[aria-label=\"AI prompt\"]').value.length > 10"));
+  await evaluate("document.querySelector('[aria-label=\"Close AI assistant\"]').click()");
+  await sleep(300);
+  check("AI dialog closes", await evaluate("!document.querySelector('[aria-labelledby=\"ai-title\"]')"));
+
+  await evaluate("document.querySelector('[aria-label=\"Claude Code MCP bridge\"]').click()");
+  await waitFor("document.body.innerText.includes('Claude Code → Studio')", "MCP panel");
+  check("MCP panel opens with token field", await evaluate("!!document.querySelector('[aria-label=\"Studio MCP token\"]') && document.body.innerText.includes('Claude Code → Studio')"));
+  await shot("03-mcp-panel.png");
+
+  check("no console errors", errors.length === 0);
+  const report = { url: URL, checks, consoleErrors: errors, screenshots: ["01-studio.png", "02-ai-dialog.png", "03-mcp-panel.png"] };
+  writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(JSON.stringify(report, null, 2));
+  if (checks.some((c) => !c.pass) || errors.length) process.exitCode = 1;
+} finally {
+  ws.close();
+  child.kill("SIGKILL");
+}
