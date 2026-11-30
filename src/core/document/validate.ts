@@ -97,6 +97,7 @@ function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodePars
     if (base.data.visibleWhen) node.visibleWhen = base.data.visibleWhen;
     if (base.data.propRules) node.propRules = base.data.propRules;
     if (base.data.responsive) node.responsive = base.data.responsive;
+    if (base.data.animation) node.animation = base.data.animation;
     return node as unknown as WidgetNode;
   }
 
@@ -107,13 +108,14 @@ function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodePars
   }
   const children = parseChildren(base.data.children, path, ctx);
   if (!children) return null;
-  const { id, type: originalType, children: _children, editor, visibleWhen, propRules, responsive, ...rest } = base.data;
+  const { id, type: originalType, children: _children, editor, visibleWhen, propRules, responsive, animation, ...rest } = base.data;
   void _children;
   const node: WidgetNode = { id, type: "Unsupported", originalType, raw: rest, children };
   if (editor) node.editor = editor;
   if (visibleWhen) node.visibleWhen = visibleWhen;
   if (propRules) node.propRules = propRules;
   if (responsive) node.responsive = responsive;
+  if (animation) node.animation = animation;
   return node;
 }
 
@@ -526,6 +528,7 @@ function serializeNode(node: WidgetNode): Record<string, unknown> {
     if (node.visibleWhen) out.visibleWhen = structuredClone(node.visibleWhen);
     if (node.propRules) out.propRules = structuredClone(node.propRules);
     if (node.responsive) out.responsive = structuredClone(node.responsive);
+    if (node.animation) out.animation = structuredClone(node.animation);
     return out;
   }
   const out: Record<string, unknown> = { id: node.id, type: node.type, props: structuredClone(node.props), children };
@@ -533,6 +536,7 @@ function serializeNode(node: WidgetNode): Record<string, unknown> {
   if (node.visibleWhen) out.visibleWhen = structuredClone(node.visibleWhen);
   if (node.propRules) out.propRules = structuredClone(node.propRules);
   if (node.responsive) out.responsive = structuredClone(node.responsive);
+  if (node.animation) out.animation = structuredClone(node.animation);
   return out;
 }
 

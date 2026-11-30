@@ -7,6 +7,7 @@ import type { CustomWidgetDefinition } from "./custom-widgets";
 import type { StateDefinition } from "./state";
 import type { PropElse, PropRules, Visibility } from "./conditional";
 import type { ResponsiveConfig } from "./responsive";
+import type { PageTransition, WidgetAnimation } from "./animation";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
 
@@ -23,6 +24,8 @@ type NodeBase = {
   propElse?: PropElse;
   /** Responsive layouts: per-breakpoint visibility and prop overrides (the props are the mobile values). */
   responsive?: ResponsiveConfig;
+  /** Entrance animation played when the widget first appears. */
+  animation?: WidgetAnimation;
 };
 
 export type KnownNode<T extends WidgetType = WidgetType> = T extends WidgetType
@@ -105,6 +108,8 @@ export type ScreenDocument = {
   scaffold?: ScaffoldConfig;
   /** Explicit go_router path; unset = derived from the screen name (`/` for the first screen). */
   route?: string;
+  /** Transition used when navigating to this screen. */
+  pageTransition?: PageTransition;
 };
 
 export const CURRENT_SCHEMA_VERSION = 1 as const;

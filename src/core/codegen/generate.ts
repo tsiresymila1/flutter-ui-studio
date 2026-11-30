@@ -85,6 +85,7 @@ import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFi
 import { call, ifItem, list, named, positional, printExpr, raw, ternary, type DartArg, type DartExpr } from "./dart-ast";
 import { mergeVariants, type Variant } from "./rules";
 import { RESPONSIVE_CONTENT, RESPONSIVE_PATH } from "./responsive";
+import { ANIMATIONS_CONTENT, ANIMATIONS_PATH } from "./animations";
 import {
   CLIP,
   CROSS_AXIS,
@@ -205,6 +206,8 @@ type Ctx = {
   usesJson: boolean;
   /** Some widget uses responsive layouts: the project gets `lib/shared/responsive.dart`. */
   usesResponsive: boolean;
+  /** Some widget/screen uses animations: the project gets `lib/shared/animations.dart`. */
+  usesAnimations: boolean;
   /** Packages flow blocks need (`http`, `shared_preferences`…): declared in the pubspec. */
   flowPackages: Set<string>;
   /** Screen id → go_router path. */
@@ -621,6 +624,11 @@ const SYNCED_TEXT_PATH = "lib/shared/widgets/synced_text.dart";
 const claimResponsive = (ctx: Ctx): void => {
   ctx.usesResponsive = true;
   ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, RESPONSIVE_PATH)}';`);
+};
+/** Marks the current file as using animations (imports `lib/shared/animations.dart`). */
+const claimAnimations = (ctx: Ctx): void => {
+  ctx.usesAnimations = true;
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, ANIMATIONS_PATH)}';`);
 };
 const breakpointTest = (bp: "tablet" | "desktop"): string => `studioBreakpointOf(context) == StudioBreakpoint.${bp === "tablet" ? "tablet" : "desktop"}`;
 function requireSyncedText(ctx: Ctx): void {
@@ -1785,12 +1793,20 @@ function builderArgs(node: WidgetNode, data: DataSet, ctx: Ctx): { args: DartArg
 
 /** The widget, wrapped so it only shows while its `visibleWhen` condition holds (no wrapper without one). */
 function genNode(node: WidgetNode, ctx: Ctx): DartExpr {
-  return withVisibility(node, genTapped(node, ctx), ctx, false);
+  return withVisibility(node, withEntrance(node, genTapped(node, ctx), ctx), ctx, false);
+}
+
+/** Wraps a widget in its entrance animation (inner to visibility). */
+function withEntrance(node: WidgetNode, expr: DartExpr, ctx: Ctx): DartExpr {
+  const animation = node.type === "Unsupported" ? undefined : node.animation;
+  if (!animation || animation.preset === "none" || animation.durationMs <= 0) return expr;
+  claimAnimations(ctx);
+  return call("studioEntrance", [positional(expr), positional(raw(`StudioEntrance.${animation.preset}`)), positional(raw(String(animation.durationMs)))]);
 }
 
 /** Like `genNode`, for a widget in a list of children: a removable widget becomes a collection-if (`if (cond) Widget(...)`). */
 function genItem(node: WidgetNode, ctx: Ctx): DartExpr {
-  return withVisibility(node, genTapped(node, ctx), ctx, true);
+  return withVisibility(node, withEntrance(node, genTapped(node, ctx), ctx), ctx, true);
 }
 
 /** The Dart condition of a widget's visibility or of one prop rule: variables are read with `ref.watch`, so the widget rebuilds when they change. */
@@ -3242,16 +3258,24 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
   const builder = (s: ScreenDocument) => {
     const params = routeParams(pathOf(s));
     const cls = screenNames.get(s.id);
-    return params.length === 0 ? `(context, state) => const ${cls}()` : `(context, state) => ${cls}(${params.map((p) => `${p}: state.pathParameters['${p}']!`).join(", ")})`;
+    const child = params.length === 0 ? `const ${cls}()` : `${cls}(${params.map((p) => `${p}: state.pathParameters['${p}']!`).join(", ")})`;
+    const transition = s.pageTransition;
+    if (transition && transition !== "default") {
+      claimAnimations(ctx);
+      return `(context, state) => studioPage(context, state, child: ${child}, transition: StudioPageTransition.${transition})`;
+    }
+    return `(context, state) => ${child}`;
   };
   const emit = (s: ScreenDocument, indent: string, base: string): string[] => {
     const children = doc.screens.filter((c) => parentOf(c)?.id === s.id);
     const path = base === "" ? pathOf(s) : pathOf(s).slice(base.length + 1);
-    if (children.length === 0) return [`${indent}GoRoute(path: '${path}', builder: ${builder(s)}),`];
+    const usesPage = Boolean(s.pageTransition && s.pageTransition !== "default");
+    const routeKey = usesPage ? "pageBuilder" : "builder";
+    if (children.length === 0) return [`${indent}GoRoute(path: '${path}', ${routeKey}: ${builder(s)}),`];
     return [
       `${indent}GoRoute(`,
       `${indent}  path: '${path}',`,
-      `${indent}  builder: ${builder(s)},`,
+      `${indent}  ${routeKey}: ${builder(s)},`,
       `${indent}  routes: <RouteBase>[`,
       ...children.flatMap((c) => emit(c, `${indent}    `, pathOf(s))),
       `${indent}  ],`,
@@ -3295,11 +3319,12 @@ function generateRouterFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<str
   ];
   const content =
     guards.length === 0
-      ? [`import '${GO_ROUTER_IMPORT}';`, "", ...imports, "", "/// One route per screen; the first screen is the home route. Screens whose path extends another screen's are nested.", "final GoRouter appRouter = GoRouter(", ...routerArgs("  "), ");", ""]
+      ? [`import '${GO_ROUTER_IMPORT}';`, ...(ctx.usesAnimations ? [`import '${relativeImport(ROUTER_PATH, ANIMATIONS_PATH)}';`] : []), "", ...imports, "", "/// One route per screen; the first screen is the home route. Screens whose path extends another screen's are nested.", "final GoRouter appRouter = GoRouter(", ...routerArgs("  "), ");", ""]
       : [
           "import 'package:flutter/foundation.dart';",
           `import '${RIVERPOD_IMPORT}';`,
           `import '${GO_ROUTER_IMPORT}';`,
+          ...(ctx.usesAnimations ? [`import '${relativeImport(ROUTER_PATH, ANIMATIONS_PATH)}';`] : []),
           "",
           ...imports,
           "",
@@ -3645,6 +3670,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     flowPackages: new Set(),
     usesJson: false,
       usesResponsive: false,
+      usesAnimations: false,
     flowGen: null,
     flowScope: null,
     usesForm: false,
@@ -3745,6 +3771,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
       },
       { path: "lib/shared/error_boundary.dart", content: ["import 'package:flutter/foundation.dart';", "import 'package:flutter/material.dart';", "", "/// Last-resort UI when a widget build throws and no error screen is configured.", "Widget appErrorWidget(FlutterErrorDetails details) {", "  if (kDebugMode) FlutterError.dumpErrorToConsole(details);", "  return const Directionality(", "    textDirection: TextDirection.ltr,", "    child: Center(child: Text('Something went wrong')),", "  );", "}", ""].join("\n") },
       ...(ctx.usesResponsive ? [{ path: RESPONSIVE_PATH, content: RESPONSIVE_CONTENT }] : []),
+      ...(ctx.usesAnimations ? [{ path: ANIMATIONS_PATH, content: ANIMATIONS_CONTENT }] : []),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",

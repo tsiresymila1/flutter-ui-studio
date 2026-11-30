@@ -42,6 +42,7 @@ function manifest() {
       i18n: "app_en.arb skeleton from literal UI strings",
       ai: "Ollama local, OpenAI-compatible API, Anthropic Claude API, local Claude/Codex/OpenCode CLIs (opencode/hy4-flash-free); MCP stdio bridge",
       responsive: "Per-breakpoint visibility + tablet/desktop prop overrides on any widget (mobile base)",
+      animations: "Entrance animations (fade/slide/scale) on any widget + page transitions (fade/slide/scale) on screens",
       mcpServer: "Inverse MCP Streamable HTTP endpoint with SSE browser relay: Claude Code can list screens, add screens/widgets, rename screens and export the project",
       flavors: "dev/staging/prod via --dart-define=FLAVOR",
     },

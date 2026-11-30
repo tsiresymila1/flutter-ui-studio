@@ -40,7 +40,8 @@ Ordering rules:
 - [x] T022 — Release documentation and deployment
 
 ## FlutterFlow parity
-- [x] T036 — Responsive layouts: per-breakpoint visibility + tablet/desktop prop overrides (see `docs/tasks/T036-responsive-layouts.md`). Next: animations, missing widgets, Firebase.
+- [x] T036 — Responsive layouts: per-breakpoint visibility + tablet/desktop prop overrides (see `docs/tasks/T036-responsive-layouts.md`).
+- [x] T037 — Animations & transitions: entrance presets per widget + page transitions per screen (see `docs/tasks/T037-animations.md`). Next: missing widgets, Firebase.
 
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*

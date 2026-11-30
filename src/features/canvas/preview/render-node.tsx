@@ -28,6 +28,7 @@ import { childConstraints, measureFill, withFlexTightness, type Constraints } fr
 import type { MaterialScheme } from "@/core/theme";
 import { PREVIEW_ICONS } from "./icons";
 import { applyResponsive, responsiveHidden, type Breakpoint } from "@/core/document/responsive";
+import { hasEntrance } from "@/core/document/animation";
 import { applyPropRules, previewVisibility } from "./conditions";
 import { applyStateToNode } from "./state-props";
 
@@ -208,13 +209,14 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
   const node = applyStateToNode(ctx.conditions ? applyPropRules(withBreakpoint, variables) : withBreakpoint, variables);
   const attrs = common(node);
   const hidden: CSSProperties = node.editor?.hidden ? { display: "none" } : {};
+  const animation = hasEntrance(node.animation) ? { animationName: `studio-${node.animation!.preset}`, animationDuration: `${node.animation!.durationMs}ms`, animationTimingFunction: "ease-out", animationFillMode: "both" as const } : {};
 
   switch (node.type) {
     case "Text": {
       const s = resolveTextStyle(node.props.style, ctx.theme);
       const style: CSSProperties = {
         ...BASE,
-        ...hidden,
+        ...hidden, ...animation,
         fontFamily: s.fontFamily ? `${s.fontFamily}, Roboto, system-ui, sans-serif` : "Roboto, system-ui, -apple-system, sans-serif",
         fontSize: px(s.fontSize ?? 14),
         fontWeight: s.fontWeight ?? 400,
@@ -257,7 +259,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, width: fill.w ? "100%" : size, height: fill.h ? "100%" : size, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", color: color(node.props.color, ctx, ctx.scheme.onSurface) }}
+          style={{ ...BASE, ...hidden, ...animation, width: fill.w ? "100%" : size, height: fill.h ? "100%" : size, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", color: color(node.props.color, ctx, ctx.scheme.onSurface) }}
         >
           <Icon size={size} strokeWidth={2} aria-hidden />
         </div>
@@ -280,7 +282,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           : "none";
       const style: CSSProperties = {
         ...BASE,
-        ...hidden,
+        ...hidden, ...animation,
         display: node.editor?.hidden ? "none" : "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -345,7 +347,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         padding: insets(p.padding),
         margin: insets(p.margin),
         overflow: p.clipBehavior && p.clipBehavior !== "none" ? "hidden" : undefined,
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -369,7 +371,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         gap: p.spacing,
         width: fill.w ? "100%" : "fit-content",
         height: fill.h ? "100%" : "auto",
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -388,7 +390,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         padding: insets(node.props.padding),
         width: fill.w ? "100%" : "fit-content",
         height: fill.h ? "100%" : "auto",
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -406,7 +408,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         alignItems: "flex-start",
         width: sizeValue(node.props.width, fill.w, 0, node.children.length ? "fit-content" : "0px"),
         height: sizeValue(node.props.height, fill.h, 0, node.children.length ? "auto" : "0px"),
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -427,7 +429,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         ...alignmentStyle(alignment),
         width: fill.w && !hasW ? "100%" : "fit-content",
         height: fill.h && !hasH ? "100%" : "auto",
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -445,7 +447,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         width: fill.w ? "100%" : "fit-content",
         height: fill.h ? "100%" : "auto",
         overflow: node.props.clipBehavior === "none" ? "visible" : "hidden",
-        ...hidden,
+        ...hidden, ...animation,
       };
       const flowStyle: CSSProperties = { gridArea: "1 / 1", ...gridAlign(node.props.alignment) };
       return (
@@ -478,7 +480,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         display: "flex",
         flexDirection: "column",
         alignItems: "flex-start",
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -499,7 +501,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         flex: tight ? `${node.props.flex} 1 0%` : "0 1 auto",
         minWidth: 0,
         minHeight: 0,
-        ...hidden,
+        ...hidden, ...animation,
       };
       const child = node.children[0];
       return (
@@ -523,7 +525,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       const height = dim(p.height, fill.h, p.width === undefined ? natural?.height : undefined);
       const base: CSSProperties = {
         ...BASE,
-        ...hidden,
+        ...hidden, ...animation,
         display: node.editor?.hidden ? "none" : "block",
         width,
         height,
@@ -559,7 +561,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           {...attrs}
           style={{
             ...BASE,
-            ...hidden,
+            ...hidden, ...animation,
             display: node.editor?.hidden ? "none" : "flex",
             alignItems: "center",
             height: p.height ?? 16,
@@ -593,7 +595,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           title={p.tooltip}
           style={{
             ...BASE,
-            ...hidden,
+            ...hidden, ...animation,
             display: node.editor?.hidden ? "none" : "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -628,7 +630,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", gap: 4, width: fill.w ? "100%" : 200, maxHeight: "100%", minHeight: 0, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, ...animation, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", gap: 4, width: fill.w ? "100%" : 200, maxHeight: "100%", minHeight: 0, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
         >
           <div
             style={{
@@ -673,7 +675,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: fill.w ? "100%" : 48, height: fill.h ? "100%" : 48, opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, ...animation, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: fill.w ? "100%" : 48, height: fill.h ? "100%" : 48, opacity: p.enabled ? 1 : 0.38 }}
         >
           <div
             style={{
@@ -701,7 +703,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: fill.w ? "100%" : 52, height: fill.h ? "100%" : 40, opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, ...animation, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", justifyContent: "center", width: fill.w ? "100%" : 52, height: fill.h ? "100%" : 40, opacity: p.enabled ? 1 : 0.38 }}
         >
           <div style={{ position: "relative", width: 52, height: 32, borderRadius: 16, background: p.value ? active : ctx.scheme.surfaceContainerHighest, border: p.value ? "none" : `2px solid ${ctx.scheme.outline}`, boxSizing: "border-box" }}>
             <div
@@ -733,7 +735,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           {...attrs}
           style={{
             ...BASE,
-            ...hidden,
+            ...hidden, ...animation,
             display: node.editor?.hidden ? "none" : "flex",
             alignItems: "center",
             gap: 16,
@@ -762,7 +764,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", width: fill.w ? "100%" : 240, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, ...animation, display: node.editor?.hidden ? "none" : "flex", flexDirection: "column", width: fill.w ? "100%" : 240, fontFamily: "Roboto, system-ui, sans-serif", opacity: p.enabled ? 1 : 0.38 }}
         >
           {p.options.map((option, i) => (
             <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "0 12px", fontSize: 16, color: ctx.scheme.onSurface }}>
@@ -795,7 +797,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         <div
           key={node.id}
           {...attrs}
-          style={{ ...BASE, ...hidden, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", width: fill.w ? "100%" : 200, height: 40, padding: "0 10px", opacity: p.enabled ? 1 : 0.38 }}
+          style={{ ...BASE, ...hidden, ...animation, display: node.editor?.hidden ? "none" : "flex", alignItems: "center", width: fill.w ? "100%" : 200, height: 40, padding: "0 10px", opacity: p.enabled ? 1 : 0.38 }}
         >
           <div style={{ position: "relative", flex: 1, height: 4, borderRadius: 2, background: ctx.scheme.surfaceContainerHighest }}>
             <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${ratio * 100}%`, borderRadius: 2, background: active }} />
@@ -824,7 +826,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         borderRadius: p.borderRadius !== undefined ? radiusCss(p.borderRadius) : 12,
         boxShadow: elevation > 0 ? `0 ${elevation}px ${elevation * 3}px rgba(0,0,0,.3)` : undefined,
         overflow: p.clipBehavior && p.clipBehavior !== "none" ? "hidden" : undefined,
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -843,7 +845,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         width: fill.w ? "100%" : "fit-content",
         height: fill.h ? "100%" : "auto",
         opacity: node.props.opacity,
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -862,7 +864,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         aspectRatio: String(node.props.aspectRatio),
         width: heightDriven ? "auto" : "100%",
         height: heightDriven ? "100%" : "auto",
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -889,7 +891,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         maxWidth: horizontal && c.boundedW ? "100%" : undefined,
         height: fill.h ? "100%" : horizontal ? "auto" : "fit-content",
         maxHeight: !horizontal && c.boundedH ? "100%" : undefined,
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -915,7 +917,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         height: fill.h ? "100%" : "auto",
         maxWidth: horizontal && c.boundedW ? "100%" : undefined,
         maxHeight: !horizontal && c.boundedH ? "100%" : undefined,
-        ...hidden,
+        ...hidden, ...animation,
       };
       return (
         <div key={node.id} {...attrs} style={style}>
@@ -939,7 +941,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
         overflow: "auto",
         width: fill.w ? "100%" : "fit-content",
         height: fill.h ? "100%" : "auto",
-        ...hidden,
+        ...hidden, ...animation,
       };
       const cellRatio = horizontal ? 1 / p.childAspectRatio : p.childAspectRatio;
       return (
@@ -957,7 +959,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       const def = ctx.customWidgets?.find((w) => w.id === node.props.widgetId);
       if (!def) {
         return (
-          <div key={node.id} {...attrs} title="Missing custom widget definition" style={{ ...BASE, ...hidden, padding: "6px 8px", border: "1px dashed #e5484d", color: "#e5484d", background: "rgba(229,72,77,.08)", fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
+          <div key={node.id} {...attrs} title="Missing custom widget definition" style={{ ...BASE, ...hidden, ...animation, padding: "6px 8px", border: "1px dashed #e5484d", color: "#e5484d", background: "rgba(229,72,77,.08)", fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
             Missing custom widget
           </div>
         );
@@ -970,7 +972,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           key={node.id}
           {...attrs}
           title={`Custom widget ${def.name}`}
-          style={{ ...BASE, ...hidden, display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 96, border: `1px dashed ${accent}`, borderRadius: 6, background: "rgba(124,108,240,.08)", color: ctx.scheme.onSurface, fontFamily: "ui-monospace, monospace", fontSize: 11, width: c.tightW ? "100%" : "fit-content" }}
+          style={{ ...BASE, ...hidden, ...animation, display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 96, border: `1px dashed ${accent}`, borderRadius: 6, background: "rgba(124,108,240,.08)", color: ctx.scheme.onSurface, fontFamily: "ui-monospace, monospace", fontSize: 11, width: c.tightW ? "100%" : "fit-content" }}
         >
           <div style={{ color: accent, fontWeight: 600 }}>{def.name}</div>
           {values.map((p) => {
@@ -1004,7 +1006,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           key={node.id}
           {...attrs}
           title="Missing component definition"
-          style={{ ...BASE, ...hidden, padding: "6px 8px", border: "1px dashed #e5484d", color: "#e5484d", background: "rgba(229,72,77,.08)", fontFamily: "ui-monospace, monospace", fontSize: 11 }}
+          style={{ ...BASE, ...hidden, ...animation, padding: "6px 8px", border: "1px dashed #e5484d", color: "#e5484d", background: "rgba(229,72,77,.08)", fontFamily: "ui-monospace, monospace", fontSize: 11 }}
         >
           Missing component
         </div>
@@ -1013,7 +1015,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
     case "AsyncBuilder": {
       const statusName = ctx.variables?.find((v) => v.id === node.props.statusVariableId)?.name ?? "status";
       return (
-        <div key={node.id} {...attrs} title="Async builder: loading / data / error" style={{ ...BASE, ...hidden, display: "grid", gap: 4, padding: 8, minHeight: 72, border: "1px dashed var(--studio-accent)", borderRadius: 6, fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
+        <div key={node.id} {...attrs} title="Async builder: loading / data / error" style={{ ...BASE, ...hidden, ...animation, display: "grid", gap: 4, padding: 8, minHeight: 72, border: "1px dashed var(--studio-accent)", borderRadius: 6, fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
           <span style={{ color: "var(--studio-accent)", fontWeight: 600 }}>Async builder · {statusName}</span>
           <span style={{ opacity: 0.8 }}>{String(node.props.loadingText)} → {String(node.props.errorText)}</span>
           {node.children[0] && renderNode(node.children[0], { boundedW: false, boundedH: false }, ctx)}
@@ -1029,7 +1031,7 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
           title={`Unsupported widget: ${node.originalType}`}
           style={{
             ...BASE,
-            ...hidden,
+            ...hidden, ...animation,
             padding: "6px 8px",
             border: "1px dashed #e5484d",
             color: "#e5484d",

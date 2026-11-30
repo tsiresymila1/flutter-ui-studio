@@ -189,3 +189,8 @@ textarea.studio-input {
     scroll-behavior: auto !important;
   }
 }
+
+/* Entrance animations used by the canvas preview of widgets (mirrors lib/shared/animations.dart). */
+@keyframes studio-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes studio-slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes studio-scale { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }

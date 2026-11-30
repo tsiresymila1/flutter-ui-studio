@@ -1,6 +1,7 @@
 "use client";
 
 import { GitBranch, LayoutPanelTop, Plus, Trash2 } from "lucide-react";
+import { PageTransitionSection } from "./AnimationSection";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { FlowEditor } from "@/features/flows/FlowEditor";
 import { SCREEN_BODIES, addScaffoldRule, bodyKindOf, clearScaffoldRules, setScaffoldPropElse, moveScaffoldRule, removeScaffoldRule, setScaffoldPart, setScreenBody, updateScaffoldRule, type ScreenBody } from "@/core/commands";
@@ -202,6 +203,7 @@ export function ScreenInspector() {
       <PanelHeader title="Inspector" />
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h3 className="studio-section-title">Screen</h3>
+        <PageTransitionSection />
         <p className="mb-3 text-xs text-[var(--studio-muted)]">
           <b>{screen.name}</b>: select a widget to edit it, or set up the screen chrome below.
         </p>

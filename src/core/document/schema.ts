@@ -39,6 +39,12 @@ export const exposedPropSchema = z.strictObject({
  * Structural schema (layer 1). Node trees are `unknown` here: they are parsed by
  * `parseNode` in validate.ts because a recursive tree cannot be a single discriminated union.
  */
+export const animationSchema = z.strictObject({
+  preset: z.enum(["none", "fade", "slideUp", "scale"]),
+  durationMs: z.number().int().min(0).max(10000),
+});
+export const pageTransitionSchema = z.enum(["default", "fade", "slide", "scale"]);
+
 export const projectStructureSchema = z.strictObject({
   schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
   id,
@@ -61,6 +67,7 @@ export const projectStructureSchema = z.strictObject({
       root: z.unknown(),
       scaffold: scaffoldSchema.optional(),
       route: routeSchema.optional(),
+      pageTransition: pageTransitionSchema.optional(),
     }),
   ),
   assets: z.array(assetSchema),
@@ -101,6 +108,7 @@ export const knownNodeBaseSchema = z.strictObject({
   propRules: propRulesSchema.optional(),
   propElse: propElseSchema.optional(),
   responsive: responsiveConfigSchema.optional(),
+  animation: animationSchema.optional(),
 });
 
 /** Base shape of a node of an unknown type: extra keys are allowed and preserved in `raw`. */
@@ -113,4 +121,5 @@ export const unknownNodeBaseSchema = z.looseObject({
   propRules: propRulesSchema.optional(),
   propElse: propElseSchema.optional(),
   responsive: responsiveConfigSchema.optional(),
+  animation: animationSchema.optional(),
 });
