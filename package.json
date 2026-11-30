@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "flutter:check": "bash scripts/flutter-check.sh",
     "release": "bash scripts/release.sh",
-    "runner": "dart public/flutter-ui-studio-runner.dart"
+    "runner": "dart public/flutter-ui-studio-runner.dart",
+    "test:ai": "AI_LIVE=1 vitest run src/features/ai/roundtrip.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

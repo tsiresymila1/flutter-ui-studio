@@ -16,6 +16,7 @@ const child = spawn(CHROME, [
   `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--window-size=1440,900", "about:blank",
 ], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SPEC = { name: "AI Profile", widgets: [{ type: "Text", text: "Welcome" }, { type: "Button", label: "Save" }] };
 const die = (msg) => { console.error(msg); child.kill("SIGKILL"); process.exit(1); };
 const portFile = join(PROFILE, "DevToolsActivePort");
 
@@ -44,6 +45,19 @@ const pending = new Map();
 const errors = [];
 ws.onmessage = (event) => {
   const message = JSON.parse(event.data);
+  if (message.method === "Fetch.requestPaused") {
+    const { requestId, request } = message.params;
+    if (request.method === "POST" && request.url.includes("/api/ai")) {
+      void send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body: Buffer.from(JSON.stringify({ text: JSON.stringify(SPEC) })).toString("base64"),
+      }).catch(() => undefined);
+    } else {
+      void send("Fetch.continueRequest", { requestId }).catch(() => undefined);
+    }
+  }
   if (message.method === "Runtime.exceptionThrown") errors.push(message.params?.exceptionDetails?.text || "exception");
   if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") errors.push(message.params.entry.text);
   if (message.id && pending.has(message.id)) {
@@ -83,6 +97,7 @@ try {
   await send("Runtime.enable");
   await send("Log.enable");
   await send("Network.enable");
+  await send("Fetch.enable", { patterns: [{ urlPattern: "*api/ai*", requestStage: "Request" }] });
   await send("Network.setBlockedURLs", { urls: ["*api/auth/session*"] });
   await send("Page.navigate", { url: URL });
   await waitFor("!!document.querySelector(\"[aria-label='Open projects']\")", "studio load");
@@ -112,6 +127,15 @@ try {
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Explain the project'))?.click()");
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('What does this app do'))?.click()");
   check("suggestion fills the prompt", await evaluate("document.querySelector('[aria-label=\"AI prompt\"]').value.length > 10"));
+
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Generate a screen'))?.click()");
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('A profile screen'))?.click()");
+  await evaluate("document.querySelector('[aria-label=\"Send prompt to AI\"]').click()");
+  await waitFor("[...document.querySelectorAll('button')].some(b=>b.innerText.includes('Add screen'))", "generated screen card");
+  check("assistant answers with a validated spec", await evaluate("document.body.innerText.includes('AI Profile')"));
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Add screen'))?.click()");
+  await sleep(500);
+  check("generated screen inserted into the editor", await evaluate("(() => { const el = document.querySelector('[aria-labelledby=\"ai-title\"]'); return (!el || !el.open) && document.body.innerText.includes('AI Profile'); })()"));
   await evaluate("document.querySelector('[aria-label=\"Close AI assistant\"]').click()");
   await sleep(300);
   check("AI dialog closes", await evaluate("(() => { const el = document.querySelector('[aria-labelledby=\"ai-title\"]'); return !el || !el.open; })()"));

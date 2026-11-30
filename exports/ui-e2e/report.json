@@ -46,6 +46,14 @@
       "pass": true
     },
     {
+      "name": "assistant answers with a validated spec",
+      "pass": true
+    },
+    {
+      "name": "generated screen inserted into the editor",
+      "pass": true
+    },
+    {
       "name": "AI dialog closes",
       "pass": true
     },

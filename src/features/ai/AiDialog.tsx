@@ -91,7 +91,7 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
       const created = addScreen(d, { name: spec.name });
       if (!created.ok || !created.doc) return created;
       let next = created.doc;
-      const screenId = next.screens[next.screens.length - 1].id;
+      const screenId = next.screens[next.screens.length - 1].root.id;
       for (const node of nodes) {
         const inserted = insertNode(next, { parentId: screenId, node });
         if (!inserted.ok || !inserted.doc) return inserted;
