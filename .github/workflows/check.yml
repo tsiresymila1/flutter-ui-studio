@@ -70,9 +70,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build the studio
+        run: pnpm build
       - name: Start the studio and drive its UI in Chrome
         run: |
-          pnpm dev > /tmp/studio.log 2>&1 &
+          pnpm start > /tmp/studio.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:3000 -o /dev/null && break; sleep 1; done
           curl -s -o /dev/null -w "studio status: %{http_code}\n" http://127.0.0.1:3000
           node scripts/ui-e2e.mjs
