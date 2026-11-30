@@ -70,15 +70,18 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Start studio
+      - name: Start the studio and drive its UI in Chrome
         run: |
           pnpm dev > /tmp/studio.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:3000 -o /dev/null && break; sleep 1; done
-      - name: Drive the editor UI in Chrome
-        run: node scripts/ui-e2e.mjs
+          curl -s -o /dev/null -w "studio status: %{http_code}\n" http://127.0.0.1:3000
+          node scripts/ui-e2e.mjs
+          kill %1 2>/dev/null || true
       - name: Upload UI evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ui-e2e
-          path: exports/ui-e2e/
+          path: |
+            exports/ui-e2e/
+            /tmp/studio.log

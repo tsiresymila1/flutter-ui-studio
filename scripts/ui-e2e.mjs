@@ -87,7 +87,9 @@ const waitFor = async (expression, label, timeout = 60000) => {
     if (await evaluate(expression)) return;
     await sleep(250);
   }
-  die(`Timeout waiting for ${label}`);
+  const dump = await evaluate("JSON.stringify({title:document.title,text:document.body?.innerText?.slice(0,600)})").catch(() => "unavailable");
+  await shot("timeout.png").catch(() => undefined);
+  die(`Timeout waiting for ${label}: ${dump}`);
 };
 
 const checks = [];
