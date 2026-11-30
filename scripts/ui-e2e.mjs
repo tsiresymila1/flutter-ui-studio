@@ -48,7 +48,14 @@ ws.onmessage = (event) => {
   const message = JSON.parse(event.data);
   if (message.method === "Fetch.requestPaused") {
     const { requestId, request } = message.params;
-    if (request.method === "POST" && request.url.includes("/api/ai")) {
+    if (request.url.includes("/api/auth/session")) {
+      void send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body: Buffer.from(JSON.stringify({ mode: "off", configured: false, user: null })).toString("base64"),
+      }).catch(() => undefined);
+    } else if (request.method === "POST" && request.url.includes("/api/ai")) {
       void send("Fetch.fulfillRequest", {
         requestId,
         responseCode: 200,
@@ -100,8 +107,7 @@ try {
   await send("Runtime.enable");
   await send("Log.enable");
   await send("Network.enable");
-  await send("Fetch.enable", { patterns: [{ urlPattern: "*api/ai*", requestStage: "Request" }] });
-  await send("Network.setBlockedURLs", { urls: ["*api/auth/session*"] });
+  await send("Fetch.enable", { patterns: [{ urlPattern: "*api/ai*", requestStage: "Request" }, { urlPattern: "*api/auth/session*", requestStage: "Request" }] });
   await send("Page.navigate", { url: URL });
   await waitFor("!!document.querySelector(\"[aria-label='Open projects']\")", "studio load");
 
