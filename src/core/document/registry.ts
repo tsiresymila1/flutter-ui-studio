@@ -141,6 +141,8 @@ const FONT_WEIGHT_OPTIONS: SelectOption[] = [100, 200, 300, 400, 500, 600, 700, 
 const ICON_CONTROL: PropertyControl = { kind: "icon" };
 const SAMPLE_DATA = { fields: ["title", "subtitle"], rows: [["First item", "Details one"], ["Second item", "Details two"], ["Third item", "Details three"]] };
 const BLACK = { hex: "#000000" };
+const WHITE = { hex: "#FFFFFF" };
+const PRIMARY = { hex: "#5B4AF7" };
 const ALL_8 = { top: 8, right: 8, bottom: 8, left: 8 };
 
 const num = (min?: number, step = 1, integer?: boolean): PropertyControl => ({ kind: "number", min, step, integer });
@@ -890,6 +892,99 @@ const definitions: { [K in WidgetType]: WidgetDefinition<K> } = {
     properties: [],
     codegenKey: "ComponentInstance",
     collectReferences: (p) => ({ colorTokenIds: overrideColorRefs(p.overrides), screenIds: overrideScreenRefs(p.overrides) }),
+  },
+  Progress: {
+    type: "Progress",
+    displayName: "Progress",
+    category: "basic",
+    description: "A circular progress indicator; set a value for determinate progress.",
+    icon: "CircleDot",
+    propsSchema: propsSchemas.Progress,
+    defaultProps: () => ({}),
+    childRule: "none",
+    properties: [
+      { path: "value", label: "Value (0-1)", group: "behavior", control: num(0, 0.1), optional: true, initial: 0.5 },
+      { path: "color", label: "Color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+      { path: "backgroundColor", label: "Track color", group: "style", control: { kind: "color" }, optional: true, initial: BLACK },
+    ],
+    codegenKey: "Progress",
+  },
+  Badge: {
+    type: "Badge",
+    displayName: "Badge",
+    category: "basic",
+    description: "A small label, typically used for counts and statuses.",
+    icon: "Square",
+    propsSchema: propsSchemas.Badge,
+    defaultProps: () => ({ label: "New" }),
+    childRule: "none",
+    properties: [
+      { path: "label", label: "Label", group: "text", control: { kind: "text" } },
+      { path: "color", label: "Background", group: "style", control: { kind: "color" }, optional: true, initial: PRIMARY },
+      { path: "textColor", label: "Text color", group: "style", control: { kind: "color" }, optional: true, initial: WHITE },
+    ],
+    codegenKey: "Badge",
+  },
+  Chip: {
+    type: "Chip",
+    displayName: "Chip",
+    category: "basic",
+    description: "A compact selectable label with an optional action.",
+    icon: "SeparatorHorizontal",
+    propsSchema: propsSchemas.Chip,
+    defaultProps: () => ({ label: "Chip", selected: false }),
+    childRule: "none",
+    properties: [
+      { path: "label", label: "Label", group: "text", control: { kind: "text" } },
+      { path: "selected", label: "Selected", group: "behavior", control: { kind: "boolean" } },
+      { path: "onTap", label: "On tap", group: "behavior", control: { kind: "action", allow: "any" }, optional: true },
+    ],
+    codegenKey: "Chip",
+  },
+  Tooltip: {
+    type: "Tooltip",
+    displayName: "Tooltip",
+    category: "basic",
+    description: "Text shown on long press or hover of the message inside it.",
+    icon: "TextCursorInput",
+    propsSchema: propsSchemas.Tooltip,
+    defaultProps: () => ({ message: "Helpful hint", text: "Hover me" }),
+    childRule: "none",
+    properties: [
+      { path: "message", label: "Message", group: "text", control: { kind: "text" } },
+      { path: "text", label: "Content", group: "text", control: { kind: "text" } },
+    ],
+    codegenKey: "Tooltip",
+  },
+  ExpansionTile: {
+    type: "ExpansionTile",
+    displayName: "Expansion tile",
+    category: "layout",
+    description: "A tile that expands to reveal its children.",
+    icon: "List",
+    propsSchema: propsSchemas.ExpansionTile,
+    defaultProps: () => ({ title: "Details", initiallyExpanded: false }),
+    childRule: "multi",
+    properties: [
+      { path: "title", label: "Title", group: "text", control: { kind: "text" } },
+      { path: "initiallyExpanded", label: "Initially expanded", group: "behavior", control: { kind: "boolean" } },
+    ],
+    codegenKey: "ExpansionTile",
+  },
+  SearchBar: {
+    type: "SearchBar",
+    displayName: "Search bar",
+    category: "basic",
+    description: "A Material 3 search field.",
+    icon: "Search",
+    propsSchema: propsSchemas.SearchBar,
+    defaultProps: () => ({ hintText: "Search", enabled: true }),
+    childRule: "none",
+    properties: [
+      { path: "hintText", label: "Hint", group: "text", control: { kind: "text" } },
+      { path: "enabled", label: "Enabled", group: "behavior", control: { kind: "boolean" } },
+    ],
+    codegenKey: "SearchBar",
   },
 };
 

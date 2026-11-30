@@ -460,6 +460,69 @@
       ]
     },
     {
+      "type": "Progress",
+      "name": "Progress",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "value",
+        "color",
+        "backgroundColor"
+      ]
+    },
+    {
+      "type": "Badge",
+      "name": "Badge",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "label",
+        "color",
+        "textColor"
+      ]
+    },
+    {
+      "type": "Chip",
+      "name": "Chip",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "label",
+        "selected",
+        "onTap"
+      ]
+    },
+    {
+      "type": "Tooltip",
+      "name": "Tooltip",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "message",
+        "text"
+      ]
+    },
+    {
+      "type": "ExpansionTile",
+      "name": "Expansion tile",
+      "category": "layout",
+      "childRule": "multi",
+      "properties": [
+        "title",
+        "initiallyExpanded"
+      ]
+    },
+    {
+      "type": "SearchBar",
+      "name": "Search bar",
+      "category": "basic",
+      "childRule": "none",
+      "properties": [
+        "hintText",
+        "enabled"
+      ]
+    },
+    {
       "type": "ComponentInstance",
       "name": "Component",
       "category": "component",
@@ -618,6 +681,7 @@
     "i18n": "app_en.arb skeleton from literal UI strings",
     "ai": "Ollama local, OpenAI-compatible API, Anthropic Claude API, local Claude/Codex/OpenCode CLIs (opencode/hy4-flash-free); MCP stdio bridge",
     "responsive": "Per-breakpoint visibility + tablet/desktop prop overrides on any widget (mobile base)",
+    "extraWidgets": "Progress, Badge, Chip, Tooltip, ExpansionTile, SearchBar generated as real Flutter widgets",
     "animations": "Entrance animations (fade/slide/scale) on any widget + page transitions (fade/slide/scale) on screens",
     "mcpServer": "Inverse MCP Streamable HTTP endpoint with SSE browser relay: Claude Code can list screens, add screens/widgets, rename screens and export the project",
     "flavors": "dev/staging/prod via --dart-define=FLAVOR"

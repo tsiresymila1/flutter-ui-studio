@@ -41,7 +41,8 @@ Ordering rules:
 
 ## FlutterFlow parity
 - [x] T036 — Responsive layouts: per-breakpoint visibility + tablet/desktop prop overrides (see `docs/tasks/T036-responsive-layouts.md`).
-- [x] T037 — Animations & transitions: entrance presets per widget + page transitions per screen (see `docs/tasks/T037-animations.md`). Next: missing widgets, Firebase.
+- [x] T037 — Animations & transitions: entrance presets per widget + page transitions per screen (see `docs/tasks/T037-animations.md`).
+- [x] T038 — Missing widgets: Progress, Badge, Chip, Tooltip, ExpansionTile, SearchBar (see `docs/tasks/T038-widgets.md`). Next: Firebase, device services.
 
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*

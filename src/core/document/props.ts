@@ -318,6 +318,25 @@ export const singleChildScrollViewPropsSchema = z.strictObject({
   scrollDirection: scrollDirectionSchema,
   padding: edgeInsetsSchema.optional(),
 });
+export const progressPropsSchema = z.strictObject({
+  value: z.number().min(0).max(1).optional(),
+  color: colorValueSchema.optional(),
+  backgroundColor: colorValueSchema.optional(),
+});
+export const badgePropsSchema = z.strictObject({
+  label: z.string().max(60),
+  color: colorValueSchema.optional(),
+  textColor: colorValueSchema.optional(),
+});
+export const chipPropsSchema = z.strictObject({
+  label: z.string().max(60),
+  selected: z.boolean(),
+  onTap: actionSchema.optional(),
+});
+export const tooltipPropsSchema = z.strictObject({ message: z.string().max(160), text: z.string() });
+export const expansionTilePropsSchema = z.strictObject({ title: z.string().max(80), initiallyExpanded: z.boolean() });
+export const searchBarPropsSchema = z.strictObject({ hintText: z.string().max(80), enabled: z.boolean() });
+
 export const gridViewPropsSchema = z.strictObject({
   scrollDirection: scrollDirectionSchema,
   crossAxisCount: z.number().int().min(1),
@@ -387,6 +406,12 @@ export const propsSchemas = {
   ListView: listViewPropsSchema,
   SingleChildScrollView: singleChildScrollViewPropsSchema,
   GridView: gridViewPropsSchema,
+  Progress: progressPropsSchema,
+  Badge: badgePropsSchema,
+  Chip: chipPropsSchema,
+  Tooltip: tooltipPropsSchema,
+  ExpansionTile: expansionTilePropsSchema,
+  SearchBar: searchBarPropsSchema,
   ComponentInstance: componentInstancePropsSchema,
   SlotContent: slotContentPropsSchema,
   CustomWidget: customWidgetPropsSchema,

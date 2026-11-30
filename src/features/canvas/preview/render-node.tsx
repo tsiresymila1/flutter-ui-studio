@@ -1023,6 +1023,39 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       );
     }
 
+    case "Progress":
+      return (
+        <div key={node.id} {...attrs} title="Circular progress" style={{ ...BASE, ...hidden, ...animation, width: 28, height: 28, borderRadius: "50%", border: `3px solid ${color(node.props.backgroundColor, ctx, ctx.scheme.outlineVariant) ?? "#e5e7eb"}`, borderTopColor: color(node.props.color, ctx, ctx.scheme.primary) ?? "#5B4AF7" }} />
+      );
+    case "Badge":
+      return (
+        <span key={node.id} {...attrs} style={{ ...BASE, ...hidden, ...animation, display: "inline-flex", alignItems: "center", padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 600, color: color(node.props.textColor, ctx, "#fff"), background: color(node.props.color, ctx, ctx.scheme.primary) ?? "#5B4AF7" }}>
+          {node.props.label}
+        </span>
+      );
+    case "Chip":
+      return (
+        <button key={node.id} type="button" {...attrs} style={{ ...BASE, ...hidden, ...animation, display: "inline-flex", padding: "6px 12px", borderRadius: 999, fontSize: 12, border: `1px solid ${node.props.selected ? (color({ hex: "#5B4AF7" }, ctx, "#5B4AF7") ?? "#5B4AF7") : ctx.scheme.outlineVariant}`, background: node.props.selected ? (color({ hex: "#EDE9FE" }, ctx, "#EDE9FE") ?? "#EDE9FE") : "transparent", color: ctx.scheme.onSurface }}>
+          {node.props.label}
+        </button>
+      );
+    case "Tooltip":
+      return (
+        <span key={node.id} {...attrs} title={node.props.message} style={{ ...BASE, ...hidden, ...animation, borderBottom: `1px dotted ${ctx.scheme.outline}`, cursor: "help" }}>
+          {node.props.text}
+        </span>
+      );
+    case "ExpansionTile":
+      return (
+        <details key={node.id} {...attrs} open={node.props.initiallyExpanded} style={{ ...BASE, ...hidden, ...animation, width: "100%", borderBottom: `1px solid ${ctx.scheme.outlineVariant}` }}>
+          <summary style={{ padding: "10px 4px", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>{node.props.title}</summary>
+          <div style={{ paddingLeft: 8 }}>{node.children.map((child) => renderNode(child, { boundedW: false, boundedH: false }, ctx))}</div>
+        </details>
+      );
+    case "SearchBar":
+      return (
+        <input key={node.id} {...attrs} aria-label="Search" type="search" placeholder={node.props.hintText} disabled={!node.props.enabled} style={{ ...BASE, ...hidden, ...animation, width: "100%", padding: "10px 14px", borderRadius: 999, border: `1px solid ${ctx.scheme.outlineVariant}`, background: ctx.scheme.surface, color: ctx.scheme.onSurface, fontSize: 13 }} />
+      );
     case "Unsupported":
       return (
         <div

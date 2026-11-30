@@ -2175,6 +2175,46 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       const image = call(ctor, args);
       return p.borderRadius === undefined ? image : call("ClipRRect", [named("borderRadius", dartRadius(p.borderRadius)), named("child", image)]);
     }
+    case "Progress": {
+      const p = node.props;
+      const args: DartArg[] = [];
+      if (p.value !== undefined) args.push(named("value", v("value", () => dartNumber(p.value as number))));
+      if (p.color) args.push(named("color", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
+      if (p.backgroundColor) args.push(named("backgroundColor", v("backgroundColor", () => colorExpr(p.backgroundColor as ColorValue, ctx, node.id))));
+      return call("CircularProgressIndicator", args);
+    }
+    case "Badge": {
+      const p = node.props;
+      const label = call("Text", [positional(v("label", () => dartString(p.label)))]);
+      const args: DartArg[] = [named("label", label)];
+      if (p.color) args.push(named("backgroundColor", v("color", () => colorExpr(p.color as ColorValue, ctx, node.id))));
+      if (p.textColor) args.push(named("labelStyle", call("TextStyle", [named("color", colorExpr(p.textColor as ColorValue, ctx, node.id))])));
+      return call("Badge", args);
+    }
+    case "Chip": {
+      const p = node.props;
+      const args: DartArg[] = [named("label", call("Text", [positional(v("label", () => dartString(p.label)))]))];
+      if (p.selected) args.push(named("selected", raw("true")));
+      const tap = p.onTap ? act("onTap", p.onTap, "", "null") : "";
+      if (tap && tap !== "null") args.push(named("onPressed", raw(tap)));
+      return call("Chip", args);
+    }
+    case "Tooltip": {
+      const p = node.props;
+      return call("Tooltip", [named("message", v("message", () => dartString(p.message))), named("child", call("Text", [positional(v("text", () => dartString(p.text)))]))]);
+    }
+    case "ExpansionTile": {
+      const p = node.props;
+      const args: DartArg[] = [named("title", call("Text", [positional(v("title", () => dartString(p.title)))]))];
+      if (p.initiallyExpanded) args.push(named("initiallyExpanded", raw("true")));
+      return call("ExpansionTile", [...args, ...childrenArg(node, ctx)]);
+    }
+    case "SearchBar": {
+      const p = node.props;
+      const args: DartArg[] = [named("hintText", v("hintText", () => dartString(p.hintText)))];
+      if (!p.enabled) args.push(named("enabled", raw("false")));
+      return call("SearchBar", args);
+    }
     case "Divider": {
       const p = node.props;
       const args: DartArg[] = [];
