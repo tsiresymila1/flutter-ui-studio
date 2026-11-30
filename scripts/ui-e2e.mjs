@@ -48,6 +48,7 @@ ws.onmessage = (event) => {
   const message = JSON.parse(event.data);
   if (message.method === "Fetch.requestPaused") {
     const { requestId, request } = message.params;
+    console.error("FETCH", request.method, request.url);
     if (request.url.includes("/api/auth/session")) {
       void send("Fetch.fulfillRequest", {
         requestId,
@@ -96,7 +97,7 @@ const waitFor = async (expression, label, timeout = 60000) => {
   }
   const dump = await evaluate("JSON.stringify({title:document.title,text:document.body?.innerText?.slice(0,600)})").catch(() => "unavailable");
   await shot("timeout.png").catch(() => undefined);
-  die(`Timeout waiting for ${label}: ${dump}`);
+  die(`Timeout waiting for ${label}: ${dump} errors=${JSON.stringify(errors.slice(-8))}`);
 };
 
 const checks = [];
