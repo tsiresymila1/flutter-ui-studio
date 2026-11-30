@@ -13,7 +13,8 @@
     "flutter:check": "bash scripts/flutter-check.sh",
     "release": "bash scripts/release.sh",
     "runner": "dart public/flutter-ui-studio-runner.dart",
-    "test:ai": "AI_LIVE=1 vitest run src/features/ai/roundtrip.test.ts"
+    "test:ai": "AI_LIVE=1 vitest run src/features/ai/roundtrip.test.ts",
+    "test:e2e": "node scripts/ui-e2e.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

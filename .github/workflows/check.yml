@@ -23,3 +23,59 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  ai-roundtrip:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      AI_PROVIDER: openai-compatible
+      AI_BASE_URL: http://127.0.0.1:4010
+      AI_MODEL: mock-screen-spec
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start mock AI provider
+        run: |
+          node scripts/mock-ai.mjs > /tmp/mock-ai.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -X POST -H "Content-Type: application/json" -d "{}" http://127.0.0.1:4010/chat/completions -o /dev/null && break; sleep 1; done
+      - name: Prompt -> validated screen -> Dart
+        run: pnpm test:ai
+
+  ui-e2e:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CHROME_BIN: /usr/bin/google-chrome
+      STUDIO_AUTH: "off"
+      STUDIO_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start studio
+        run: |
+          pnpm dev > /tmp/studio.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:3000 -o /dev/null && break; sleep 1; done
+      - name: Drive the editor UI in Chrome
+        run: node scripts/ui-e2e.mjs
+      - name: Upload UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-e2e
+          path: exports/ui-e2e/
