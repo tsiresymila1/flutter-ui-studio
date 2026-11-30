@@ -1,7 +1,10 @@
 name: Check
 
-# Image build and deployment are done by hand (`pnpm release`, see README): this workflow only runs the checks, on demand.
+# Image build and deployment are done by hand (`pnpm release`, see README): this workflow only runs checks.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
