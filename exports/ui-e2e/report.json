@@ -14,6 +14,14 @@
       "pass": true
     },
     {
+      "name": "template picker shows 10 real thumbnails",
+      "pass": true
+    },
+    {
+      "name": "thumbnails load",
+      "pass": true
+    },
+    {
       "name": "AI dialog opens",
       "pass": true
     },
@@ -30,11 +38,11 @@
       "pass": true
     },
     {
-      "name": "AI dialog has MCP tools section",
+      "name": "AI chat empty state",
       "pass": true
     },
     {
-      "name": "mode switch changes prompt",
+      "name": "suggestion fills the prompt",
       "pass": true
     },
     {
@@ -53,6 +61,7 @@
   "consoleErrors": [],
   "screenshots": [
     "01-studio.png",
+    "01b-projects.png",
     "02-ai-dialog.png",
     "03-mcp-panel.png"
   ]

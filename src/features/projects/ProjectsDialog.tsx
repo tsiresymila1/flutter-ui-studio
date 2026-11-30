@@ -195,7 +195,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
               className={`grid gap-1 rounded-lg border p-1 text-left transition-colors ${starter === kind ? "border-[var(--studio-accent)] bg-[var(--studio-accent-soft)]" : "border-[var(--studio-border)] hover:border-[var(--studio-muted)]"}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- local static SVG thumbnails */}
-              <img src={`/templates/${kind}.svg`} alt={`${STARTER_LABELS[kind]} preview`} className="aspect-[240/220] w-full rounded-md bg-[var(--studio-bg)] object-cover" />
+              <img src={`/templates/${kind}.png`} alt={`${STARTER_LABELS[kind]} preview`} className="h-36 w-full rounded-md bg-[#0e0f12] object-contain" />
               <span className="truncate px-0.5 text-[10px] text-[var(--studio-text)]" title={STARTER_LABELS[kind]}>{STARTER_LABELS[kind]}</span>
             </button>
           ))}

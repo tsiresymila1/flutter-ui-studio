@@ -1,6 +1,6 @@
 # Template captures
 
-Visual previews of the ten starters offered in **New project → Start from a template**. The same SVGs are served by the studio from `public/templates/`.
+Visual previews of the ten starters offered in **New project → Start from a template**. The real renders are also served by the studio from `public/templates/` as thumbnails.
 
 ![Contact sheet](contact-sheet.png)
 

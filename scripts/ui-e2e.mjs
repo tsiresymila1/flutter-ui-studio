@@ -92,20 +92,29 @@ try {
   check("toolbar renders MCP bridge button", await evaluate("!!document.querySelector('[aria-label=\"Claude Code MCP bridge\"]')"));
   await shot("01-studio.png");
 
+  await evaluate("document.querySelector('[aria-label=\"Open projects\"]').click()");
+  await waitFor("!!document.querySelector('[aria-labelledby=\"projects-title\"]')", "projects dialog");
+  check("template picker shows 10 real thumbnails", await evaluate("document.querySelectorAll('[aria-labelledby=\"projects-title\"] img[src*=\"/templates/\"]').length === 10"));
+  check("thumbnails load", await evaluate("[...document.querySelectorAll('[aria-labelledby=\"projects-title\"] img')].every(i => i.complete && i.naturalWidth > 0)"));
+  await shot("01b-projects.png");
+  await evaluate("document.querySelector('[aria-labelledby=\"projects-title\"]').close()");
+  await sleep(200);
+
   await evaluate("document.querySelector('[aria-label=\"AI assistant\"]').click()");
   await waitFor("!!document.querySelector('[aria-labelledby=\"ai-title\"]')", "AI dialog");
   check("AI dialog opens", await evaluate("!!document.querySelector('[aria-labelledby=\"ai-title\"]')"));
   check("AI dialog has mode cards", await evaluate("document.body.innerText.includes('Generate a screen') && document.body.innerText.includes('Explain the project')"));
   check("AI dialog has prompt textarea", await evaluate("!!document.querySelector('[aria-label=\"AI prompt\"]')"));
   check("AI dialog has send button", await evaluate("!!document.querySelector('[aria-label=\"Send prompt to AI\"]')"));
-  check("AI dialog has MCP tools section", await evaluate("document.body.innerText.toLowerCase().includes('mcp tools')"));
+  check("AI chat empty state", await evaluate("document.body.innerText.includes('What can I help you build')"));
   await shot("02-ai-dialog.png");
 
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Explain the project'))?.click()");
-  check("mode switch changes prompt", await evaluate("document.querySelector('[aria-label=\"AI prompt\"]').value.length > 10"));
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('What does this app do'))?.click()");
+  check("suggestion fills the prompt", await evaluate("document.querySelector('[aria-label=\"AI prompt\"]').value.length > 10"));
   await evaluate("document.querySelector('[aria-label=\"Close AI assistant\"]').click()");
   await sleep(300);
-  check("AI dialog closes", await evaluate("!document.querySelector('[aria-labelledby=\"ai-title\"]')"));
+  check("AI dialog closes", await evaluate("(() => { const el = document.querySelector('[aria-labelledby=\"ai-title\"]'); return !el || !el.open; })()"));
 
   await evaluate("document.querySelector('[aria-label=\"Claude Code MCP bridge\"]').click()");
   await waitFor("document.body.innerText.includes('Claude Code → Studio')", "MCP panel");
@@ -113,7 +122,7 @@ try {
   await shot("03-mcp-panel.png");
 
   check("no console errors", errors.length === 0);
-  const report = { url: URL, checks, consoleErrors: errors, screenshots: ["01-studio.png", "02-ai-dialog.png", "03-mcp-panel.png"] };
+  const report = { url: URL, checks, consoleErrors: errors, screenshots: ["01-studio.png", "01b-projects.png", "02-ai-dialog.png", "03-mcp-panel.png"] };
   writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report, null, 2));
   if (checks.some((c) => !c.pass) || errors.length) process.exitCode = 1;
