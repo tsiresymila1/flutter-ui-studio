@@ -2,11 +2,12 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 const CHROME = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const URL = process.env.STUDIO_URL || "http://localhost:3000";
 const OUT = process.env.UI_E2E_OUT || "exports/ui-e2e";
-const PROFILE = process.env.UI_E2E_PROFILE || "/private/var/folders/l2/vgqt2l4n11zddq69v4tdc0d00000gn/T/opencode/ui-e2e-profile";
+const PROFILE = process.env.UI_E2E_PROFILE || join(tmpdir(), "studio-ui-e2e-profile");
 mkdirSync(OUT, { recursive: true });
 rmSync(PROFILE, { recursive: true, force: true });
 mkdirSync(PROFILE, { recursive: true });
