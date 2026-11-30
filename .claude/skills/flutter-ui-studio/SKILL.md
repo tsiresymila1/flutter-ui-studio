@@ -30,7 +30,7 @@ Flutter UI Studio is a local-first visual editor for Flutter mobile interfaces. 
 | Server bridges | `src/server/`, `src/app/api/` | AI providers, MCP client and MCP server/SSE relay, flutter runner, LSP, GitHub. |
 | AI UI | `src/features/ai/`, `src/features/mcp/` | AI dialog and inverse-MCP control. |
 
-See `references/design-system.md` for the visual language shared by the ten starter templates and the AI panel.
+See `references/design-system.md` for the visual language shared by the ten starter templates and the AI panel. See `docs/PERFORMANCE.md` for measured large-tree thresholds and the no-memoization decision.
 
 ## Working rules
 

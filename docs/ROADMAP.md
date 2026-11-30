@@ -53,7 +53,7 @@ Ordering rules:
 - [x] T031 — Routing: guards (conditions on global variables → redirect), 404 screen, error screen. Next: an on-screen-load trigger, JSON/list binding for HTTP results, TextField controllers
 - [x] T018 — Flutter Web preview integration
 - [x] T032 — Platform: `#` variable suggestions, code library (dependencies, custom functions/widgets), GitHub push with branches, backend connections (REST, Supabase, Firebase…). Plan and open questions: `docs/superpowers/specs/2026-11-27-platform-roadmap.md`
-- [ ] T021 — Performance, large trees, and reliability *(partiellement couvert par T032 : virtualisation du widget tree au-delà de 200 lignes ; reste profiling, fixture 500 nœuds et optimisation des sélecteurs)*
+- [x] T021 — Performance, large trees, and reliability *(voir `docs/PERFORMANCE.md`)*
 
 ## Execution order (summary)
 T001 → T002 → T008 → T003 → T009 → T004 → T005 → T006 → T007 → T016 → T017 → *checkpoint* → T010 → T011 → T012 → T013 → T019 → T020 → T022. Then post-MVP items as needed.
