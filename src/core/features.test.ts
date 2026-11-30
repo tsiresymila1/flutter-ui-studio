@@ -41,6 +41,7 @@ function manifest() {
       tests: "widget smoke test, per-screen smoke tests, golden export snapshots",
       i18n: "app_en.arb skeleton from literal UI strings",
       ai: "Ollama local, OpenAI-compatible API, Anthropic Claude API, local Claude/Codex/OpenCode CLIs (opencode/hy4-flash-free); MCP stdio bridge",
+      responsive: "Per-breakpoint visibility + tablet/desktop prop overrides on any widget (mobile base)",
       mcpServer: "Inverse MCP Streamable HTTP endpoint with SSE browser relay: Claude Code can list screens, add screens/widgets, rename screens and export the project",
       flavors: "dev/staging/prod via --dart-define=FLAVOR",
     },

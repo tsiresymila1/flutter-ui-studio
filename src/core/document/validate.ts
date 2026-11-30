@@ -3,6 +3,7 @@ import { projectStructureSchema, knownNodeBaseSchema, unknownNodeBaseSchema } fr
 import { isWidgetType, propsSchemas, type WidgetType } from "./props";
 import { getWidgetDefinition, overrideColorRefs, type NodeReferences } from "./registry";
 import { nodeConditionError } from "./conditional";
+import { responsiveProblems } from "./responsive";
 import { scaffoldReferences } from "./scaffold";
 import { scaffoldConditionError } from "./scaffold-conditions";
 import { routeParams } from "./values";
@@ -95,6 +96,7 @@ function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodePars
     if (base.data.editor) node.editor = base.data.editor;
     if (base.data.visibleWhen) node.visibleWhen = base.data.visibleWhen;
     if (base.data.propRules) node.propRules = base.data.propRules;
+    if (base.data.responsive) node.responsive = base.data.responsive;
     return node as unknown as WidgetNode;
   }
 
@@ -105,12 +107,13 @@ function parseNode(raw: unknown, path: ReadonlyArray<PropertyKey>, ctx: NodePars
   }
   const children = parseChildren(base.data.children, path, ctx);
   if (!children) return null;
-  const { id, type: originalType, children: _children, editor, visibleWhen, propRules, ...rest } = base.data;
+  const { id, type: originalType, children: _children, editor, visibleWhen, propRules, responsive, ...rest } = base.data;
   void _children;
   const node: WidgetNode = { id, type: "Unsupported", originalType, raw: rest, children };
   if (editor) node.editor = editor;
   if (visibleWhen) node.visibleWhen = visibleWhen;
   if (propRules) node.propRules = propRules;
+  if (responsive) node.responsive = responsive;
   return node;
 }
 
@@ -301,6 +304,7 @@ export function validateInvariants(doc: ProjectDocument): ValidationIssue[] {
         if (flowProblem) issues.push({ path: `${where}.props`, message: flowProblem });
         const conditionProblem = nodeConditionError(doc, node, owner.use);
         if (conditionProblem) issues.push({ path: where, message: conditionProblem });
+        for (const problem of responsiveProblems(doc, node)) issues.push({ path: `${where}.responsive`, message: problem });
       }
       node.children.forEach((child, i) => visit(child, [...path, "children", i], node));
     };
@@ -521,12 +525,14 @@ function serializeNode(node: WidgetNode): Record<string, unknown> {
     if (node.editor) out.editor = { ...node.editor };
     if (node.visibleWhen) out.visibleWhen = structuredClone(node.visibleWhen);
     if (node.propRules) out.propRules = structuredClone(node.propRules);
+    if (node.responsive) out.responsive = structuredClone(node.responsive);
     return out;
   }
   const out: Record<string, unknown> = { id: node.id, type: node.type, props: structuredClone(node.props), children };
   if (node.editor) out.editor = { ...node.editor };
   if (node.visibleWhen) out.visibleWhen = structuredClone(node.visibleWhen);
   if (node.propRules) out.propRules = structuredClone(node.propRules);
+  if (node.responsive) out.responsive = structuredClone(node.responsive);
   return out;
 }
 

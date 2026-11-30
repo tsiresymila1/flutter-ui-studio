@@ -27,6 +27,7 @@ import {
 import { childConstraints, measureFill, withFlexTightness, type Constraints } from "@/core/layout";
 import type { MaterialScheme } from "@/core/theme";
 import { PREVIEW_ICONS } from "./icons";
+import { applyResponsive, responsiveHidden, type Breakpoint } from "@/core/document/responsive";
 import { applyPropRules, previewVisibility } from "./conditions";
 import { applyStateToNode } from "./state-props";
 
@@ -44,6 +45,8 @@ export type RenderContext = {
   customWidgets?: readonly CustomWidgetDefinition[];
   /** Conditional UI: a widget whose visibility condition is false is left out (or keeps its space) and prop rules apply, with variables at their initial values. Off = every widget shows its normal value. */
   conditions?: boolean;
+  /** The breakpoint the canvas renders: responsive visibility and prop overrides follow it. Default is mobile. */
+  breakpoint?: Breakpoint;
 };
 
 const color = (c: ColorValue | undefined, ctx: RenderContext, fallback?: string): string | undefined => {
@@ -188,6 +191,8 @@ function gridAlign(a: Alignment): CSSProperties {
 
 /** Pure projection of a document node to React/CSS. Never reads editor state; interaction is attached by the canvas. */
 export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContext, parentAxis?: "row" | "column"): ReactNode {
+  const breakpoint = ctx.breakpoint ?? "mobile";
+  if (responsiveHidden(source, breakpoint)) return null;
   const variables = ctx.variables ?? [];
   const visibility = ctx.conditions ? previewVisibility(source, variables) : "shown";
   if (visibility === "remove") return null;
@@ -199,7 +204,8 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       </div>
     );
   }
-  const node = applyStateToNode(ctx.conditions ? applyPropRules(source, variables) : source, variables);
+  const withBreakpoint = breakpoint === "mobile" ? source : applyResponsive(source, breakpoint);
+  const node = applyStateToNode(ctx.conditions ? applyPropRules(withBreakpoint, variables) : withBreakpoint, variables);
   const attrs = common(node);
   const hidden: CSSProperties = node.editor?.hidden ? { display: "none" } : {};
 

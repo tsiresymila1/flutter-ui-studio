@@ -84,6 +84,13 @@ export const nodeEditorSchema = z.strictObject({
 });
 
 /** Base shape of a node of a *known* type. */
+/** Responsive layouts: hidden breakpoints + per-breakpoint prop overrides. */
+export const responsiveConfigSchema = z.strictObject({
+  hiddenOn: z.array(z.enum(["mobile", "tablet", "desktop"])).optional(),
+  tablet: z.record(z.string(), z.unknown()).optional(),
+  desktop: z.record(z.string(), z.unknown()).optional(),
+});
+
 export const knownNodeBaseSchema = z.strictObject({
   id,
   type: z.string().min(1),
@@ -93,6 +100,7 @@ export const knownNodeBaseSchema = z.strictObject({
   visibleWhen: visibilitySchema.optional(),
   propRules: propRulesSchema.optional(),
   propElse: propElseSchema.optional(),
+  responsive: responsiveConfigSchema.optional(),
 });
 
 /** Base shape of a node of an unknown type: extra keys are allowed and preserved in `raw`. */
@@ -104,4 +112,5 @@ export const unknownNodeBaseSchema = z.looseObject({
   visibleWhen: visibilitySchema.optional(),
   propRules: propRulesSchema.optional(),
   propElse: propElseSchema.optional(),
+  responsive: responsiveConfigSchema.optional(),
 });

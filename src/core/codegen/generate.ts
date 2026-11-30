@@ -84,6 +84,7 @@ import { APP_PATH, ROUTER_PATH, SHARED_ACTIONS_PATH, SHARED_STATE_PATH, THEME_PA
 import { hasPersistedState, RIVERPOD_IMPORT, declaredStateNames, generateStateFiles, providerName, providerRef, stateLiteral } from "./state";
 import { call, ifItem, list, named, positional, printExpr, raw, ternary, type DartArg, type DartExpr } from "./dart-ast";
 import { mergeVariants, type Variant } from "./rules";
+import { RESPONSIVE_CONTENT, RESPONSIVE_PATH } from "./responsive";
 import {
   CLIP,
   CROSS_AXIS,
@@ -202,6 +203,8 @@ type Ctx = {
   eventWriters: Map<string, string>;
   /** Some file reads JSON paths: the project gets `lib/shared/utils/json_path.dart`. */
   usesJson: boolean;
+  /** Some widget uses responsive layouts: the project gets `lib/shared/responsive.dart`. */
+  usesResponsive: boolean;
   /** Packages flow blocks need (`http`, `shared_preferences`…): declared in the pubspec. */
   flowPackages: Set<string>;
   /** Screen id → go_router path. */
@@ -614,6 +617,12 @@ const FLOW_PACKAGES = {
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
 const SYNCED_TEXT_PATH = "lib/shared/widgets/synced_text.dart";
+/** Marks the current file as using responsive layouts (imports `lib/shared/responsive.dart`). */
+const claimResponsive = (ctx: Ctx): void => {
+  ctx.usesResponsive = true;
+  ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, RESPONSIVE_PATH)}';`);
+};
+const breakpointTest = (bp: "tablet" | "desktop"): string => `studioBreakpointOf(context) == StudioBreakpoint.${bp === "tablet" ? "tablet" : "desktop"}`;
 function requireSyncedText(ctx: Ctx): void {
   ctx.usesSyncedText = true;
   ctx.flowImports.add(`import '${relativeImport(ctx.currentPath, SYNCED_TEXT_PATH)}';`);
@@ -1798,9 +1807,11 @@ function visibilityExpr(vis: { when: Condition; elseIf?: readonly Condition[] } 
 
 function withVisibility(node: WidgetNode, expr: DartExpr, ctx: Ctx, inList: boolean): DartExpr {
   const vis = node.visibleWhen;
-  if (!vis) return expr;
-  const test = visibilityExpr(vis, ctx, node.id);
-  if (vis.else === "keepSpace") {
+  const responsive = responsiveVisibleExpr(node, ctx);
+  if (!vis && !responsive) return expr;
+  let test = visibilityExpr(vis, ctx, node.id);
+  if (responsive) test = test === "true" ? responsive : `(${test}) && (${responsive})`;
+  if (vis?.else === "keepSpace") {
     if (!canKeepSpace(node)) {
       diagnose(ctx, "warning", "codegen/visibility-parent-data", `${node.type} must stay a direct child of its parent, so it is removed (not kept as space) while hidden.`, node.id);
       return inList ? ifItem(test, expr) : ternary(test, expr, call("SizedBox.shrink"));
@@ -1817,21 +1828,64 @@ function withVisibility(node: WidgetNode, expr: DartExpr, ctx: Ctx, inList: bool
  * argument they touch (see `rules.ts`). This works for any property, at any depth, set or not.
  */
 function genTapped(node: WidgetNode, ctx: Ctx): DartExpr {
-  if (node.type === "Unsupported" || !node.propRules) return genTappedPlain(node, ctx);
-  return ruledExpr(ctx, node.id, node.propRules, (overrides) => {
-    const paths = Object.keys(overrides);
-    if (paths.length === 0) return genTappedPlain(node, ctx);
-    // A ruled path is not also a component parameter in the variant: the rule's value is the one to show.
-    const bindings = ctx.bindings;
-    if (bindings) ctx.bindings = new Map([...bindings].filter(([k]) => !paths.some((path) => k === bindKey(node.id, path))));
-    try {
+  if (node.type === "Unsupported") return genTappedPlain(node, ctx);
+  return withResponsive(node, (bpOverrides) => {
+    if (!node.propRules) {
+      const paths = Object.keys(bpOverrides);
+      if (paths.length === 0) return genTappedPlain(node, ctx);
       let container = ruleContainerOf(node);
-      for (const [path, value] of Object.entries(overrides)) container = setPathValue(container, path, value);
+      for (const [path, value] of Object.entries(bpOverrides)) container = setPathValue(container, path, structuredClone(value));
       return genTappedPlain(withRuleContainer(node, container), ctx);
-    } finally {
-      ctx.bindings = bindings;
     }
-  }, node.propElse);
+    return ruledExpr(ctx, node.id, node.propRules, (overrides) => {
+      const paths = Object.keys(overrides);
+      if (paths.length === 0 && Object.keys(bpOverrides).length === 0) return genTappedPlain(node, ctx);
+      // A ruled path is not also a component parameter in the variant: the rule's value is the one to show.
+      const bindings = ctx.bindings;
+      if (bindings) ctx.bindings = new Map([...bindings].filter(([k]) => !paths.some((path) => k === bindKey(node.id, path))));
+      try {
+        let container = ruleContainerOf(node);
+        for (const [path, value] of Object.entries({ ...bpOverrides, ...overrides })) container = setPathValue(container, path, structuredClone(value));
+        return genTappedPlain(withRuleContainer(node, container), ctx);
+      } finally {
+        ctx.bindings = bindings;
+      }
+    }, node.propElse);
+  }, ctx);
+}
+
+/** The widget with its responsive breakpoints: generated as it is (mobile) and once per breakpoint with its overrides, then
+ * merged into `breakpoint ? tabletValue : mobileValue` chains at the exact arguments (see `ruledExpr`). */
+function withResponsive(node: WidgetNode, make: (overrides: Record<string, unknown>) => DartExpr, ctx: Ctx): DartExpr {
+  const config = node.responsive;
+  const entries = (["tablet", "desktop"] as const).filter((bp) => config?.[bp] && Object.keys(config[bp] ?? {}).length > 0);
+  if (entries.length === 0) return make({});
+  claimResponsive(ctx);
+  const before = genState(ctx);
+  const base = make({});
+  const kept = { diagnostics: ctx.diagnostics.slice(before.diagnostics), methods: ctx.flowMethods.slice(before.methods), data: ctx.dataDecls.slice(before.data), flowCount: ctx.flowCount, flowNames: new Set(ctx.flowNames) };
+  const variants: Variant[] = [];
+  for (const bp of entries) {
+    rewindGen(ctx, before);
+    const overrides = (config?.[bp] ?? {}) as Record<string, unknown>;
+    variants.push({ group: `\u0000breakpoint.${bp}`, test: breakpointTest(bp), expr: make(overrides) });
+  }
+  rewindGen(ctx, before);
+  ctx.diagnostics.push(...kept.diagnostics);
+  ctx.flowMethods.push(...kept.methods);
+  ctx.dataDecls.push(...kept.data);
+  ctx.flowCount = kept.flowCount;
+  ctx.flowNames = kept.flowNames;
+  return mergeVariants(base, variants);
+}
+
+/** The Dart test of a responsive visibility: visible on every breakpoint not listed in `hiddenOn`. */
+function responsiveVisibleExpr(node: WidgetNode, ctx: Ctx): string | null {
+  const hidden = node.type === "Unsupported" ? undefined : node.responsive?.hiddenOn;
+  if (!hidden || hidden.length === 0) return null;
+  claimResponsive(ctx);
+  const tests = hidden.map((bp) => `studioBreakpointOf(context) != StudioBreakpoint.${bp === "tablet" ? "tablet" : bp === "desktop" ? "desktop" : "mobile"}`);
+  return tests.length === 1 ? tests[0] : tests.map((t) => `(${t})`).join(" && ");
 }
 
 type GenState = { diagnostics: number; methods: number; flowCount: number; flowNames: Set<string>; data: number };
@@ -3590,6 +3644,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     flowImports: new Set(),
     flowPackages: new Set(),
     usesJson: false,
+      usesResponsive: false,
     flowGen: null,
     flowScope: null,
     usesForm: false,
@@ -3689,6 +3744,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
         ].join("\n"),
       },
       { path: "lib/shared/error_boundary.dart", content: ["import 'package:flutter/foundation.dart';", "import 'package:flutter/material.dart';", "", "/// Last-resort UI when a widget build throws and no error screen is configured.", "Widget appErrorWidget(FlutterErrorDetails details) {", "  if (kDebugMode) FlutterError.dumpErrorToConsole(details);", "  return const Directionality(", "    textDirection: TextDirection.ltr,", "    child: Center(child: Text('Something went wrong')),", "  );", "}", ""].join("\n") },
+      ...(ctx.usesResponsive ? [{ path: RESPONSIVE_PATH, content: RESPONSIVE_CONTENT }] : []),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",

@@ -31,6 +31,7 @@ import { useCanvasScheme } from "./useScheme";
 import { ScaffoldChrome } from "./ScaffoldChrome";
 import { DeviceBody, DeviceOverlay, skinFor } from "./DeviceSkin";
 import { useAssetUrls } from "./useAssetUrls";
+import { breakpointForWidth } from "@/core/document/responsive";
 import { renderNode } from "./preview/render-node";
 import { applyPropRules, previewEnv } from "./preview/conditions";
 
@@ -148,6 +149,7 @@ export function Canvas() {
     const hex = resolveColorHex(scaffold?.backgroundColor, theme, scheme);
     return hex ? hexToCss(hex) : scheme.surface;
   }, [scaffold?.backgroundColor, theme, scheme]);
+  const breakpoint = breakpointForWidth(active.width ?? 393);
   const preview = useMemo(
     () =>
       renderNode(
@@ -162,6 +164,7 @@ export function Canvas() {
           variables: doc.state?.variables,
           customWidgets: doc.customWidgets,
           conditions: previewConditions,
+          breakpoint,
         },
       ),
     [
@@ -176,6 +179,7 @@ export function Canvas() {
       doc.state?.variables,
       doc.customWidgets,
       previewConditions,
+      breakpoint,
     ],
   );
 

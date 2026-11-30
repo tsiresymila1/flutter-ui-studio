@@ -39,6 +39,9 @@ Ordering rules:
 - [x] T020 — Responsive editor panels and UX polish
 - [x] T022 — Release documentation and deployment
 
+## FlutterFlow parity
+- [x] T036 — Responsive layouts: per-breakpoint visibility + tablet/desktop prop overrides (see `docs/tasks/T036-responsive-layouts.md`). Next: animations, missing widgets, Firebase.
+
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*
 - [x] T015 — Reusable components and parameters *(needs T008, T013, T016; includes content slots and variants)*

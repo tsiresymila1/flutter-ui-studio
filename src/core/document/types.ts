@@ -6,6 +6,7 @@ import type { ConnectionDefinition } from "./connections";
 import type { CustomWidgetDefinition } from "./custom-widgets";
 import type { StateDefinition } from "./state";
 import type { PropElse, PropRules, Visibility } from "./conditional";
+import type { ResponsiveConfig } from "./responsive";
 
 export type NodeEditorMeta = { name?: string; locked?: boolean; hidden?: boolean };
 
@@ -20,6 +21,8 @@ type NodeBase = {
   propRules?: PropRules;
   /** Explicit value per prop path when no rule matches; absent = the prop's own value. */
   propElse?: PropElse;
+  /** Responsive layouts: per-breakpoint visibility and prop overrides (the props are the mobile values). */
+  responsive?: ResponsiveConfig;
 };
 
 export type KnownNode<T extends WidgetType = WidgetType> = T extends WidgetType

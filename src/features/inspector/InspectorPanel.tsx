@@ -44,6 +44,7 @@ import { InstanceContent } from "./InstanceContent";
 import { SlotMenu } from "./SlotMenu";
 import { commitProp } from "./commit";
 import { NodeRuleScope, VisibilitySection } from "./ConditionsSection";
+import { ResponsiveSection } from "./ResponsiveSection";
 import { useRuleRow } from "./rules-ui";
 import { ControlField } from "./control-field";
 import { ClearButton, useFieldId } from "./controls";
@@ -238,6 +239,7 @@ export function InspectorPanel() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
         <VisibilitySection node={node} />
+        <ResponsiveSection node={node} />
         <BuiltinSlotsSection node={node} />
         {GROUPS.map((g) => {
           const props = def.properties.filter((p) => p.group === g.id);
