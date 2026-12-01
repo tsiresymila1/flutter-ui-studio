@@ -115,7 +115,7 @@ jobs:
         with:
           images: ghcr.io/tsiresymila1/flutter-ui-studio
           tags: |
-            type=sha,prefix=
+            type=sha,prefix=,format=long
             type=raw,value=main
       - uses: docker/build-push-action@v6
         with:
