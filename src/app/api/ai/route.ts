@@ -26,7 +26,6 @@ export async function POST(request: Request): Promise<Response> {
   if (!aiAllowsRequest(config, isLocal(request))) return Response.json({ error: "The local AI provider is only available from this machine. Set AI_BASE_URL to use a remote provider." }, { status: 403 });
   const body = (await request.json().catch(() => null)) as { prompt?: string; mode?: string; context?: string } | null;
   if (!body || typeof body.prompt !== "string") return Response.json({ error: "Bad request" }, { status: 400 });
-  const mode = body.mode === "generate" ? "generate" : "explain";
   try {
     const system = body.mode === "generate_flow" ? SYSTEM_FLOW : body.mode === "generate" ? SYSTEM_GENERATE : SYSTEM_EXPLAIN;
     const expectJson = body.mode !== "explain";

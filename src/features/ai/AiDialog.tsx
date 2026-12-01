@@ -79,6 +79,14 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
       if (mode === "generate") {
         const parsed = parseAiScreen(answer);
         push(parsed.ok ? { role: "assistant", text: `Created a screen spec: **${parsed.spec.name}**`, spec: parsed.spec } : { role: "assistant", text: parsed.error, error: true });
+      } else if (mode === "flow") {
+        const parsed = parseAiFlow(answer);
+        if (parsed.ok) {
+          setFlow(stepsToFlow(parsed.steps));
+          push({ role: "assistant", text: `Generated a flow with ${parsed.steps.length} steps.` });
+        } else {
+          push({ role: "assistant", text: parsed.error, error: true });
+        }
       } else {
         push({ role: "assistant", text: answer });
       }
@@ -87,6 +95,17 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
     } finally {
       setBusy(false);
     }
+  };
+
+  const applyFlow = () => {
+    if (!flow) return;
+    const selected = useEditorStore.getState().selectedNodeId;
+    const screenId = useEditorStore.getState().activeScreenId;
+    const result = run((d) => selected
+      ? setNodeProp(d, selected, "onPressed", flow)
+      : setScaffoldPart(d, screenId, "onLoad", flow));
+    if (result.ok) onClose();
+    else push({ role: "assistant", text: result.error.message, error: true });
   };
 
   const apply = (spec: AiScreenSpec) => {
@@ -122,7 +141,7 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
 
       <div className="flex items-center gap-2 border-b border-white/5 px-5 py-2">
         {(["generate", "explain"] as Mode[]).map((item) => (
-          <button key={item} type="button" aria-pressed={mode === item} onClick={() => setMode(item)} className={`rounded-full px-3 py-1 text-[11px] transition-colors ${mode === item ? "bg-[#5B4AF7] text-white" : "bg-white/5 text-white/60 hover:bg-white/10"}`}>
+          <button key={item} type="button" aria-pressed={mode === item} onClick={() => { setMode(item); setFlow(null); }} className={`rounded-full px-3 py-1 text-[11px] transition-colors ${mode === item ? "bg-[#5B4AF7] text-white" : "bg-white/5 text-white/60 hover:bg-white/10"}`}>
             {item === "generate" ? "Generate a screen" : "Explain the project"}
           </button>
         ))}
@@ -161,6 +180,16 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
                 </div>
               </div>
             ))}
+            {flow && (
+              <div className="flex justify-start">
+                <div className="max-w-[86%] rounded-2xl rounded-bl-sm border border-emerald-500/40 bg-emerald-500/5 px-4 py-3 text-xs">
+                  <p className="font-semibold">Generated flow · {flow.nodes.length} steps</p>
+                  <ol className="mt-2 list-decimal pl-5 font-mono text-[10px] text-white/60">{flow.nodes.map((n, i) => <li key={i}>{n.body.type}</li>)}</ol>
+                  <p className="mt-2 text-[10px] text-white/45">Attaches to the selected widget&apos;s tap, or to the screen&apos;s On load if nothing is selected.</p>
+                  <button type="button" className="mt-3 flex items-center gap-1 rounded-lg bg-[#5B4AF7] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#6D5DFF]" onClick={applyFlow}>Add flow <ArrowRight size={12} aria-hidden /></button>
+                </div>
+              </div>
+            )}
             {busy && <div className="flex justify-start"><div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-white/50"><Loader2 size={13} className="animate-spin" aria-hidden /> Thinking…</div></div>}
           </div>
         )}
@@ -169,6 +198,7 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
       <div className="border-t border-white/10 bg-[#17181d] p-4">
         <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-2xl border border-white/10 bg-[#1e2026] p-2 focus-within:border-[#5B4AF7]/70">
           <textarea aria-label="AI prompt" rows={1} className="max-h-28 min-h-[38px] flex-1 resize-none bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-white/30" placeholder="Message AI assistant…" value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
+          {flow && <button type="button" className="h-9 shrink-0 rounded-xl bg-[#5B4AF7] px-3 text-[11px] font-medium text-white disabled:opacity-40 hover:bg-[#6D5DFF]" disabled={busy} onClick={applyFlow}>Add flow <ArrowRight size={12} aria-hidden /></button>}
           <button type="button" aria-label="Send prompt to AI" disabled={busy || !prompt.trim()} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#5B4AF7] text-white disabled:opacity-40 hover:bg-[#6D5DFF]" onClick={() => void send()}><Send size={14} aria-hidden /></button>
         </div>
         <p className="mx-auto mt-2 flex max-w-2xl items-center justify-center gap-1 text-[10px] text-white/30"><AlertCircle size={10} aria-hidden /> Generated screens are validated before insertion. No keys are stored in your project.</p>
