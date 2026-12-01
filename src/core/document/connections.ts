@@ -171,7 +171,7 @@ export function firebaseInUse(doc: ProjectDocument): boolean {
   const scan = (v: unknown): boolean => {
     if (Array.isArray(v)) return v.some(scan);
     if (!isRecord(v)) return false;
-    if (v.type === "firebaseAuth" || v.type === "firestore") return true;
+    if (v.type === "firebaseAuth" || v.type === "firestore" || v.type === "fcm") return true;
     return Object.values(v).some(scan);
   };
   return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);

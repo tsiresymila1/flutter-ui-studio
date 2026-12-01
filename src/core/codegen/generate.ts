@@ -624,6 +624,8 @@ const FLOW_PACKAGES = {
   notification: { package: "flutter_local_notifications", import: "" },
   permission: { package: "permission_handler", import: "import 'package:permission_handler/permission_handler.dart';" },
   imagePicker: { package: "image_picker", import: "import 'package:image_picker/image_picker.dart';" },
+  fcm: { package: "firebase_messaging", import: "import 'package:firebase_messaging/firebase_messaging.dart';" },
+  fileStorage: { package: "path_provider", import: "import 'package:path_provider/path_provider.dart';" },
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
@@ -984,6 +986,38 @@ function hasDeviceBlock(doc: ProjectDocument, type: string): boolean {
     return Object.values(v).some(scan);
   };
   return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);
+}
+
+/** Push messaging (FCM) and local file storage flow blocks. */
+function cloudStorageBlock(g: FlowGen, step: Extract<Step, { type: "fcm" | "fileStorage" }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } {
+  const text = (op: Operand | undefined, fallback = "''") => asText(op ? flowOperand(g, op, scope) : { expr: fallback, type: "string" });
+  const target = (id: string | undefined, what: string) => claimVariable(g.ctx, id ? getVariable(g.ctx.doc, id) : undefined, what, g.nodeId);
+  const n = ++g.seq;
+  const lines: string[] = [];
+  if (step.type === "fcm") {
+    requirePackage(g, "fcm");
+    const messaging = "FirebaseMessaging.instance";
+    if (step.op === "permission") lines.push(`await ${messaging}.requestPermission();`);
+    else if (step.op === "subscribe") lines.push(`await ${messaging}.subscribeToTopic(${text(step.topic)});`);
+    else if (step.op === "unsubscribe") lines.push(`await ${messaging}.unsubscribeFromTopic(${text(step.topic)});`);
+    else {
+      const variable = target(step.variableId, "An FCM token");
+      lines.push(`final token${n} = await ${messaging}.getToken();`);
+      if (variable) lines.push(`${writeState(variable, `token${n} ?? ''`)};`);
+    }
+    return { lines, awaits: true };
+  }
+  requirePackage(g, "fileStorage");
+  g.ctx.flowImports.add("import 'dart:io' show File;");
+  lines.push(`final dir${n} = await getApplicationDocumentsDirectory();`);
+  lines.push(`final file${n} = File('\${dir${n}.path}/\${${text(step.filename)}}');`);
+  if (step.op === "save") lines.push(`await file${n}.writeAsString(${text(step.data)});`);
+  else if (step.op === "delete") lines.push(`if (await file${n}.exists()) { await file${n}.delete(); }`);
+  else {
+    const variable = target(step.variableId, "A file read");
+    lines.push(`if (await file${n}.exists()) { ${variable ? `${writeState(variable, `await file${n}.readAsString()`)};` : `await file${n}.readAsString();`} }`);
+  }
+  return { lines, awaits: true };
 }
 
 /** Device services: local notifications, permission requests and image picking. */
@@ -1566,6 +1600,24 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         } else emit(`${request};`);
         guard = true;
         for (const k of keeps) scope.set(k.name, k.type);
+        break;
+      }
+      case "fcm":
+      case "fileStorage": {
+        if (step.type === "fcm" && !firebaseConnection(g.ctx.doc)) {
+          diagnose(g.ctx, "error", "codegen/fcm-missing", "An FCM block needs a Firebase connection; it was skipped.", g.nodeId);
+          break;
+        }
+        const block = cloudStorageBlock(g, step, scope);
+        if (step.onError) {
+          emit("try {");
+          for (const line of block.lines) out.push(`${pad(level + 1)}${line}`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else out.push(...block.lines.map((line) => `${pad(level)}${line}`));
+        guard = block.awaits;
         break;
       }
       case "localNotification":

@@ -57,7 +57,7 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
 }
 
 /** Blocks that always await (the widget may be gone afterwards). */
-const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "localNotification", "permission", "imagePicker", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "storage", "openUrl", "copy", "share"]);
+const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "fcm", "fileStorage", "localNotification", "permission", "imagePicker", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "storage", "openUrl", "copy", "share"]);
 export const isAsyncBlock = (type: string): boolean => ASYNC_BLOCKS.has(type);
 
 /** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */

@@ -44,7 +44,8 @@ Ordering rules:
 - [x] T037 — Animations & transitions: entrance presets per widget + page transitions per screen (see `docs/tasks/T037-animations.md`).
 - [x] T038 — Missing widgets: Progress, Badge, Chip, Tooltip, ExpansionTile, SearchBar (see `docs/tasks/T038-widgets.md`).
 - [x] T039 — Firebase backend: Auth + Firestore flow blocks, connection kind, --dart-define config (see `docs/tasks/T039-firebase.md`).
-- [x] T040 — Device services: local notifications, permissions, image picker (see `docs/tasks/T040-device-services.md`). Next: push notifications, deep links, storage.
+- [x] T040 — Device services: local notifications, permissions, image picker (see `docs/tasks/T040-device-services.md`).
+- [x] T041 — Push notifications & storage: FCM token/topic block, local text file storage, deep links via go_router paths (see `docs/tasks/T041-cloud-storage.md`).
 
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*

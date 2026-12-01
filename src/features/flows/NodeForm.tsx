@@ -58,6 +58,8 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   sheet: "Show bottom sheet",
   http: "HTTP request",
   endpoint: "Call endpoint",
+  fcm: "Push notification",
+  fileStorage: "File storage",
   localNotification: "Local notification",
   permission: "Check permission",
   imagePicker: "Pick image",
@@ -157,6 +159,10 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       const c = ctx.connections.find((x) => x.id === body.connectionId);
       return `${c?.name ?? "?"}.${c?.endpoints.find((e) => e.id === body.endpointId)?.name ?? "?"}${body.output ? ` → ${body.output.name}` : ""}`;
     }
+    case "fcm":
+      return body.op === "token" ? `FCM token → ${varName(ctx, body.variableId)}` : body.op === "permission" ? "FCM permission" : `${body.op} topic`;
+    case "fileStorage":
+      return `${body.op} ${opText(body.filename, ctx)}`;
     case "localNotification":
       return `notify ${opText(body.title, ctx)}`;
     case "permission":
@@ -775,6 +781,21 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
         </div>
       );
     }
+    case "fcm":
+      return (
+        <div className="grid gap-2">
+          <SimpleSelect label="Operation" value={body.op} options={["token", "permission", "subscribe", "unsubscribe"].map((op) => ({ value: op, label: op }))} onValueChange={(op) => onChange({ ...body, op: op as typeof body.op })} />
+          {(body.op === "subscribe" || body.op === "unsubscribe") && <OperandEditor label="Topic" value={body.topic ?? { type: "value", value: "news" }} scope={scope} onChange={(topic: Operand) => onChange({ ...body, topic })} />}
+        </div>
+      );
+    case "fileStorage":
+      return (
+        <div className="grid gap-2">
+          <SimpleSelect label="Operation" value={body.op} options={["save", "load", "delete"].map((op) => ({ value: op, label: op }))} onValueChange={(op) => onChange({ ...body, op: op as typeof body.op })} />
+          <OperandEditor label="Filename" value={body.filename} scope={scope} onChange={(filename: Operand) => onChange({ ...body, filename })} />
+          {body.op === "save" && <OperandEditor label="Content" value={body.data ?? { type: "value", value: "" }} scope={scope} onChange={(data: Operand) => onChange({ ...body, data })} />}
+        </div>
+      );
     case "localNotification":
       return (
         <div className="grid gap-2">

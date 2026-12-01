@@ -74,6 +74,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.variableId ? { type: "setMany", changes: [{ variableId: ctx.variableId, op: "reset" }] } : null;
     case "log":
       return { type: "log", message: { type: "value", value: "Hello from the flow" } };
+    case "fcm":
+      return ctx.variableId ? { type: "fcm", op: "token", variableId: ctx.variableId } : { type: "fcm", op: "permission" };
+    case "fileStorage":
+      return ctx.variableId ? { type: "fileStorage", op: "load", filename: { type: "value", value: "data.txt" }, variableId: ctx.variableId } : { type: "fileStorage", op: "save", filename: { type: "value", value: "data.txt" } };
     case "localNotification":
       return { type: "localNotification", title: { type: "value", value: "Hello" } };
     case "permission":
