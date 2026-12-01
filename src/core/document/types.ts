@@ -54,6 +54,18 @@ export type TextStyleToken = {
   style: Omit<import("./values").TextStyleProps, "tokenId">;
 };
 export type RoleOverrides = Partial<Record<import("./values").ColorRole, string>>;
+export type MobilePermission = "camera" | "photos" | "location" | "notification" | "microphone" | "contacts" | "storage" | "internet" | "biometric";
+export type NativeFile = { path: string; content: string };
+export type MobileConfig = {
+  /** Android application id / iOS bundle id (e.g. com.example.myapp). */
+  appId?: string;
+  /** Displayed version (pubspec `version:`). */
+  version?: string;
+  /** Permissions the app requests (Android manifest + iOS Info.plist). */
+  permissions?: MobilePermission[];
+  /** Hand-written files placed into the export (e.g. android/app/build.gradle). */
+  nativeFiles?: NativeFile[];
+};
 export type AppTheme = {
   seedColor: string;
   themeMode: "light" | "dark" | "system";
@@ -136,6 +148,8 @@ export type ProjectDocument = {
   connections?: ConnectionDefinition[];
   /** Localization: extra locales and translated strings (exported as additional ARB files). */
   l10n?: { locales: string[]; entries: { key: string; values: Record<string, string> }[] };
+  /** Mobile app identity, permissions and hand-written native files (exported into android/ and ios/). */
+  mobile?: MobileConfig;
   /** Route guards, 404 and error screens (exported into the router). */
   routing?: import("./routing").RoutingConfig;
 };

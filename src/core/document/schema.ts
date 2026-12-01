@@ -57,6 +57,12 @@ export const projectStructureSchema = z.strictObject({
   dependencies: dependenciesSchema.optional(),
   connections: connectionsSchema.optional(),
   l10n: z.strictObject({ locales: z.array(z.string().min(2).max(12)).max(20), entries: z.array(z.strictObject({ key: z.string().min(1).max(80), values: z.record(z.string(), z.string()) })).max(500) }).optional(),
+  mobile: z.strictObject({
+    appId: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$/).max(120).optional(),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/).max(20).optional(),
+    permissions: z.array(z.enum(["camera", "photos", "location", "notification", "microphone", "contacts", "storage", "internet", "biometric"])).max(9).optional(),
+    nativeFiles: z.array(z.strictObject({ path: z.string().min(1).max(200), content: z.string().max(200_000) })).max(20).optional(),
+  }).optional(),
   customWidgets: customWidgetsSchema.optional(),
   routing: routingSchema.optional(),
   screens: z.array(

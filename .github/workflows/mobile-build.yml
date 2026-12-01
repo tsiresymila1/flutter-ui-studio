@@ -1,0 +1,71 @@
+name: Mobile build
+
+on:
+  workflow_dispatch:
+    inputs:
+      starter:
+        description: Which starter to build
+        required: false
+        default: gspend
+
+jobs:
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      STARTER: ${{ github.event.inputs.starter || 'gspend' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - name: Export the starter
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          STARTERS_DIR="$RUNNER_TEMP/export" npx vitest run src/core/document/starters.test.ts >/dev/null
+          cp -R "$RUNNER_TEMP/export/$STARTER/." "$RUNNER_TEMP/app/"
+      - name: Create the Flutter project
+        run: |
+          cd "$RUNNER_TEMP/app"
+          flutter create . --project-name studio_app --platforms android >/dev/null
+          rm -rf test analysis_options.yaml
+          flutter pub get >/dev/null
+      - name: Build the release APK
+        run: cd "$RUNNER_TEMP/app" && flutter build apk --release --dart-define=FLAVOR=prod
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ env.STARTER }}-apk
+          path: ${{ runner.temp }}/app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
+      # Publishing to the Play Store needs a service account JSON in the PLAY_STORE_SA_KEY secret.
+      # Uncomment when it is configured:
+      # - name: Publish to the Play Store (internal track)
+      #   if: env.PLAY_STORE_SA_KEY != ''
+      #   uses: r0adkll/upload-google-play@v1
+      #   with:
+      #     serviceAccountJson: ${{ secrets.PLAY_STORE_SA_KEY }}
+      #     packageName: com.example.studio_app
+      #     releaseFiles: ${{ runner.temp }}/app/build/app/outputs/flutter-apk/app-release.apk
+      #     track: internal
+
+  ios:
+    name: Build iOS IPA (scaffold)
+    runs-on: macos-latest
+    if: false # Enable once APPLE_CERTIFICATE_P12 + APPLE_PASSWORD secrets exist.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "iOS build needs certificates and a provisioning profile in APPLE_* secrets."

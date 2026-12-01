@@ -1,11 +1,12 @@
 "use client";
 
-import { Component, GitBranch, Globe, Image as ImageIcon, Palette, Shapes, Smartphone, Variable, type LucideIcon } from "lucide-react";
+import { Component, GitBranch, Globe, Image as ImageIcon, Palette, Shapes, Smartphone, MonitorSmartphone, Variable, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { Canvas } from "@/features/canvas/Canvas";
 import { AssetsPanel } from "@/features/assets/AssetsPanel";
 import { LocalizationPanel } from "@/features/localization/LocalizationPanel";
+import { MobilePanel } from "@/features/mobile/MobilePanel";
 import { ComponentsPanel } from "@/features/components/ComponentsPanel";
 import { BottomPanel } from "@/features/code/CodePanel";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
@@ -36,6 +37,7 @@ const TABS: { id: LeftTab; label: string; icon: LucideIcon }[] = [
   { id: "assets", label: "Assets", icon: ImageIcon },
   { id: "components", label: "Components", icon: Component },
   { id: "l10n", label: "Localization", icon: Globe },
+  { id: "mobile", label: "Mobile app", icon: MonitorSmartphone },
 ];
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -91,6 +93,7 @@ function LeftDock() {
         {tab === "flows" && <FlowsPanel />}
         {tab === "assets" && <AssetsPanel />}
         {tab === "l10n" && <LocalizationPanel />}
+        {tab === "mobile" && <MobilePanel />}
         {tab === "components" && <ComponentsPanel />}
       </div>
     </div>

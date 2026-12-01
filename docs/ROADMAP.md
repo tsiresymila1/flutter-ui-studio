@@ -48,6 +48,7 @@ Ordering rules:
 - [x] T041 — Push notifications & storage: FCM token/topic block, local text file storage, deep links via go_router paths (see `docs/tasks/T041-cloud-storage.md`).
 - [x] T042 — Monetization & analytics: Firebase Analytics, AdMob interstitial, in-app purchase query (see `docs/tasks/T042-monetization.md`).
 - [x] T043 — Localization editor: extra locales + translated strings exported as ARB files (see `docs/tasks/T043-localization.md`).
+- [x] T044 — Mobile app config, native files and APK build workflow (see `docs/tasks/T044-mobile.md`).
 
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*

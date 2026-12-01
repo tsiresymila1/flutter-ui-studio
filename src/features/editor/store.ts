@@ -22,7 +22,7 @@ import {
   type WidgetNode,
 } from "@/core/document";
 
-export type LeftTab = "widgets" | "screens" | "theme" | "logic" | "flows" | "assets" | "components" | "l10n";
+export type LeftTab = "widgets" | "screens" | "theme" | "logic" | "flows" | "assets" | "components" | "l10n" | "mobile";
 export type FlowRequest = { nodeId: string | null; screenId: string | null; path: string };
 export type BottomTab = "code" | "diagnostics";
 export type SaveStatus = "idle" | "dirty" | "saving" | "saved" | "error";
