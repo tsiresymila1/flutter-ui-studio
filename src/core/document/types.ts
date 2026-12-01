@@ -54,11 +54,22 @@ export type TextStyleToken = {
   style: Omit<import("./values").TextStyleProps, "tokenId">;
 };
 export type RoleOverrides = Partial<Record<import("./values").ColorRole, string>>;
-export type MobilePermission = "camera" | "photos" | "location" | "notification" | "microphone" | "contacts" | "storage" | "internet" | "biometric";
+export type MobilePermission =
+  | "internet" | "networkState" | "camera" | "photos" | "location" | "locationBackground"
+  | "notification" | "microphone" | "contacts" | "storage" | "biometric" | "bluetooth"
+  | "bluetoothScan" | "bluetoothConnect" | "wifi" | "nfc" | "vibrate" | "calendar"
+  | "sms" | "phone" | "callLog" | "sensors" | "recordAudio" | "bodySensors"
+  | "activityRecognition" | "nearbyDevices" | "usb" | "foregroundService";
 export type NativeFile = { path: string; content: string };
 export type MobileConfig = {
   /** Android application id / iOS bundle id (e.g. com.example.myapp). */
   appId?: string;
+  /** Android minSdkVersion (e.g. 21). */
+  minSdk?: number;
+  /** Android targetSdkVersion (e.g. 34). */
+  targetSdk?: number;
+  /** Android compileSdkVersion (e.g. 34). */
+  compileSdk?: number;
   /** Displayed version (pubspec `version:`). */
   version?: string;
   /** Permissions the app requests (Android manifest + iOS Info.plist). */
