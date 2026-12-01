@@ -56,6 +56,7 @@ export const projectStructureSchema = z.strictObject({
   functions: functionsSchema.optional(),
   dependencies: dependenciesSchema.optional(),
   connections: connectionsSchema.optional(),
+  l10n: z.strictObject({ locales: z.array(z.string().min(2).max(12)).max(20), entries: z.array(z.strictObject({ key: z.string().min(1).max(80), values: z.record(z.string(), z.string()) })).max(500) }).optional(),
   customWidgets: customWidgetsSchema.optional(),
   routing: routingSchema.optional(),
   screens: z.array(

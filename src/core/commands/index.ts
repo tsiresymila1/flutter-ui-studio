@@ -13,5 +13,6 @@ export * from "./body-commands";
 export * from "./routing-commands";
 export * from "./connection-commands";
 export * from "./condition-commands";
+export * from "./l10n-commands";
 export * from "./responsive-commands";
 export * from "./animation-commands";

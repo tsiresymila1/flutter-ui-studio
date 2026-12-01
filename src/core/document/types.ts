@@ -134,6 +134,8 @@ export type ProjectDocument = {
   dependencies?: DependencyDefinition[];
   /** REST backends (base URL, headers, named endpoints) that `endpoint` flow blocks call (exported to `lib/api.dart`). */
   connections?: ConnectionDefinition[];
+  /** Localization: extra locales and translated strings (exported as additional ARB files). */
+  l10n?: { locales: string[]; entries: { key: string; values: Record<string, string> }[] };
   /** Route guards, 404 and error screens (exported into the router). */
   routing?: import("./routing").RoutingConfig;
 };

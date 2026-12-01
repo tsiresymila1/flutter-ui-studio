@@ -3625,7 +3625,7 @@ function roleOverridesDart(overrides: Partial<Record<string, string>> | undefine
 
 /** `lib/main.dart`: loads persisted variables before `runApp`, and swaps Flutter's red build-error widget for the error screen in release. */
 /** Collects the literal user-facing strings of the design into an English ARB skeleton for translators. */
-function arbFile(doc: ProjectDocument): ExportFile {
+function arbFiles(doc: ProjectDocument): ExportFile[] {
   const entries: Record<string, string> = { "@@locale": "en" };
   const used = new Set<string>();
   const keyFor = (text: string): string => {
@@ -3645,7 +3645,15 @@ function arbFile(doc: ProjectDocument): ExportFile {
   };
   for (const screen of doc.screens) visit(screen.root);
   for (const component of doc.components) visit(component.root);
-  return { path: "lib/l10n/app_en.arb", content: `${JSON.stringify(entries, null, 2)}\n` };
+  const result: ExportFile[] = [{ path: "lib/l10n/app_en.arb", content: `${JSON.stringify(entries, null, 2)}\n` }];
+  for (const locale of doc.l10n?.locales ?? []) {
+    if (locale === "en") continue;
+    const translated: Record<string, string> = { "@@locale": locale };
+    for (const entry of doc.l10n?.entries ?? []) translated[entry.key] = entry.values[locale] ?? entry.values.en ?? "";
+    if (Object.keys(translated).length === 1) Object.assign(translated, entries);
+    result.push({ path: `lib/l10n/app_${locale}.arb`, content: `${JSON.stringify(translated, null, 2)}\n` });
+  }
+  return result;
 }
 
 function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<string, string>): ExportFile {
@@ -4028,7 +4036,7 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
     files.push(
       generateMainFile(doc, ctx, names.screens),
       generatePubspec(doc, withRouter, ctx.assetsUsed.size > 0, minFlutter(ctx), hasState, extraPackages),
-      arbFile(doc),
+      ...arbFiles(doc),
       {
         path: "lib/flavors.dart",
         content: [
