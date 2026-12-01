@@ -90,11 +90,15 @@ jobs:
             exports/ui-e2e/
             /tmp/studio.log
 
+
   deploy:
     name: Build image and deploy
     needs: [check, ai-roundtrip, ui-e2e]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://flutter-studio.miladev.site
     permissions:
       contents: read
       packages: write
@@ -120,16 +124,19 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-      - name: Deploy on the server
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Prepare SSH
         env:
-          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          if [ -z "$DEPLOY_TARGET" ] || [ -z "$DEPLOY_SSH_KEY" ]; then
-            echo "DEPLOY_TARGET or DEPLOY_SSH_KEY is not set; image pushed, deploy skipped."
-            exit 0
-          fi
-          mkdir -p ~/.ssh
+          install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "$DEPLOY_TARGET" "${GITHUB_SHA::12}"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy the image on the server
+        env:
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+          SHA: ${{ github.sha }}
+        run: ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "$TARGET" "$SHA"
