@@ -169,6 +169,32 @@ function ExportMenu() {
           <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); setGithub(true); }}>
             Push to GitHub…
           </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              void (async () => {
+                notify("info", "Building APK on the server…");
+                try {
+                  const response = await fetch("/api/build/apk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc }) });
+                  const blob = await response.blob();
+                  if (!response.ok) {
+                    const error = (await blob.text()).slice(0, 300);
+                    notify("error", `APK build failed: ${error}`);
+                    return;
+                  }
+                  downloadBytes(`${slugify(doc.name)}-release.apk`, new Uint8Array(await blob.arrayBuffer()), "application/vnd.android.package-archive");
+                  notify("info", "APK built.");
+                } catch {
+                  notify("error", "The Flutter builder is not reachable (is the builder service running?).");
+                }
+              })();
+            }}
+          >
+            Build APK (server)
+          </button>
         </PopoverContent>
       )}
       <GitHubDialog open={github} onClose={() => setGithub(false)} />

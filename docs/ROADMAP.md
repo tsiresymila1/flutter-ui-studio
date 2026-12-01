@@ -49,6 +49,7 @@ Ordering rules:
 - [x] T042 — Monetization & analytics: Firebase Analytics, AdMob interstitial, in-app purchase query (see `docs/tasks/T042-monetization.md`).
 - [x] T043 — Localization editor: extra locales + translated strings exported as ARB files (see `docs/tasks/T043-localization.md`).
 - [x] T044 — Mobile app config, native files and APK build workflow (see `docs/tasks/T044-mobile.md`).
+- [x] T045 — Server-side APK build (Flutter SDK builder container + /api/build/apk) (see `docs/tasks/T045-server-apk.md`).
 
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*
