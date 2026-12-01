@@ -626,6 +626,9 @@ const FLOW_PACKAGES = {
   imagePicker: { package: "image_picker", import: "import 'package:image_picker/image_picker.dart';" },
   fcm: { package: "firebase_messaging", import: "import 'package:firebase_messaging/firebase_messaging.dart';" },
   fileStorage: { package: "path_provider", import: "import 'package:path_provider/path_provider.dart';" },
+  analytics: { package: "firebase_analytics", import: "import 'package:firebase_analytics/firebase_analytics.dart';" },
+  adMob: { package: "google_mobile_ads", import: "import 'package:google_mobile_ads/google_mobile_ads.dart';" },
+  iap: { package: "in_app_purchase", import: "import 'package:in_app_purchase/in_app_purchase.dart';" },
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
@@ -986,6 +989,28 @@ function hasDeviceBlock(doc: ProjectDocument, type: string): boolean {
     return Object.values(v).some(scan);
   };
   return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);
+}
+
+/** Monetization & analytics flow blocks. */
+function monetizationBlock(g: FlowGen, step: Extract<Step, { type: "analytics" | "adMob" | "iap" }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } {
+  const text = (op: Operand | undefined, fallback = "''") => asText(op ? flowOperand(g, op, scope) : { expr: fallback, type: "string" });
+  const target = (id: string | undefined, what: string) => claimVariable(g.ctx, id ? getVariable(g.ctx.doc, id) : undefined, what, g.nodeId);
+  const lines: string[] = [];
+  if (step.type === "analytics") {
+    requirePackage(g, "analytics");
+    const params = step.params ? `parameters: ${text(step.params)}` : "";
+    lines.push(`await FirebaseAnalytics.instance.logEvent(name: ${text({ type: "value", value: step.eventName })}${params ? `, ${params}` : ""});`);
+  } else if (step.type === "adMob") {
+    requirePackage(g, "adMob");
+    lines.push("await MobileAds.instance.initialize();");
+    if (step.format === "interstitial") lines.push(`await InterstitialAd.load(adUnitId: ${text({ type: "value", value: step.adUnitId })}, request: const AdRequest(), adLoadCallback: InterstitialAdLoadCallback(onAdLoaded: (InterstitialAd ad) { ad.show(); }, onAdFailedToLoad: (LoadAdError error) {}));`);
+  } else {
+    requirePackage(g, "iap");
+    const variable = target(step.variableId, "A product price");
+    lines.push(`final products = await InAppPurchase.instance.queryProductDetails({${text({ type: "value", value: step.productId })}});`);
+    if (variable) lines.push(`if (products.productDetails.isNotEmpty) { ${writeState(variable, `products.productDetails.first.price`)}; }`);
+  }
+  return { lines, awaits: true };
 }
 
 /** Push messaging (FCM) and local file storage flow blocks. */
@@ -1600,6 +1625,21 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         } else emit(`${request};`);
         guard = true;
         for (const k of keeps) scope.set(k.name, k.type);
+        break;
+      }
+      case "analytics":
+      case "adMob":
+      case "iap": {
+        const block = monetizationBlock(g, step, scope);
+        if (step.onError) {
+          emit("try {");
+          for (const line of block.lines) out.push(`${pad(level + 1)}${line}`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else out.push(...block.lines.map((line) => `${pad(level)}${line}`));
+        guard = block.awaits;
         break;
       }
       case "fcm":

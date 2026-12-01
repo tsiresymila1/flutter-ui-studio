@@ -46,6 +46,7 @@ Ordering rules:
 - [x] T039 — Firebase backend: Auth + Firestore flow blocks, connection kind, --dart-define config (see `docs/tasks/T039-firebase.md`).
 - [x] T040 — Device services: local notifications, permissions, image picker (see `docs/tasks/T040-device-services.md`).
 - [x] T041 — Push notifications & storage: FCM token/topic block, local text file storage, deep links via go_router paths (see `docs/tasks/T041-cloud-storage.md`).
+- [x] T042 — Monetization & analytics: Firebase Analytics, AdMob interstitial, in-app purchase query (see `docs/tasks/T042-monetization.md`).
 
 ## Post-MVP (not required for release)
 - [x] T014 — Assets and image handling *(needs T010, T012, T017)*

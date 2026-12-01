@@ -58,6 +58,9 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   sheet: "Show bottom sheet",
   http: "HTTP request",
   endpoint: "Call endpoint",
+  analytics: "Analytics event",
+  adMob: "AdMob ad",
+  iap: "In-app purchase",
   fcm: "Push notification",
   fileStorage: "File storage",
   localNotification: "Local notification",
@@ -159,6 +162,18 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       const c = ctx.connections.find((x) => x.id === body.connectionId);
       return `${c?.name ?? "?"}.${c?.endpoints.find((e) => e.id === body.endpointId)?.name ?? "?"}${body.output ? ` → ${body.output.name}` : ""}`;
     }
+    case "analytics":
+      return `log ${body.eventName}`;
+    case "adMob":
+      return `${body.format} ad`;
+    case "iap":
+      return `buy ${body.productId}`;
+    case "analytics":
+      return `log ${body.eventName}`;
+    case "adMob":
+      return `${body.format} ad`;
+    case "iap":
+      return `buy ${body.productId}`;
     case "fcm":
       return body.op === "token" ? `FCM token → ${varName(ctx, body.variableId)}` : body.op === "permission" ? "FCM permission" : `${body.op} topic`;
     case "fileStorage":
@@ -781,6 +796,45 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
         </div>
       );
     }
+    case "analytics":
+      return (
+        <div className="grid gap-2">
+          <DraftInput label="Event name" value={body.eventName} onCommit={(eventName) => onChange({ ...body, eventName })} />
+          <OperandEditor label="Parameters (JSON)" value={body.params ?? { type: "value", value: "" }} scope={scope} onChange={(params: Operand) => onChange({ ...body, params })} />
+        </div>
+      );
+    case "adMob":
+      return (
+        <div className="grid gap-2">
+          <SimpleSelect label="Format" value={body.format} options={[{ value: "banner", label: "Banner" }, { value: "interstitial", label: "Interstitial" }]} onValueChange={(format) => onChange({ ...body, format: format as typeof body.format })} />
+          <DraftInput label="Ad unit id" value={body.adUnitId} mono onCommit={(adUnitId) => onChange({ ...body, adUnitId })} />
+        </div>
+      );
+    case "iap":
+      return (
+        <div className="grid gap-2">
+          <DraftInput label="Product id" value={body.productId} mono onCommit={(productId) => onChange({ ...body, productId })} />
+        </div>
+      );
+    case "analytics":
+      return (
+        <div className="grid gap-2">
+          <DraftInput label="Event name" value={body.eventName} onCommit={(eventName) => onChange({ ...body, eventName })} />
+        </div>
+      );
+    case "adMob":
+      return (
+        <div className="grid gap-2">
+          <SimpleSelect label="Format" value={body.format} options={[{ value: "banner", label: "Banner" }, { value: "interstitial", label: "Interstitial" }]} onValueChange={(format) => onChange({ ...body, format: format as typeof body.format })} />
+          <DraftInput label="Ad unit id" value={body.adUnitId} mono onCommit={(adUnitId) => onChange({ ...body, adUnitId })} />
+        </div>
+      );
+    case "iap":
+      return (
+        <div className="grid gap-2">
+          <DraftInput label="Product id" value={body.productId} mono onCommit={(productId) => onChange({ ...body, productId })} />
+        </div>
+      );
     case "fcm":
       return (
         <div className="grid gap-2">

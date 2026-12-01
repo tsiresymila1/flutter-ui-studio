@@ -195,6 +195,13 @@ const fileStorageShape = {
 export type FcmSpec = { op: "token" | "permission" | "subscribe" | "unsubscribe"; topic?: Operand; variableId?: string };
 export type FileStorageSpec = { op: "save" | "load" | "delete"; filename: Operand; data?: Operand; variableId?: string };
 
+const analyticsShape = { eventName: z.string().min(1).max(80), params: operandSchema.optional() };
+const adMobShape = { format: z.enum(["banner", "interstitial"]), adUnitId: z.string().min(1).max(200) };
+const iapShape = { productId: z.string().min(1).max(120), variableId: z.string().min(1).optional() };
+export type AnalyticsSpec = { eventName: string; params?: Operand };
+export type AdMobSpec = { format: "banner" | "interstitial"; adUnitId: string };
+export type IapSpec = { productId: string; variableId?: string };
+
 const localNotificationShape = {
   title: operandSchema,
   body: operandSchema.optional(),
@@ -263,7 +270,7 @@ const supabaseStreamShape = {
 const supabaseStreamStopShape = { key: z.string().min(1).max(63) };
 
 /** Blocks that run something that can fail and so have an `error` port. */
-export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "fcm", "fileStorage", "localNotification", "permission", "imagePicker", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
+export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "fcm", "fileStorage", "analytics", "adMob", "iap", "localNotification", "permission", "imagePicker", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
 export const hasErrorPort = (type: string): boolean => ERROR_PORT_KINDS.includes(type);
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
@@ -323,6 +330,9 @@ export type Step =
   | ({ type: "endpoint" } & EndpointSpec & { onError?: Step[] })
   | ({ type: "fcm" } & FcmSpec & { onError?: Step[] })
   | ({ type: "fileStorage" } & FileStorageSpec & { onError?: Step[] })
+  | ({ type: "analytics" } & AnalyticsSpec & { onError?: Step[] })
+  | ({ type: "adMob" } & AdMobSpec & { onError?: Step[] })
+  | ({ type: "iap" } & IapSpec & { onError?: Step[] })
   | ({ type: "localNotification" } & LocalNotificationSpec & { onError?: Step[] })
   | ({ type: "permission" } & PermissionSpec & { onError?: Step[] })
   | ({ type: "imagePicker" } & ImagePickerSpec & { onError?: Step[] })
@@ -374,6 +384,9 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("endpoint"), ...endpointShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("fcm"), ...fcmShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("fileStorage"), ...fileStorageShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("analytics"), ...analyticsShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("adMob"), ...adMobShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("iap"), ...iapShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("localNotification"), ...localNotificationShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("permission"), ...permissionShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("imagePicker"), ...imagePickerShape, onError: stepsArray().optional() }),
@@ -421,6 +434,9 @@ export type NodeBody =
   | ({ type: "endpoint" } & EndpointSpec)
   | ({ type: "fcm" } & FcmSpec)
   | ({ type: "fileStorage" } & FileStorageSpec)
+  | ({ type: "analytics" } & AnalyticsSpec)
+  | ({ type: "adMob" } & AdMobSpec)
+  | ({ type: "iap" } & IapSpec)
   | ({ type: "localNotification" } & LocalNotificationSpec)
   | ({ type: "permission" } & PermissionSpec)
   | ({ type: "imagePicker" } & ImagePickerSpec)
@@ -470,6 +486,9 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("endpoint"), ...endpointShape }),
   z.strictObject({ type: z.literal("fcm"), ...fcmShape }),
   z.strictObject({ type: z.literal("fileStorage"), ...fileStorageShape }),
+  z.strictObject({ type: z.literal("analytics"), ...analyticsShape }),
+  z.strictObject({ type: z.literal("adMob"), ...adMobShape }),
+  z.strictObject({ type: z.literal("iap"), ...iapShape }),
   z.strictObject({ type: z.literal("localNotification"), ...localNotificationShape }),
   z.strictObject({ type: z.literal("permission"), ...permissionShape }),
   z.strictObject({ type: z.literal("imagePicker"), ...imagePickerShape }),

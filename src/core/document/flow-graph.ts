@@ -78,6 +78,12 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.variableId ? { type: "fcm", op: "token", variableId: ctx.variableId } : { type: "fcm", op: "permission" };
     case "fileStorage":
       return ctx.variableId ? { type: "fileStorage", op: "load", filename: { type: "value", value: "data.txt" }, variableId: ctx.variableId } : { type: "fileStorage", op: "save", filename: { type: "value", value: "data.txt" } };
+    case "analytics":
+      return { type: "analytics", eventName: "button_tap" };
+    case "adMob":
+      return { type: "adMob", format: "interstitial", adUnitId: "ca-app-pub-xxx/yyy" };
+    case "iap":
+      return ctx.variableId ? { type: "iap", productId: "premium", variableId: ctx.variableId } : { type: "iap", productId: "premium" };
     case "localNotification":
       return { type: "localNotification", title: { type: "value", value: "Hello" } };
     case "permission":
