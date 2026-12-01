@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { Flame, AppWindow, Braces, CircleStop, ClipboardCheck, CloudCog, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitBranch, GitFork, Globe, HardDrive, Link2, ListChecks, ListPlus, LogIn, Radio, Search, ServerCog, Table2, Terminal, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, UserRound, Variable, Vibrate, type LucideIcon } from "lucide-react";
+import { Bell, Camera, ShieldCheck, Flame, AppWindow, Braces, CircleStop, ClipboardCheck, CloudCog, FileJson, ArrowLeftCircle, Ban, Clock, Compass, Copy, Database, ExternalLink, FunctionSquare, GitBranch, GitFork, Globe, HardDrive, Link2, ListChecks, ListPlus, LogIn, Radio, Search, ServerCog, Table2, Terminal, MessageSquare, PanelBottom, Play, Plus, Repeat, RotateCw, Share2, UserRound, Variable, Vibrate, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useState } from "react";
 import { portsOf, type FlowPort, type NodeBody, type NodeKind } from "@/core/document";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -31,6 +31,9 @@ export const KIND_ICON: Record<NodeKind, LucideIcon> = {
   sheet: PanelBottom,
   http: Globe,
   endpoint: Link2,
+  localNotification: Bell,
+  permission: ShieldCheck,
+  imagePicker: Camera,
   firebaseAuth: Flame,
   firestore: Database,
   supabaseAuth: LogIn,

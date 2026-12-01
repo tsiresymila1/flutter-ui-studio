@@ -58,6 +58,9 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   sheet: "Show bottom sheet",
   http: "HTTP request",
   endpoint: "Call endpoint",
+  localNotification: "Local notification",
+  permission: "Check permission",
+  imagePicker: "Pick image",
   firebaseAuth: "Firebase auth",
   firestore: "Firestore",
   supabaseAuth: "Supabase: account",
@@ -154,6 +157,12 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       const c = ctx.connections.find((x) => x.id === body.connectionId);
       return `${c?.name ?? "?"}.${c?.endpoints.find((e) => e.id === body.endpointId)?.name ?? "?"}${body.output ? ` → ${body.output.name}` : ""}`;
     }
+    case "localNotification":
+      return `notify ${opText(body.title, ctx)}`;
+    case "permission":
+      return `ask ${body.permission}`;
+    case "imagePicker":
+      return `${body.source} image${body.variableId ? ` → ${varName(ctx, body.variableId)}` : ""}`;
     case "firebaseAuth":
       return body.op === "signOut" ? "Firebase sign out" : `Firebase ${body.op}`;
     case "firestore":
@@ -766,6 +775,25 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
         </div>
       );
     }
+    case "localNotification":
+      return (
+        <div className="grid gap-2">
+          <OperandEditor label="Title" value={body.title} scope={scope} onChange={(title: Operand) => onChange({ ...body, title })} />
+          <OperandEditor label="Body" value={body.body ?? { type: "value", value: "" }} scope={scope} onChange={(value: Operand) => onChange({ ...body, body: value })} />
+        </div>
+      );
+    case "permission":
+      return (
+        <div className="grid gap-2">
+          <SimpleSelect label="Permission" value={body.permission} options={["camera", "photos", "location", "notification", "microphone"].map((p) => ({ value: p, label: p }))} onValueChange={(permission) => onChange({ ...body, permission: permission as typeof body.permission })} />
+        </div>
+      );
+    case "imagePicker":
+      return (
+        <div className="grid gap-2">
+          <SimpleSelect label="Source" value={body.source} options={[{ value: "gallery", label: "Gallery" }, { value: "camera", label: "Camera" }]} onValueChange={(source) => onChange({ ...body, source: source as typeof body.source })} />
+        </div>
+      );
     case "firebaseAuth": {
       return (
         <div className="grid gap-2">

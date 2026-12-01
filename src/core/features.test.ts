@@ -42,6 +42,7 @@ function manifest() {
       i18n: "app_en.arb skeleton from literal UI strings",
       ai: "Ollama local, OpenAI-compatible API, Anthropic Claude API, local Claude/Codex/OpenCode CLIs (opencode/hy4-flash-free); MCP stdio bridge",
       responsive: "Per-breakpoint visibility + tablet/desktop prop overrides on any widget (mobile base)",
+      deviceServices: "Local notifications, permission requests and image picker flow blocks",
       firebase: "Firebase connection + firebaseAuth (sign in/up/out) and firestore (get/add/set/delete) flow blocks, configured via --dart-define",
       extraWidgets: "Progress, Badge, Chip, Tooltip, ExpansionTile, SearchBar generated as real Flutter widgets",
       animations: "Entrance animations (fade/slide/scale) on any widget + page transitions (fade/slide/scale) on screens",

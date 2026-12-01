@@ -74,6 +74,12 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.variableId ? { type: "setMany", changes: [{ variableId: ctx.variableId, op: "reset" }] } : null;
     case "log":
       return { type: "log", message: { type: "value", value: "Hello from the flow" } };
+    case "localNotification":
+      return { type: "localNotification", title: { type: "value", value: "Hello" } };
+    case "permission":
+      return { type: "permission", permission: "camera" };
+    case "imagePicker":
+      return ctx.variableId ? { type: "imagePicker", source: "gallery", variableId: ctx.variableId } : { type: "imagePicker", source: "gallery" };
     case "firebaseAuth":
       return { type: "firebaseAuth", op: "signIn" };
     case "firestore":

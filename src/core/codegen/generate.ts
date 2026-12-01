@@ -621,10 +621,14 @@ const FLOW_PACKAGES = {
   firebaseCore: { package: "firebase_core", import: "import 'package:firebase_core/firebase_core.dart';" },
   firebaseAuth: { package: "firebase_auth", import: "import 'package:firebase_auth/firebase_auth.dart';" },
   cloudFirestore: { package: "cloud_firestore", import: "import 'package:cloud_firestore/cloud_firestore.dart';" },
+  notification: { package: "flutter_local_notifications", import: "" },
+  permission: { package: "permission_handler", import: "import 'package:permission_handler/permission_handler.dart';" },
+  imagePicker: { package: "image_picker", import: "import 'package:image_picker/image_picker.dart';" },
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
 const SYNCED_TEXT_PATH = "lib/shared/widgets/synced_text.dart";
+const DEVICE_NOTIFICATIONS_PATH = "lib/shared/notifications.dart";
 /** Marks the current file as using responsive layouts (imports `lib/shared/responsive.dart`). */
 const claimResponsive = (ctx: Ctx): void => {
   ctx.usesResponsive = true;
@@ -971,6 +975,39 @@ const supabaseOrderCalls = (order: readonly SupabaseOrder[] | undefined): string
  * The statements of a Supabase block (no indentation) and whether it awaits (the widget may be gone afterwards). `null` when the block
  * cannot be exported (already diagnosed).
  */
+/** Whether a flow uses a given device block. */
+function hasDeviceBlock(doc: ProjectDocument, type: string): boolean {
+  const scan = (v: unknown): boolean => {
+    if (Array.isArray(v)) return v.some((x) => scan(x));
+    if (!v || typeof v !== "object") return false;
+    if ((v as { type?: unknown }).type === type) return true;
+    return Object.values(v).some(scan);
+  };
+  return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);
+}
+
+/** Device services: local notifications, permission requests and image picking. */
+function deviceBlock(g: FlowGen, step: Extract<Step, { type: "localNotification" | "permission" | "imagePicker" }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } | null {
+  const text = (op: Operand | undefined, fallback = "''") => asText(op ? flowOperand(g, op, scope) : { expr: fallback, type: "string" });
+  const target = (id: string | undefined, what: string) => claimVariable(g.ctx, id ? getVariable(g.ctx.doc, id) : undefined, what, g.nodeId);
+  const lines: string[] = [];
+  if (step.type === "localNotification") {
+    requirePackage(g, "notification");
+    g.ctx.flowImports.add(`import '${relativeImport(g.ctx.currentPath, DEVICE_NOTIFICATIONS_PATH)}';`);
+    lines.push(`await showStudioNotification(${text(step.title)}, ${text(step.body)});`);
+  } else if (step.type === "permission") {
+    requirePackage(g, "permission");
+    lines.push(`await Permission.${step.permission}.request();`);
+  } else {
+    requirePackage(g, "imagePicker");
+    const variable = target(step.variableId, "A picked image");
+    const n = ++g.seq;
+    lines.push(`final picked${n} = await ImagePicker().pickImage(source: ImageSource.${step.source});`);
+    if (variable) lines.push(`if (picked${n} != null) { ${writeState(variable, `picked${n}.path`)}; }`);
+  }
+  return { lines, awaits: true };
+}
+
 /** Firebase Auth + Firestore flow blocks. Config comes from `--dart-define`s in `lib/shared/firebase.dart`. */
 function firebaseBlock(g: FlowGen, step: Extract<Step, { type: "firebaseAuth" | "firestore" }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } | null {
   const str = (v: string) => printExpr(dartString(v), 0, 0);
@@ -1529,6 +1566,22 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         } else emit(`${request};`);
         guard = true;
         for (const k of keeps) scope.set(k.name, k.type);
+        break;
+      }
+      case "localNotification":
+      case "permission":
+      case "imagePicker": {
+        const block = deviceBlock(g, step, scope);
+        if (!block) break;
+        if (step.onError) {
+          emit("try {");
+          for (const line of block.lines) out.push(`${pad(level + 1)}${line}`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else out.push(...block.lines.map((line) => `${pad(level)}${line}`));
+        guard = block.awaits;
         break;
       }
       case "firebaseAuth":
@@ -3483,8 +3536,10 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
   const persisted = hasPersistedState(doc);
   const supabase = supabaseConnection(doc);
   const firebase = firebaseInUse(doc);
+  const notifications = hasDeviceBlock(doc, "localNotification");
   const local = [
     "app.dart",
+    ...(notifications ? ["shared/notifications.dart"] : []),
     ...(firebase ? ["shared/firebase.dart"] : []),
     ...(supabase ? ["env.dart"] : []),
     ...(errorClass && errorId ? [relativeImport("lib/main.dart", ctx.screenPaths.get(errorId) ?? "")] : ["shared/error_boundary.dart"]),
@@ -3499,10 +3554,11 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
     "",
   ];
   if (!errorClass) lines.push("  // A friendly fallback when a widget build throws in release mode.");
-  if (errorClass && !persisted && !supabase && !firebase) lines.push("void main() => runApp(const App());");
+  if (errorClass && !persisted && !supabase && !firebase && !notifications) lines.push("void main() => runApp(const App());");
   else {
-    lines.push(persisted || supabase || firebase ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    lines.push(persisted || supabase || firebase || notifications ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
     if (firebase) lines.push("  await initStudioFirebase();");
+    if (notifications) lines.push("  await initStudioNotifications();");
     if (!errorClass) lines.push("  ErrorWidget.builder = (details) => appErrorWidget(details);");
     if (supabase) lines.push(`  await Supabase.initialize(url: ${printExpr(dartString(supabase.baseUrl), 0, 0)}, publishableKey: Env.${supabaseEnvField(supabase)});`);
     if (persisted) lines.push("  await Persistence.load();");
@@ -3874,6 +3930,33 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
       { path: "lib/shared/error_boundary.dart", content: ["import 'package:flutter/foundation.dart';", "import 'package:flutter/material.dart';", "", "/// Last-resort UI when a widget build throws and no error screen is configured.", "Widget appErrorWidget(FlutterErrorDetails details) {", "  if (kDebugMode) FlutterError.dumpErrorToConsole(details);", "  return const Directionality(", "    textDirection: TextDirection.ltr,", "    child: Center(child: Text('Something went wrong')),", "  );", "}", ""].join("\n") },
       ...(ctx.usesResponsive ? [{ path: RESPONSIVE_PATH, content: RESPONSIVE_CONTENT }] : []),
       ...(ctx.usesAnimations ? [{ path: ANIMATIONS_PATH, content: ANIMATIONS_CONTENT }] : []),
+      ...(hasDeviceBlock(doc, "localNotification") ? [{ path: DEVICE_NOTIFICATIONS_PATH, content: [
+        "import 'package:flutter_local_notifications/flutter_local_notifications.dart';",
+        "",
+        "final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();",
+        "",
+        "Future<void> initStudioNotifications() async {",
+        "  await _notifications.initialize(",
+        "    settings: const InitializationSettings(",
+        "      android: AndroidInitializationSettings('@mipmap/ic_launcher'),",
+        "      iOS: DarwinInitializationSettings(),",
+        "    ),",
+        "  );",
+        "}",
+        "",
+        "Future<void> showStudioNotification(String title, String body) async {",
+        "  await _notifications.show(",
+        "    id: 0,",
+        "    title: title,",
+        "    body: body,",
+        "    notificationDetails: const NotificationDetails(",
+        "      android: AndroidNotificationDetails('studio', 'Studio', importance: Importance.defaultImportance),",
+        "      iOS: DarwinNotificationDetails(),",
+        "    ),",
+        "  );",
+        "}",
+        "",
+      ].join("\n") }] : []),
       ...(firebaseInUse(doc) ? [{ path: "lib/shared/firebase.dart", content: [
         "import 'package:firebase_core/firebase_core.dart';",
         "",

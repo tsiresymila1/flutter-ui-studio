@@ -181,6 +181,21 @@ export const supabaseNameError = (name: string): string | null => (SUPABASE_NAME
 export const SUPABASE_FILTER_LIMIT = 8;
 export const SUPABASE_ORDER_LIMIT = 3;
 export const SUPABASE_ROW_LIMIT = 1000;
+const localNotificationShape = {
+  title: operandSchema,
+  body: operandSchema.optional(),
+};
+const permissionShape = {
+  permission: z.enum(["camera", "photos", "location", "notification", "microphone"]),
+};
+const imagePickerShape = {
+  source: z.enum(["gallery", "camera"]),
+  variableId: z.string().min(1).optional(),
+};
+export type LocalNotificationSpec = { title: Operand; body?: Operand };
+export type PermissionSpec = { permission: "camera" | "photos" | "location" | "notification" | "microphone" };
+export type ImagePickerSpec = { source: "gallery" | "camera"; variableId?: string };
+
 const firebaseAuthShape = {
   op: z.enum(["signIn", "signUp", "signOut"]),
   email: operandSchema.optional(),
@@ -234,7 +249,7 @@ const supabaseStreamShape = {
 const supabaseStreamStopShape = { key: z.string().min(1).max(63) };
 
 /** Blocks that run something that can fail and so have an `error` port. */
-export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
+export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "localNotification", "permission", "imagePicker", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
 export const hasErrorPort = (type: string): boolean => ERROR_PORT_KINDS.includes(type);
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
@@ -292,6 +307,9 @@ export type Step =
   | { type: "validateForm"; then: Step[]; else?: Step[] }
   | ({ type: "http" } & HttpSpec & { onError?: Step[] })
   | ({ type: "endpoint" } & EndpointSpec & { onError?: Step[] })
+  | ({ type: "localNotification" } & LocalNotificationSpec & { onError?: Step[] })
+  | ({ type: "permission" } & PermissionSpec & { onError?: Step[] })
+  | ({ type: "imagePicker" } & ImagePickerSpec & { onError?: Step[] })
   | ({ type: "firebaseAuth" } & FirebaseAuthSpec & { onError?: Step[] })
   | ({ type: "firestore" } & FirestoreSpec & { onError?: Step[] })
   | ({ type: "supabaseAuth" } & SupabaseAuthSpec & { onError?: Step[] })
@@ -338,6 +356,9 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("http"), ...httpShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("endpoint"), ...endpointShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("localNotification"), ...localNotificationShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("permission"), ...permissionShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("imagePicker"), ...imagePickerShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("firebaseAuth"), ...firebaseAuthShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("firestore"), ...firestoreShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape, onError: stepsArray().optional() }),
@@ -380,6 +401,9 @@ export type NodeBody =
   | { type: "validateForm" }
   | ({ type: "http" } & HttpSpec)
   | ({ type: "endpoint" } & EndpointSpec)
+  | ({ type: "localNotification" } & LocalNotificationSpec)
+  | ({ type: "permission" } & PermissionSpec)
+  | ({ type: "imagePicker" } & ImagePickerSpec)
   | ({ type: "firebaseAuth" } & FirebaseAuthSpec)
   | ({ type: "firestore" } & FirestoreSpec)
   | ({ type: "supabaseAuth" } & SupabaseAuthSpec)
@@ -424,6 +448,9 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("validateForm") }),
   z.strictObject({ type: z.literal("http"), ...httpShape }),
   z.strictObject({ type: z.literal("endpoint"), ...endpointShape }),
+  z.strictObject({ type: z.literal("localNotification"), ...localNotificationShape }),
+  z.strictObject({ type: z.literal("permission"), ...permissionShape }),
+  z.strictObject({ type: z.literal("imagePicker"), ...imagePickerShape }),
   z.strictObject({ type: z.literal("firebaseAuth"), ...firebaseAuthShape }),
   z.strictObject({ type: z.literal("firestore"), ...firestoreShape }),
   z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape }),
