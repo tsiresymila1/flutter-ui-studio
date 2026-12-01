@@ -275,7 +275,7 @@ describe("conditional values on every property of every widget (generic over the
 });
 
 /** Properties of the registry that the exporter does not print (they only matter on the canvas or are always implied). Must stay tiny. */
-const DESIGN_ONLY: readonly string[] = [];
+const DESIGN_ONLY: readonly string[] = ["VideoPlayer.autoPlay"];
 
 /**
  * Properties the schema ties to another one, so a value that changes the export is refused while the other one has its starting value

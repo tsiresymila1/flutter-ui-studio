@@ -1056,6 +1056,31 @@ export function renderNode(source: WidgetNode, c: Constraints, ctx: RenderContex
       return (
         <input key={node.id} {...attrs} aria-label="Search" type="search" placeholder={node.props.hintText} disabled={!node.props.enabled} style={{ ...BASE, ...hidden, ...animation, width: "100%", padding: "10px 14px", borderRadius: 999, border: `1px solid ${ctx.scheme.outlineVariant}`, background: ctx.scheme.surface, color: ctx.scheme.onSurface, fontSize: 13 }} />
       );
+    case "PageView":
+      return (
+        <div key={node.id} {...attrs} style={{ ...BASE, ...hidden, ...animation, width: "100%", height: 120, display: "flex", overflow: "hidden", borderRadius: 12, background: ctx.scheme.surfaceContainerHigh }}>
+          {node.children.length ? node.children.map((child) => <div key={child.id} style={{ flex: "0 0 100%" }}>{renderNode(child, { boundedW: false, boundedH: false }, ctx)}</div>) : <div style={{ padding: 8, fontSize: 11, color: ctx.scheme.onSurfaceVariant }}>PageView</div>}
+        </div>
+      );
+    case "TabBar":
+      return (
+        <div key={node.id} {...attrs} style={{ ...BASE, ...hidden, ...animation, width: "100%", display: "grid", gap: 6 }}>
+          <div style={{ display: "flex", gap: 8, fontSize: 11, fontWeight: 600, color: ctx.scheme.onSurfaceVariant }}>{(node.props.tabs as string[]).map((t, i) => <span key={i} style={{ padding: "4px 10px", borderRadius: 999, background: i === 0 ? ctx.scheme.primaryContainer : "transparent", color: i === 0 ? ctx.scheme.onPrimaryContainer : ctx.scheme.onSurfaceVariant }}>{t}</span>)}</div>
+          {node.children[0] && renderNode(node.children[0], { boundedW: false, boundedH: false }, ctx)}
+        </div>
+      );
+    case "WebView":
+      return (
+        <div key={node.id} {...attrs} style={{ ...BASE, ...hidden, ...animation, width: "100%", height: 120, display: "grid", placeItems: "center", background: ctx.scheme.surfaceContainerHigh, borderRadius: 12, fontSize: 11, color: ctx.scheme.onSurfaceVariant }}>
+          WebView · {node.props.url}
+        </div>
+      );
+    case "VideoPlayer":
+      return (
+        <div key={node.id} {...attrs} style={{ ...BASE, ...hidden, ...animation, width: "100%", height: 120, display: "grid", placeItems: "center", background: "#000", color: "#fff", borderRadius: 12, fontSize: 11 }}>
+          ▶ {node.props.url}
+        </div>
+      );
     case "Unsupported":
       return (
         <div

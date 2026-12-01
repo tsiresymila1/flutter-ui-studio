@@ -2379,6 +2379,32 @@ function genNodeBase(node: WidgetNode, ctx: Ctx): DartExpr {
       if (!p.enabled) args.push(named("enabled", raw("false")));
       return call("SearchBar", args);
     }
+    case "PageView": {
+      const p = node.props;
+      return call("PageView", [...(p.scrollDirection === "vertical" ? [named("scrollDirection", raw("Axis.vertical"))] : []), ...(p.pageSnapping === false ? [named("pageSnapping", raw("false"))] : []), ...childrenArg(node, ctx)]);
+    }
+    case "TabBar": {
+      const p = node.props;
+      const tabs = (p.tabs as string[]).map((t) => call("Tab", [named("text", dartString(t))]));
+      const tabBarArgs = `tabs: [${tabs.map((t) => printExpr(t, 0, 0)).join(", ")}]${p.scrollable ? ", isScrollable: true" : ""}`;
+      return call("DefaultTabController", [
+        named("length", raw(String((p.tabs as string[]).length))),
+        named("child", call("Column", [named("children", raw(`[TabBar(${tabBarArgs}), Expanded(child: TabBarView(children: [${node.children.map((child) => printExpr(genNode(child, ctx), 0, 0)).join(", ")}]))]`))])),
+      ]);
+    }
+    case "WebView": {
+      const p = node.props;
+      ctx.flowPackages.add("webview_flutter");
+      ctx.flowImports.add("import 'package:webview_flutter/webview_flutter.dart';");
+      return call("WebViewWidget", [named("controller", raw(`WebViewController()..loadRequest(Uri.parse(${printExpr(dartString(p.url), 0, 0)}))..setJavaScriptMode(JavaScriptMode.${p.javascriptMode === "disabled" ? "disabled" : "unrestricted"})`))]);
+    }
+    case "VideoPlayer": {
+      const p = node.props;
+      ctx.flowPackages.add("video_player");
+      ctx.flowImports.add("import 'package:video_player/video_player.dart';");
+      const controller = `VideoPlayerController.networkUrl(Uri.parse(${printExpr(dartString(p.url), 0, 0)}))`;
+      return call("VideoPlayer", [positional(raw(`${controller}${p.looping ? "..setLooping(true)" : ""}`))]);
+    }
     case "Divider": {
       const p = node.props;
       const args: DartArg[] = [];

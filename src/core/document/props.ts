@@ -337,6 +337,25 @@ export const tooltipPropsSchema = z.strictObject({ message: z.string().max(160),
 export const expansionTilePropsSchema = z.strictObject({ title: z.string().max(80), initiallyExpanded: z.boolean() });
 export const searchBarPropsSchema = z.strictObject({ hintText: z.string().max(80), enabled: z.boolean() });
 
+export const pageViewPropsSchema = z.strictObject({
+  /** Page transition effect. */
+  scrollDirection: scrollDirectionSchema,
+  pageSnapping: z.boolean(),
+});
+export const tabBarPropsSchema = z.strictObject({
+  tabs: z.array(z.string().min(1).max(40)).min(1).max(8),
+  scrollable: z.boolean(),
+});
+export const webViewPropsSchema = z.strictObject({
+  url: z.string().min(1).max(2000),
+  javascriptMode: z.enum(["disabled", "unrestricted"]),
+});
+export const videoPlayerPropsSchema = z.strictObject({
+  url: z.string().min(1).max(2000),
+  autoPlay: z.boolean(),
+  looping: z.boolean(),
+});
+
 export const gridViewPropsSchema = z.strictObject({
   scrollDirection: scrollDirectionSchema,
   crossAxisCount: z.number().int().min(1),
@@ -406,6 +425,10 @@ export const propsSchemas = {
   ListView: listViewPropsSchema,
   SingleChildScrollView: singleChildScrollViewPropsSchema,
   GridView: gridViewPropsSchema,
+  PageView: pageViewPropsSchema,
+  TabBar: tabBarPropsSchema,
+  WebView: webViewPropsSchema,
+  VideoPlayer: videoPlayerPropsSchema,
   Progress: progressPropsSchema,
   Badge: badgePropsSchema,
   Chip: chipPropsSchema,
