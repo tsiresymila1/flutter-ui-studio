@@ -19,6 +19,7 @@ const SYSTEM_GENERATE = `You design screens for a visual Flutter editor. Reply w
 {"name":"Screen name","widgets":[{"type":"Text","text":"Hello"},{"type":"Button","label":"Continue"},{"type":"TextField","labelText":"Email","variableName":"email"},{"type":"Card","text":"A card"},{"type":"Switch","label":"Enabled","variableName":"enabled"},{"type":"ListView","itemLabel":"title"}]}
 Allowed types: Text, Button, TextField, Card, Switch, ListView, Row, Column. Keep 2-8 widgets. Use only properties shown in the example. Do not invent actions, imports or Dart code.`;
 const SYSTEM_EXPLAIN = `You are a senior Flutter engineer reviewing a visual project description. Explain what the app does, point out missing behaviour and suggest concrete next features in a short, structured answer. Be specific about screens, state and navigation.`;
+const SYSTEM_FLOW = `You design action flows for a visual Flutter editor. Reply with ONE JSON array of step objects and nothing else, no markdown fences. Each step is one of: {"type":"update","variableId":"<id>","op":"set|increment|decrement|toggle","value":{"type":"value","value":1}}, {"type":"call","name":"functionName","args":[{"type":"variable","variableId":"<id>"}],"await":true}, {"type":"navigate","screenId":"<id>","mode":"push"}, {"type":"back"}, {"type":"snackbar","message":"done"}, {"type":"wait","ms":500}, {"type":"set","variableId":"<id>","value":{"type":"value","value":"hi"}}, {"type":"if","condition":{"type":"compare","left":{"type":"variable","variableId":"<id>"},"op":"==","right":{"type":"value","value":"x"}},"then":[{"type":"snackbar","message":"ok"}]}. Keep 1 to 6 steps. Use only variable ids listed in the project context. Do not include comments or explanations.`;
 
 export async function POST(request: Request): Promise<Response> {
   const config = aiConfig();
@@ -27,7 +28,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!body || typeof body.prompt !== "string") return Response.json({ error: "Bad request" }, { status: 400 });
   const mode = body.mode === "generate" ? "generate" : "explain";
   try {
-    const reply = await askAi(body.prompt, mode === "generate" ? SYSTEM_GENERATE : SYSTEM_EXPLAIN, typeof body.context === "string" ? body.context : "", mode === "generate");
+    const system = body.mode === "generate_flow" ? SYSTEM_FLOW : body.mode === "generate" ? SYSTEM_GENERATE : SYSTEM_EXPLAIN;
+    const expectJson = body.mode !== "explain";
+    const reply = await askAi(body.prompt, system, typeof body.context === "string" ? body.context : "", expectJson);
     return Response.json(reply);
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "AI request failed" }, { status: 502 });

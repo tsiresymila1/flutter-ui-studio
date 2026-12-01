@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiSpecToNodes, parseAiScreen } from "./ai-spec";
+import { aiFlowToAction, aiSpecToNodes, parseAiFlow, parseAiScreen } from "./ai-spec";
 
 describe("AI screen spec", () => {
   it("parses a fenced JSON reply", () => {
@@ -12,6 +12,28 @@ describe("AI screen spec", () => {
     expect(parseAiScreen('{"name":"X","widgets":[{"type":"Image"}]}').ok).toBe(false);
     expect(parseAiScreen('{"name":"X","widgets":[{"type":"Text","text":"ok","action":"danger"}]}').ok).toBe(false);
     expect(parseAiScreen("not json").ok).toBe(false);
+  });
+
+  it("parses a fenced flow array", () => {
+    const parsed = parseAiFlow('```json\n[{"type":"snackbar","message":"done"},{"type":"back"}]\n```');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.steps).toHaveLength(2);
+  });
+
+  it("accepts {steps:[...]}", () => {
+    const parsed = parseAiFlow('{"steps":[{"type":"wait","ms":100}]}');
+    expect(parsed.ok).toBe(true);
+  });
+
+  it("rejects unknown step types", () => {
+    expect(parseAiFlow('[{"type":"teleport"}]').ok).toBe(false);
+    expect(parseAiFlow("not json").ok).toBe(false);
+  });
+
+  it("converts steps into a flow action", () => {
+    const parsed = parseAiFlow('[{"type":"back"}]');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(aiFlowToAction(parsed.steps).type).toBe("flow");
   });
 
   it("binds only variables that exist", () => {

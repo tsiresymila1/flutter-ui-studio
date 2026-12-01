@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
+import { THEME_PRESETS, PRESET_FONTS } from "@/core/document/theme-presets";
 import {
   DEFAULT_APP_THEME,
   addColorToken,
@@ -87,6 +88,16 @@ function AppThemeSection() {
           <Trash2 size={12} aria-hidden />
         </button>
       </div>
+      <div className="mb-3">
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-muted)]">Palette presets</p>
+        <div className="flex flex-wrap gap-1.5">
+          {THEME_PRESETS.map((p) => (
+            <button key={p.id} type="button" aria-label={`Apply ${p.name} palette`} title={p.name} onClick={() => run((d) => setAppTheme(d, { seedColor: p.seed, dark: { ...(app.dark ?? {}), seedColor: p.seed } }))} className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--studio-border)]" style={{ background: p.seed }}>
+              {app.seedColor === p.seed && <span className="h-2 w-2 rounded-full bg-white" />}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid grid-cols-[88px_1fr] items-center gap-x-2 gap-y-2 text-xs">
         <label htmlFor="app-seed" className="text-[var(--studio-muted)]">Seed color</label>
         <div className="flex items-center gap-1.5">
@@ -104,7 +115,9 @@ function AppThemeSection() {
         <SimpleSelect id="app-mode" label="Theme mode" value={app.themeMode} options={MODES.map((m) => ({ value: m.value, label: m.label }))} onValueChange={(v) => run((d) => setAppTheme(d, { themeMode: v as typeof app.themeMode }))} />
         <label htmlFor="app-m3" className="text-[var(--studio-muted)]">Material 3</label>
         <input id="app-m3" type="checkbox" className="h-4 w-4" checked={app.useMaterial3} onChange={(e) => run((d) => setAppTheme(d, { useMaterial3: e.target.checked }))} />
-        <label htmlFor="app-font" className="text-[var(--studio-muted)]">Font family</label>
+        <label htmlFor="app-font-preset" className="text-[var(--studio-muted)]">Font preset</label>
+        <SimpleSelect id="app-font-preset" label="Font preset" value={PRESET_FONTS.some((f) => f.value === (app.fontFamily ?? "")) ? (app.fontFamily ?? "") : ""} options={PRESET_FONTS.map((f) => ({ value: f.value, label: f.label }))} onValueChange={(v) => run((d) => setAppTheme(d, { fontFamily: v || undefined }))} />
+        <label htmlFor="app-font" className="text-[var(--studio-muted)]">Custom font</label>
         <input
           id="app-font"
           className="studio-input"

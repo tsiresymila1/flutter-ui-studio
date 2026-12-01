@@ -3,15 +3,18 @@
 import { AlertCircle, ArrowRight, Check, Loader2, Send, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { addScreen, insertNode } from "@/core/commands";
-import { aiSpecToNodes, parseAiScreen, type AiScreenSpec } from "@/core/document";
+import { aiSpecToNodes, parseAiFlow, parseAiScreen, type AiScreenSpec } from "@/core/document";
+import { stepsToFlow } from "@/core/document/flow-model";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
+import { setNodeProp, setScaffoldPart } from "@/core/commands";
 
-type Mode = "generate" | "explain";
+type Mode = "generate" | "explain" | "flow";
 type Status = { provider: string; model: string } | null;
 type Message = { id: number; role: "user" | "assistant"; text: string; spec?: AiScreenSpec | null; error?: boolean };
 type TreeNode = { children: TreeNode[] };
 
 const SUGGESTIONS: Record<Mode, string[]> = {
+  flow: ["When the user taps, show a success message", "Load data then navigate home", "Ask permission then pick an image"],
   generate: ["A profile screen with an avatar and a Save button", "A settings screen with two toggles", "A checkout summary with items and a total"],
   explain: ["What does this app do?", "Which state does the home screen use?", "What is missing before release?"],
 };
@@ -40,6 +43,7 @@ export function AiDialog({ open, onClose }: { open: boolean; onClose: () => void
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
+  const [flow, setFlow] = useState<ReturnType<typeof stepsToFlow> | null>(null);
 
   useEffect(() => {
     const el = ref.current;

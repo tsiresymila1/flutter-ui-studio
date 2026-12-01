@@ -30,5 +30,6 @@ export * from "./scaffold";
 export * from "./routing";
 export * from "./conditional";
 export * from "./responsive";
+export * from "./theme-presets";
 export * from "./animation";
 export * from "./scaffold-conditions";
