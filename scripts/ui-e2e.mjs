@@ -1,6 +1,6 @@
 // End-to-end UI check of the studio with headless Chrome driven over CDP.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -12,8 +12,9 @@ mkdirSync(OUT, { recursive: true });
 rmSync(PROFILE, { recursive: true, force: true });
 mkdirSync(PROFILE, { recursive: true });
 
+const chromeLog = join(OUT, "chrome-startup.log");
 const child = spawn(CHROME, [
-  "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--no-first-run",
+  "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--hide-scrollbars", "--no-first-run",
   `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--window-size=1440,900", "about:blank",
 ], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,11 +23,11 @@ const die = (msg) => { console.error(msg); child.kill("SIGKILL"); process.exit(1
 const portFile = join(PROFILE, "DevToolsActivePort");
 
 let port = 0;
-for (let i = 0; i < 100; i++) {
+for (let i = 0; i < 300; i++) {
   if (existsSync(portFile)) { port = Number(readFileSync(portFile, "utf8").split("\n")[0]); break; }
   await sleep(100);
 }
-if (!port) die("Chrome debugging port not available");
+if (!port) { try { const log = readFileSync(chromeLog, "utf8").slice(-1500); die(`Chrome debugging port not available. Chrome log tail:\n${log}`); } catch { die("Chrome debugging port not available"); } }
 
 let target;
 for (let i = 0; i < 100; i++) {

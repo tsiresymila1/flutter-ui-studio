@@ -72,6 +72,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the studio
         run: pnpm build
+      - name: Verify Chrome
+        run: google-chrome --version
       - name: Start the studio and drive its UI in Chrome
         run: |
           pnpm start > /tmp/studio.log 2>&1 &
