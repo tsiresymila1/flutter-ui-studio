@@ -58,6 +58,8 @@ export const KIND_LABEL: Record<NodeBody["type"], string> = {
   sheet: "Show bottom sheet",
   http: "HTTP request",
   endpoint: "Call endpoint",
+  firebaseAuth: "Firebase auth",
+  firestore: "Firestore",
   supabaseAuth: "Supabase: account",
   supabaseTable: "Supabase: table",
   supabaseRpc: "Supabase: function (RPC)",
@@ -152,6 +154,10 @@ export function nodeSummary(body: NodeBody, ctx: FlowCtx): string {
       const c = ctx.connections.find((x) => x.id === body.connectionId);
       return `${c?.name ?? "?"}.${c?.endpoints.find((e) => e.id === body.endpointId)?.name ?? "?"}${body.output ? ` → ${body.output.name}` : ""}`;
     }
+    case "firebaseAuth":
+      return body.op === "signOut" ? "Firebase sign out" : `Firebase ${body.op}`;
+    case "firestore":
+      return `${body.op} ${body.collection}${body.variableId ? ` → ${varName(ctx, body.variableId)}` : ""}`;
     case "supabaseAuth":
       return body.op === "signOut" ? "sign out" : body.op === "oauth" ? `sign in with ${body.provider ?? "?"}` : body.op === "updateUser" ? "update user data" : body.op === "resetPassword" ? `reset password for ${body.email ? opText(body.email, ctx) : ""}`.trim() : body.op === "magicLink" ? `email link → ${body.email ? opText(body.email, ctx) : ""}`.trim() : `${body.op === "signUp" ? "sign up" : "sign in"} ${body.email ? opText(body.email, ctx) : ""}`.trim();
     case "supabaseTable": {
@@ -760,6 +766,34 @@ export function NodeForm({ body, ctx, outputs, onChange }: { body: NodeBody; ctx
         </div>
       );
     }
+    case "firebaseAuth": {
+      return (
+        <div className="grid gap-2">
+          <Field label="Operation">
+            <SimpleSelect label="Operation" value={body.op} options={[{ value: "signIn", label: "Sign in" }, { value: "signUp", label: "Sign up" }, { value: "signOut", label: "Sign out" }]} onValueChange={(op) => onChange({ ...body, op: op as typeof body.op })} />
+          </Field>
+          {body.op !== "signOut" && (
+            <>
+              <OperandEditor label="Email" value={body.email ?? { type: "value", value: "" }} scope={scope} onChange={(email: Operand) => onChange({ ...body, email })} />
+              <OperandEditor label="Password" value={body.password ?? { type: "value", value: "" }} scope={scope} onChange={(password: Operand) => onChange({ ...body, password })} />
+            </>
+          )}
+          <p className="text-[11px] text-[var(--studio-muted)]">Uses the Firebase connection from the Logic tab. Keys come from --dart-define, never from the project file.</p>
+        </div>
+      );
+    }
+    case "firestore": {
+      return (
+        <div className="grid gap-2">
+          <Field label="Operation">
+            <SimpleSelect label="Operation" value={body.op} options={["get", "add", "set", "delete"].map((op) => ({ value: op, label: op }))} onValueChange={(op) => onChange({ ...body, op: op as typeof body.op })} />
+          </Field>
+          <DraftInput label="Collection" value={body.collection} mono onCommit={(collection) => onChange({ ...body, collection })} />
+          {body.op !== "add" && <OperandEditor label="Document id" value={body.documentId ?? { type: "value", value: "" }} scope={scope} onChange={(documentId: Operand) => onChange({ ...body, documentId })} />}
+          {(body.op === "add" || body.op === "set") && <OperandEditor label="Data (JSON)" value={body.data ?? { type: "value", value: "{}" }} scope={scope} onChange={(data: Operand) => onChange({ ...body, data })} />}
+        </div>
+      );
+    }
     case "supabaseAuth": {
       const labels: Record<SupabaseAuthOp, string> = {
         signUp: "Sign up with email", signIn: "Sign in with password", signOut: "Sign out",
@@ -1122,3 +1156,4 @@ function pickFunction(body: Extract<NodeBody, { type: "call" }>, name: string, d
   const args = def?.params?.map((p): Operand => ({ type: "value", value: p.type === "bool" ? false : p.type === "string" ? "" : 0 }));
   return { ...body, name, ...(args ? { args } : {}) };
 }
+

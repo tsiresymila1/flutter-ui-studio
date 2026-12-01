@@ -74,6 +74,10 @@ export function defaultBody(kind: NodeKind, ctx: { variableId?: string; screenId
       return ctx.variableId ? { type: "setMany", changes: [{ variableId: ctx.variableId, op: "reset" }] } : null;
     case "log":
       return { type: "log", message: { type: "value", value: "Hello from the flow" } };
+    case "firebaseAuth":
+      return { type: "firebaseAuth", op: "signIn" };
+    case "firestore":
+      return ctx.variableId ? { type: "firestore", op: "get", collection: "items", variableId: ctx.variableId } : { type: "firestore", op: "get", collection: "items" };
     case "cacheSet":
       return { type: "cacheSet", key: "response", value: { type: "value", value: "" } };
     case "cacheGet":

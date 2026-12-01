@@ -34,6 +34,8 @@ import {
   getEndpoint,
   getConnection,
   connectionSecrets,
+  firebaseConnection,
+  firebaseInUse,
   supabaseConnection,
   supabaseEnvField,
   secretHeaders,
@@ -616,6 +618,9 @@ const FLOW_PACKAGES = {
   secure: { package: "flutter_secure_storage", import: "import 'package:flutter_secure_storage/flutter_secure_storage.dart';" },
   url: { package: "url_launcher", import: "import 'package:url_launcher/url_launcher.dart';" },
   supabase: { package: "supabase_flutter", import: "import 'package:supabase_flutter/supabase_flutter.dart';" },
+  firebaseCore: { package: "firebase_core", import: "import 'package:firebase_core/firebase_core.dart';" },
+  firebaseAuth: { package: "firebase_auth", import: "import 'package:firebase_auth/firebase_auth.dart';" },
+  cloudFirestore: { package: "cloud_firestore", import: "import 'package:cloud_firestore/cloud_firestore.dart';" },
   share: { package: "share_plus", import: "import 'package:share_plus/share_plus.dart';" },
 } as const;
 const SERVICES_IMPORT = "import 'package:flutter/services.dart';";
@@ -801,7 +806,7 @@ const connectionClass = (c: ConnectionDefinition): string => `${toPascalCase(c.n
 /** `lib/api.dart` (one client class per connection, one static method per endpoint) and `lib/env.dart` (secret header values, read from `--dart-define`). */
 function generateApiFiles(doc: ProjectDocument, options: GenerateOptions): ExportFile[] {
   const secrets = secretHeaders(doc);
-  const rest = connectionsOf(doc).filter((c) => c.kind !== "supabase");
+  const rest = connectionsOf(doc).filter((c) => c.kind !== "supabase" && c.kind !== "firebase");
   const needsSocket = rest.some((c) => c.kind === "websocket");
   const needsConvert = rest.some((c) => c.kind === "graphql" || c.kind === "sse" || c.endpoints.some((e) => {
     if (e.method === "GET" || e.method === "DELETE") return false;
@@ -966,6 +971,41 @@ const supabaseOrderCalls = (order: readonly SupabaseOrder[] | undefined): string
  * The statements of a Supabase block (no indentation) and whether it awaits (the widget may be gone afterwards). `null` when the block
  * cannot be exported (already diagnosed).
  */
+/** Firebase Auth + Firestore flow blocks. Config comes from `--dart-define`s in `lib/shared/firebase.dart`. */
+function firebaseBlock(g: FlowGen, step: Extract<Step, { type: "firebaseAuth" | "firestore" }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } | null {
+  const str = (v: string) => printExpr(dartString(v), 0, 0);
+  const text = (op: Operand | undefined, fallback = "''") => asText(op ? flowOperand(g, op, scope) : { expr: fallback, type: "string" });
+  const target = (id: string | undefined, what: string) => claimVariable(g.ctx, id ? getVariable(g.ctx.doc, id) : undefined, what, g.nodeId);
+  const n = ++g.seq;
+  const lines: string[] = [];
+  if (step.type === "firebaseAuth") {
+    requirePackage(g, "firebaseAuth");
+    const auth = "FirebaseAuth.instance";
+    if (step.op === "signOut") lines.push(`await ${auth}.signOut();`);
+    else if (step.op === "signUp") lines.push(`await ${auth}.createUserWithEmailAndPassword(email: ${text(step.email)}, password: ${text(step.password)});`);
+    else lines.push(`await ${auth}.signInWithEmailAndPassword(email: ${text(step.email)}, password: ${text(step.password)});`);
+    return { lines, awaits: true };
+  }
+  requirePackage(g, "cloudFirestore");
+  const collection = `FirebaseFirestore.instance.collection(${str(step.collection)})`;
+  const doc = step.documentId ? `${collection}.doc(${text(step.documentId)})` : `${collection}.doc()`;
+  if (step.op === "get") {
+    const variable = target(step.variableId, "A Firestore read");
+    if (!variable) return null;
+    lines.push(`final snapshot${n} = await ${step.documentId ? doc : collection}.get();`);
+    lines.push(`${writeState(variable, step.documentId ? `snapshot${n}.data() ?? {}` : `snapshot${n}.docs.map((d) => d.data()).toList()`)};`);
+  } else if (step.op === "add") {
+    g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+    lines.push(`await ${collection}.add(jsonDecode(${text(step.data, "'{}'")}) as Map<String, dynamic>);`);
+  } else if (step.op === "set") {
+    g.ctx.flowImports.add(DART_CONVERT_IMPORT);
+    lines.push(`await ${doc}.set(jsonDecode(${text(step.data, "'{}'")}) as Map<String, dynamic>);`);
+  } else {
+    lines.push(`await ${doc}.delete();`);
+  }
+  return { lines, awaits: true };
+}
+
 function supabaseBlock(g: FlowGen, step: Extract<Step, { type: `supabase${string}` }>, scope: ReadonlyMap<string, FlowType>): { lines: string[]; awaits: boolean } | null {
   const client = "Supabase.instance.client";
   const str = (v: string) => printExpr(dartString(v), 0, 0);
@@ -1489,6 +1529,25 @@ function flowSteps(g: FlowGen, steps: readonly Step[], level: number, outputs: M
         } else emit(`${request};`);
         guard = true;
         for (const k of keeps) scope.set(k.name, k.type);
+        break;
+      }
+      case "firebaseAuth":
+      case "firestore": {
+        if (!firebaseConnection(g.ctx.doc)) {
+          diagnose(g.ctx, "error", "codegen/firebase-missing", "A Firebase block needs a Firebase connection, which the project does not have; it was skipped.", g.nodeId);
+          break;
+        }
+        const block = firebaseBlock(g, step, scope);
+        if (!block) break;
+        if (step.onError) {
+          emit("try {");
+          for (const line of block.lines) out.push(`${pad(level + 1)}${line}`);
+          emit("} catch (_) {");
+          const inner = flowSteps(g, step.onError, level + 1, scope, true);
+          out.push(...inner.lines, `${pad(level + 1)}return;`);
+          emit("}");
+        } else out.push(...block.lines.map((line) => `${pad(level)}${line}`));
+        guard = true;
         break;
       }
       case "supabaseAuth":
@@ -3423,8 +3482,10 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
   const errorClass = errorId ? screenNames.get(errorId) : undefined;
   const persisted = hasPersistedState(doc);
   const supabase = supabaseConnection(doc);
+  const firebase = firebaseInUse(doc);
   const local = [
     "app.dart",
+    ...(firebase ? ["shared/firebase.dart"] : []),
     ...(supabase ? ["env.dart"] : []),
     ...(errorClass && errorId ? [relativeImport("lib/main.dart", ctx.screenPaths.get(errorId) ?? "")] : ["shared/error_boundary.dart"]),
     ...(persisted ? ["shared/state/persistence.dart"] : []),
@@ -3438,9 +3499,10 @@ function generateMainFile(doc: ProjectDocument, ctx: Ctx, screenNames: Map<strin
     "",
   ];
   if (!errorClass) lines.push("  // A friendly fallback when a widget build throws in release mode.");
-  if (errorClass && !persisted && !supabase) lines.push("void main() => runApp(const App());");
+  if (errorClass && !persisted && !supabase && !firebase) lines.push("void main() => runApp(const App());");
   else {
-    lines.push(persisted || supabase ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    lines.push(persisted || supabase || firebase ? "Future<void> main() async {" : "void main() {", "  WidgetsFlutterBinding.ensureInitialized();");
+    if (firebase) lines.push("  await initStudioFirebase();");
     if (!errorClass) lines.push("  ErrorWidget.builder = (details) => appErrorWidget(details);");
     if (supabase) lines.push(`  await Supabase.initialize(url: ${printExpr(dartString(supabase.baseUrl), 0, 0)}, publishableKey: Env.${supabaseEnvField(supabase)});`);
     if (persisted) lines.push("  await Persistence.load();");
@@ -3812,6 +3874,22 @@ export function generateDart(doc: ProjectDocument, options: GenerateOptions = {}
       { path: "lib/shared/error_boundary.dart", content: ["import 'package:flutter/foundation.dart';", "import 'package:flutter/material.dart';", "", "/// Last-resort UI when a widget build throws and no error screen is configured.", "Widget appErrorWidget(FlutterErrorDetails details) {", "  if (kDebugMode) FlutterError.dumpErrorToConsole(details);", "  return const Directionality(", "    textDirection: TextDirection.ltr,", "    child: Center(child: Text('Something went wrong')),", "  );", "}", ""].join("\n") },
       ...(ctx.usesResponsive ? [{ path: RESPONSIVE_PATH, content: RESPONSIVE_CONTENT }] : []),
       ...(ctx.usesAnimations ? [{ path: ANIMATIONS_PATH, content: ANIMATIONS_CONTENT }] : []),
+      ...(firebaseInUse(doc) ? [{ path: "lib/shared/firebase.dart", content: [
+        "import 'package:firebase_core/firebase_core.dart';",
+        "",
+        "/// Firebase is configured at build/run time with --dart-define; no secrets are stored in the project file.",
+        "Future<void> initStudioFirebase() async {",
+        "  await Firebase.initializeApp(",
+        "    options: FirebaseOptions(",
+        "      apiKey: const String.fromEnvironment('FIREBASE_API_KEY'),",
+        "      appId: const String.fromEnvironment('FIREBASE_APP_ID'),",
+        "      messagingSenderId: const String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID'),",
+        "      projectId: const String.fromEnvironment('FIREBASE_PROJECT_ID'),",
+        "    ),",
+        "  );",
+        "}",
+        "",
+      ].join("\n") }] : []),
       // Present so that `flutter create .` does not add its counter-app test, which would not compile against this app.
       {
         path: "test/widget_test.dart",

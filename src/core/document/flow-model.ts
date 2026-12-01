@@ -181,6 +181,21 @@ export const supabaseNameError = (name: string): string | null => (SUPABASE_NAME
 export const SUPABASE_FILTER_LIMIT = 8;
 export const SUPABASE_ORDER_LIMIT = 3;
 export const SUPABASE_ROW_LIMIT = 1000;
+const firebaseAuthShape = {
+  op: z.enum(["signIn", "signUp", "signOut"]),
+  email: operandSchema.optional(),
+  password: operandSchema.optional(),
+};
+const firestoreShape = {
+  op: z.enum(["get", "add", "set", "delete"]),
+  collection: z.string().min(1).max(120),
+  documentId: operandSchema.optional(),
+  data: operandSchema.optional(),
+  variableId: z.string().min(1).optional(),
+};
+export type FirebaseAuthSpec = { op: "signIn" | "signUp" | "signOut"; email?: Operand; password?: Operand };
+export type FirestoreSpec = { op: "get" | "add" | "set" | "delete"; collection: string; documentId?: Operand; data?: Operand; variableId?: string };
+
 const supabaseAuthShape = {
   op: z.enum(SUPABASE_AUTH_OPS),
   email: operandSchema.optional(),
@@ -219,7 +234,7 @@ const supabaseStreamShape = {
 const supabaseStreamStopShape = { key: z.string().min(1).max(63) };
 
 /** Blocks that run something that can fail and so have an `error` port. */
-export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
+export const ERROR_PORT_KINDS: readonly string[] = ["http", "endpoint", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "parseJson"];
 export const hasErrorPort = (type: string): boolean => ERROR_PORT_KINDS.includes(type);
 /** Schemas of the leaf blocks, shared by steps and nodes. */
 const leafSchemas = [
@@ -277,6 +292,8 @@ export type Step =
   | { type: "validateForm"; then: Step[]; else?: Step[] }
   | ({ type: "http" } & HttpSpec & { onError?: Step[] })
   | ({ type: "endpoint" } & EndpointSpec & { onError?: Step[] })
+  | ({ type: "firebaseAuth" } & FirebaseAuthSpec & { onError?: Step[] })
+  | ({ type: "firestore" } & FirestoreSpec & { onError?: Step[] })
   | ({ type: "supabaseAuth" } & SupabaseAuthSpec & { onError?: Step[] })
   | ({ type: "supabaseTable" } & SupabaseTableSpec & { onError?: Step[] })
   | ({ type: "supabaseRpc" } & SupabaseRpcSpec & { onError?: Step[] })
@@ -321,6 +338,8 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     z.strictObject({ type: z.literal("validateForm"), then: stepsArray(), else: stepsArray().optional() }),
     z.strictObject({ type: z.literal("http"), ...httpShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("endpoint"), ...endpointShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("firebaseAuth"), ...firebaseAuthShape, onError: stepsArray().optional() }),
+    z.strictObject({ type: z.literal("firestore"), ...firestoreShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("supabaseTable"), ...supabaseTableShape, onError: stepsArray().optional() }),
     z.strictObject({ type: z.literal("supabaseRpc"), ...supabaseRpcShape, onError: stepsArray().optional() }),
@@ -361,6 +380,8 @@ export type NodeBody =
   | { type: "validateForm" }
   | ({ type: "http" } & HttpSpec)
   | ({ type: "endpoint" } & EndpointSpec)
+  | ({ type: "firebaseAuth" } & FirebaseAuthSpec)
+  | ({ type: "firestore" } & FirestoreSpec)
   | ({ type: "supabaseAuth" } & SupabaseAuthSpec)
   | ({ type: "supabaseTable" } & SupabaseTableSpec)
   | ({ type: "supabaseRpc" } & SupabaseRpcSpec)
@@ -403,6 +424,8 @@ export const nodeBodySchema: z.ZodType<NodeBody> = z.discriminatedUnion("type", 
   z.strictObject({ type: z.literal("validateForm") }),
   z.strictObject({ type: z.literal("http"), ...httpShape }),
   z.strictObject({ type: z.literal("endpoint"), ...endpointShape }),
+  z.strictObject({ type: z.literal("firebaseAuth"), ...firebaseAuthShape }),
+  z.strictObject({ type: z.literal("firestore"), ...firestoreShape }),
   z.strictObject({ type: z.literal("supabaseAuth"), ...supabaseAuthShape }),
   z.strictObject({ type: z.literal("supabaseTable"), ...supabaseTableShape }),
   z.strictObject({ type: z.literal("supabaseRpc"), ...supabaseRpcShape }),

@@ -17,9 +17,9 @@ export type EndpointDefinition = { id: string; name: string; method: HttpMethod;
  * `kind` unset = REST. `"supabase"`: `baseUrl` is the (public) project URL, there are no headers or endpoints, and the anon key is a secret
  * read from `--dart-define` (see `supabaseEnvKey`); the project has at most one.
  */
-export const CONNECTION_KINDS = ["rest", "supabase", "graphql", "websocket", "sse"] as const;
+export const CONNECTION_KINDS = ["rest", "supabase", "firebase", "graphql", "websocket", "sse"] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
-export type ConnectionDefinition = { id: string; name: string; kind?: "supabase" | "graphql" | "websocket" | "sse"; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
+export type ConnectionDefinition = { id: string; name: string; kind?: "supabase" | "firebase" | "graphql" | "websocket" | "sse"; baseUrl: string; headers: ConnectionHeader[]; endpoints: EndpointDefinition[] };
 
 export const CONNECTION_LIMIT = 10;
 export const HEADER_LIMIT = 10;
@@ -48,7 +48,7 @@ const endpointSchema = z.strictObject({ id: z.string().min(1), name: functionNam
 export const connectionSchema = z.strictObject({
   id: z.string().min(1),
   name: functionNameSchema,
-  kind: z.enum(CONNECTION_KINDS.filter((k) => k !== "rest") as unknown as ["supabase", "graphql", "websocket", "sse"]).optional(),
+  kind: z.enum(CONNECTION_KINDS.filter((k) => k !== "rest") as unknown as ["supabase", "firebase", "graphql", "websocket", "sse"]).optional(),
   baseUrl: z.string(),
   headers: z.array(headerSchema).max(HEADER_LIMIT),
   endpoints: z.array(endpointSchema).max(ENDPOINT_LIMIT),
@@ -67,6 +67,8 @@ export const headerEnvField = (connection: ConnectionDefinition, header: Connect
 
 /** The project's Supabase connection, if it has one. */
 export const supabaseConnection = (doc: ProjectDocument): ConnectionDefinition | undefined => connectionsOf(doc).find((c) => c.kind === "supabase");
+/** The project's Firebase connection (config comes from `--dart-define`s, never from the project file). */
+export const firebaseConnection = (doc: ProjectDocument): ConnectionDefinition | undefined => connectionsOf(doc).find((c) => c.kind === "firebase");
 const snakeUpper = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase();
 /** The `--dart-define` key (`SUPABASE_ANON_KEY`) and the `Env` field (`supabaseAnonKey`) of the anon key of a Supabase connection. */
 export const supabaseEnvKey = (connection: ConnectionDefinition): string => `${snakeUpper(connection.name)}_ANON_KEY`;
@@ -141,6 +143,7 @@ export function connectionProblems(doc: ProjectDocument): { path: string; messag
     const bad = connectionError(c);
     if (bad) out.push({ path: `connections[${i}]`, message: bad });
   });
+  if (connectionsOf(doc).filter((c) => c.kind === "firebase").length > 1) out.push({ path: "connections", message: "A project has at most one Firebase connection" });
   if (connectionsOf(doc).filter((c) => c.kind === "supabase").length > 1) out.push({ path: "connections", message: "A project has at most one Supabase connection" });
   const keys = new Set<string>();
   for (const s of connectionSecrets(doc)) {
@@ -163,6 +166,17 @@ export function endpointInUse(doc: ProjectDocument, connectionId: string, endpoi
 }
 
 /** Whether a Supabase block (sign in/up/out, table operation) of the project needs the Supabase connection. */
+/** Whether a Firebase block of the project needs the Firebase connection. */
+export function firebaseInUse(doc: ProjectDocument): boolean {
+  const scan = (v: unknown): boolean => {
+    if (Array.isArray(v)) return v.some(scan);
+    if (!isRecord(v)) return false;
+    if (v.type === "firebaseAuth" || v.type === "firestore") return true;
+    return Object.values(v).some(scan);
+  };
+  return scan(doc.screens) || scan(doc.components) || scan(doc.functions) || scan(doc.routing);
+}
+
 export function supabaseInUse(doc: ProjectDocument): boolean {
   const scan = (v: unknown): boolean => {
     if (Array.isArray(v)) return v.some(scan);

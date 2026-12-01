@@ -1,6 +1,6 @@
 import { getVariable, type ScalarType, type StateVariableType, type UseOwner } from "./state";
 
-import { getConnection, getEndpoint, supabaseConnection, type EndpointInputType } from "./connections";
+import { firebaseConnection, getConnection, getEndpoint, supabaseConnection, type EndpointInputType } from "./connections";
 import { SUPABASE_STREAM_FILTER_OPS, UPDATE_OPS, flowStructure, hasErrorPort, supabaseNameError, type AnyFlow, type SupabaseFilter, type SupabaseOrder } from "./flow-model";
 import { functionNameError, type Condition, type Operand, type Step } from "./values";
 import { jsonPathSchema } from "./names";
@@ -57,7 +57,7 @@ export function walkSteps(steps: readonly Step[], visit: (step: Step) => void): 
 }
 
 /** Blocks that always await (the widget may be gone afterwards). */
-const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "storage", "openUrl", "copy", "share"]);
+const ASYNC_BLOCKS: ReadonlySet<string> = new Set(["wait", "dialog", "sheet", "http", "endpoint", "firebaseAuth", "firestore", "supabaseAuth", "supabaseTable", "supabaseRpc", "supabaseFunction", "supabaseStorage", "storage", "openUrl", "copy", "share"]);
 export const isAsyncBlock = (type: string): boolean => ASYNC_BLOCKS.has(type);
 
 /** Whether any step awaits something (a waited call or a wait): the flow is then `async`. */
@@ -286,6 +286,28 @@ function checkSteps(doc: ProjectDocument, steps: readonly Step[], outer: Scope, 
         if (step.onError) sub(step.onError);
         if (step.output && !functionNameError(step.output.name)) scope.outputs.set(step.output.name, "string");
         if (step.status && !functionNameError(step.status.name)) scope.outputs.set(step.status.name, "int");
+        break;
+      }
+      case "firebaseAuth": {
+        if (!firebaseConnection(doc)) fail("add a Firebase connection in the Logic tab first");
+        if (step.op !== "signOut") {
+          const text = (label: string, operand: Operand | undefined) => {
+            if (!operand) return fail(`${step.op} needs a ${label}`);
+            const t = operandType(doc, operand, scope, ctx, errors);
+            if (t && t !== "string") fail(`the ${label} must be text, but it is a ${t}`);
+          };
+          text("email", step.email);
+          text("password", step.password);
+        }
+        if (step.onError) sub(step.onError);
+        break;
+      }
+      case "firestore": {
+        if (!firebaseConnection(doc)) fail("add a Firebase connection in the Logic tab first");
+        if (!step.collection.trim()) fail("collection is required");
+        if (step.op === "get" && !step.variableId) fail("a Firestore read needs a target variable");
+        if ((step.op === "add" || step.op === "set") && !step.data) fail(`${step.op} needs a JSON data value`);
+        if (step.onError) sub(step.onError);
         break;
       }
       case "supabaseAuth": {
