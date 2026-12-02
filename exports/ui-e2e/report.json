@@ -22,6 +22,14 @@
       "pass": true
     },
     {
+      "name": "community templates are selectable",
+      "pass": true
+    },
+    {
+      "name": "community template sets the project name",
+      "pass": true
+    },
+    {
       "name": "AI dialog opens",
       "pass": true
     },

@@ -237,7 +237,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
           ))}
         </div>
         <div className="mt-3">
-          <MarketplaceSection />
+          <MarketplaceSection onSelect={(t) => { setStarter(t.starter); setProjectName(t.name); }} />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-[var(--studio-border)] px-4 py-3">
