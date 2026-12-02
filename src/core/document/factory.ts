@@ -27,8 +27,8 @@ export function createScreen(name: string, width = 393, height = 852): ScreenDoc
   return { id: createId("screen"), name, width, height, root: createRootNode() };
 }
 
-/** Flutter's own blue (`Colors.blue`), the seed of the theme a new project starts with. */
-export const DEFAULT_SEED_COLOR = "#2196F3";
+/** The studio brand primary — the indigo of the logo and all templates. */
+export const DEFAULT_SEED_COLOR = "#5B4AF7";
 
 /** Starters offered when creating a project. */
 export const STARTER_KINDS = ["blank", "auth", "dashboard", "commerce", "gspend", "todo", "chat", "notes", "fitness", "recipes"] as const;
