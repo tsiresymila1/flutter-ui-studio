@@ -5,6 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Flutter UI Studio",
   description: "A visual-first Flutter interface builder.",
+  icons: { icon: "/icon.svg" },
 };
 
 export default function RootLayout({

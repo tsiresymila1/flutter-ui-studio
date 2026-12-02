@@ -62,6 +62,14 @@
       "pass": true
     },
     {
+      "name": "Push dialog opens",
+      "pass": true
+    },
+    {
+      "name": "Mobile app panel opens with permissions",
+      "pass": true
+    },
+    {
       "name": "no console errors",
       "pass": true
     }
