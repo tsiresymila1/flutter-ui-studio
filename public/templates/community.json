@@ -1,6 +1,34 @@
 [
-  { "id": "onboarding", "name": "Onboarding flow", "description": "3-slide intro with skip and next buttons", "category": "Onboarding", "author": "community" },
-  { "id": "food-delivery", "name": "Food delivery", "description": "Restaurant list, cart and checkout", "category": "Commerce", "author": "community" },
-  { "id": "workout-timer", "name": "Workout timer", "description": "Interval timer with start/pause and sets", "category": "Fitness", "author": "community" },
-  { "id": "expense-split", "name": "Expense splitter", "description": "Split bills between friends with equal shares", "category": "Finance", "author": "community" }
+  {
+    "id": "onboarding",
+    "name": "Onboarding flow",
+    "description": "3-slide intro with skip and next buttons",
+    "category": "Onboarding",
+    "author": "community",
+    "starter": "blank"
+  },
+  {
+    "id": "food-delivery",
+    "name": "Food delivery",
+    "description": "Restaurant list, cart and checkout",
+    "category": "Commerce",
+    "author": "community",
+    "starter": "commerce"
+  },
+  {
+    "id": "workout-timer",
+    "name": "Workout timer",
+    "description": "Interval timer with start/pause and sets",
+    "category": "Fitness",
+    "author": "community",
+    "starter": "fitness"
+  },
+  {
+    "id": "expense-split",
+    "name": "Expense splitter",
+    "description": "Split bills between friends with equal shares",
+    "category": "Finance",
+    "author": "community",
+    "starter": "gspend"
+  }
 ]

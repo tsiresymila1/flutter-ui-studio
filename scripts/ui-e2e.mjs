@@ -131,6 +131,12 @@ try {
   await waitFor("!!document.querySelector('[aria-labelledby=\"projects-title\"]')", "projects dialog");
   check("template picker shows 10 real thumbnails", await evaluate("document.querySelectorAll('[aria-labelledby=\"projects-title\"] img[src*=\"/templates/\"]').length === 10"));
   check("thumbnails load", await evaluate("[...document.querySelectorAll('[aria-labelledby=\"projects-title\"] img')].every(i => i.complete && i.naturalWidth > 0)"));
+  check("community templates are selectable", await evaluate("!!document.querySelector('[aria-label=\\\"Use Onboarding flow community template\\\"]')"));
+  await evaluate("document.querySelector('[aria-label=\\\"Use Onboarding flow community template\\\"]')?.click()");
+  await sleep(200);
+  const projName = await evaluate("document.querySelector('[aria-labelledby=\\\"projects-title\\\"] [aria-label=\\\"Project name\\\"]')?.value");
+  check("community template sets the project name", projName === 'Onboarding flow');
+  if (false) console.log("debug");
   await shot("01b-projects.png");
   await evaluate("document.querySelector('[aria-labelledby=\"projects-title\"]').close()");
   await sleep(200);
