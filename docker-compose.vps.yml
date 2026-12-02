@@ -30,3 +30,12 @@ services:
     expose:
       - "3100"
     restart: unless-stopped
+
+  collab:
+    image: node:22-bookworm-slim
+    command: ["sh", "-c", "cd /collab && npm install yjs y-websocket y-protocols lib0 ws >/dev/null 2>&1 && node /collab/server.mjs"]
+    volumes:
+      - ./collab:/collab
+    expose:
+      - "3101"
+    restart: unless-stopped
