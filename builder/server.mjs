@@ -1,20 +1,12 @@
 // Async APK build server: jobs are started with POST /build (returns a job id immediately),
 // polled with GET /status/:id, and downloaded with GET /download/:id. The APK stays in memory until claimed.
 import { createServer } from "node:http";
-import { mkdtemp, writeFile, readFile, rm, copyFile } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 
-type Job = {
-  id: string;
-  status: "building" | "done" | "error";
-  log: string;
-  apk?: Buffer;
-  startedAt: number;
-};
-
-const jobs = new Map<string, Job>();
+const jobs = new Map();
 const JOB_TTL_MS = 10 * 60 * 1000;
 
 // Clean up finished jobs older than TTL.
@@ -27,16 +19,16 @@ setInterval(() => {
   }
 }, 60_000);
 
-const run = (cmd: string, args: string[], cwd: string, job: Job): Promise<void> =>
+const run = (cmd, args, cwd, job) =>
   new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout.on("data", (d: Buffer) => (job.log += d.toString()));
-    child.stderr.on("data", (d: Buffer) => (job.log += d.toString()));
+    child.stdout.on("data", (d) => (job.log += d.toString()));
+    child.stderr.on("data", (d) => (job.log += d.toString()));
     child.on("error", (error) => reject(error));
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} ${args.join(" ")} exited with ${code}`))));
   });
 
-async function buildApk(zip: Buffer, job: Job): Promise<void> {
+async function buildApk(zip, job) {
   const dir = await mkdtemp(join(tmpdir(), "studio-build-"));
   try {
     await writeFile(join(dir, "project.zip"), zip);
@@ -63,7 +55,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
 
   if (req.method === "POST" && url.pathname === "/build") {
-    const chunks: Buffer[] = [];
+    const chunks = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const zip = Buffer.concat(chunks);
     if (zip.length === 0 || zip.length > 20 * 1024 * 1024) {
