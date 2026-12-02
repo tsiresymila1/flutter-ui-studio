@@ -176,17 +176,45 @@ function ExportMenu() {
             onClick={() => {
               setOpen(false);
               void (async () => {
-                notify("info", "Building APK on the server…");
+                notify("info", "APK build started on the server…");
                 try {
-                  const response = await fetch("/api/build/apk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc }) });
-                  const blob = await response.blob();
-                  if (!response.ok) {
-                    const error = (await blob.text()).slice(0, 300);
-                    notify("error", `APK build failed: ${error}`);
+                  const start = await fetch("/api/build/apk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc }) });
+                  if (!start.ok) {
+                    const { error } = (await start.json()) as { error?: string };
+                    notify("error", `Could not start the build: ${error ?? start.statusText}`);
                     return;
                   }
-                  downloadBytes(`${slugify(doc.name)}-release.apk`, new Uint8Array(await blob.arrayBuffer()), "application/vnd.android.package-archive");
-                  notify("info", "APK built.");
+                  const { jobId } = (await start.json()) as { jobId: string };
+                  let done = false;
+                  let lastLog = "";
+                  for (let i = 0; i < 120 && !done; i++) {
+                    await new Promise((r) => setTimeout(r, 5000));
+                    const poll = await fetch(`/api/build/apk?jobId=${jobId}`);
+                    if (!poll.ok) continue;
+                    const status = (await poll.json()) as { status: string; log: string };
+                    if (status.log !== lastLog) {
+                      lastLog = status.log;
+                      const tail = status.log.split("\n").filter(Boolean).at(-1) ?? "";
+                      notify("info", `Building… ${tail.slice(0, 120)}`);
+                    }
+                    if (status.status === "error") {
+                      notify("error", `APK build failed: ${status.log.slice(-300)}`);
+                      done = true;
+                      return;
+                    }
+                    if (status.status === "done") {
+                      const apk = await fetch(`/api/build/apk?jobId=${jobId}&download=1`);
+                      if (!apk.ok) {
+                        notify("error", "The APK could not be downloaded.");
+                        done = true;
+                        return;
+                      }
+                      downloadBytes(`${slugify(doc.name)}-release.apk`, new Uint8Array(await apk.arrayBuffer()), "application/vnd.android.package-archive");
+                      notify("info", "APK built.");
+                      done = true;
+                    }
+                  }
+                  if (!done) notify("error", "APK build timed out after 10 minutes.");
                 } catch {
                   notify("error", "The Flutter builder is not reachable (is the builder service running?).");
                 }
