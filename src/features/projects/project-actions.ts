@@ -53,11 +53,28 @@ export async function listProjects(): Promise<ProjectMeta[]> {
   return getStorage().list();
 }
 
-export async function createNewProject(name = "Untitled project", starter: StarterKind = "blank"): Promise<void> {
+export type NewProjectOptions = {
+  starter?: StarterKind;
+  appId?: string;
+  minSdk?: number;
+  targetSdk?: number;
+  platforms?: ("android" | "ios" | "web" | "macos" | "windows" | "linux")[];
+};
+
+export async function createNewProject(name = "Untitled project", options: NewProjectOptions = {}): Promise<void> {
+  const { starter = "blank", ...mobile } = options;
   await saveNow();
   const storage = getStorage();
   const existing = await storage.list();
   const doc = prepareImport(createStarterProject(name, starter), existing);
+  if (mobile.appId || mobile.minSdk || mobile.targetSdk || mobile.platforms) {
+    doc.mobile = {
+      ...(mobile.appId ? { appId: mobile.appId } : {}),
+      ...(mobile.minSdk ? { minSdk: mobile.minSdk } : {}),
+      ...(mobile.targetSdk ? { targetSdk: mobile.targetSdk } : {}),
+      ...(mobile.platforms ? { platforms: mobile.platforms } : {}),
+    };
+  }
   await storage.save(doc);
   useEditorStore.getState().loadProject(doc);
   remember(doc.id);

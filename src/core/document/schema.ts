@@ -63,6 +63,7 @@ export const projectStructureSchema = z.strictObject({
     minSdk: z.number().int().min(16).max(35).optional(),
     targetSdk: z.number().int().min(16).max(35).optional(),
     compileSdk: z.number().int().min(16).max(35).optional(),
+    platforms: z.array(z.enum(["android", "ios", "web", "macos", "windows", "linux"])).max(6).optional(),
     permissions: z.array(z.enum(["internet","networkState","camera","photos","location","locationBackground","notification","microphone","contacts","storage","biometric","bluetooth","bluetoothScan","bluetoothConnect","wifi","nfc","vibrate","calendar","sms","phone","callLog","sensors","recordAudio","bodySensors","activityRecognition","nearbyDevices","usb","foregroundService"])).max(28).optional(),
     nativeFiles: z.array(z.strictObject({ path: z.string().min(1).max(200), content: z.string().max(200_000) })).max(20).optional(),
   }).optional(),

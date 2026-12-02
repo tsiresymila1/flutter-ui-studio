@@ -70,6 +70,8 @@ export type MobileConfig = {
   targetSdk?: number;
   /** Android compileSdkVersion (e.g. 34). */
   compileSdk?: number;
+  /** Target platforms for the generated project (flutter create --platforms). */
+  platforms?: ("android" | "ios" | "web" | "macos" | "windows" | "linux")[];
   /** Displayed version (pubspec `version:`). */
   version?: string;
   /** Permissions the app requests (Android manifest + iOS Info.plist). */

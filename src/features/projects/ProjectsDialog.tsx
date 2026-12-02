@@ -21,6 +21,11 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [starter, setStarter] = useState<StarterKind>("blank");
+  const [projectName, setProjectName] = useState("Untitled project");
+  const [appId, setAppId] = useState("com.example.myapp");
+  const [minSdk, setMinSdk] = useState(21);
+  const [targetSdk, setTargetSdk] = useState(34);
+  const [platforms, setPlatforms] = useState<("android" | "ios" | "web")[]>(["android", "ios"]);
   const [github, setGithub] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -180,6 +185,36 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
       </div>
 
       <div className="border-t border-[var(--studio-border)] px-4 py-3">
+        <div className="mb-2">
+          <h3 className="text-xs font-semibold">New project</h3>
+        </div>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <label className="grid gap-0.5 text-[10px] text-[var(--studio-muted)]">
+            Project name
+            <input className="studio-input h-7 text-xs" aria-label="Project name" value={projectName} onChange={(e) => setProjectName(e.target.value)} />
+          </label>
+          <label className="grid gap-0.5 text-[10px] text-[var(--studio-muted)]">
+            App id (namespace)
+            <input className="studio-input h-7 font-mono text-xs" aria-label="App id" placeholder="com.example.myapp" value={appId} onChange={(e) => setAppId(e.target.value)} />
+          </label>
+          <label className="grid gap-0.5 text-[10px] text-[var(--studio-muted)]">
+            Android min SDK
+            <input type="number" min={16} max={35} className="studio-input h-7 text-xs" aria-label="Android min SDK" value={minSdk} onChange={(e) => setMinSdk(Number(e.target.value))} />
+          </label>
+          <label className="grid gap-0.5 text-[10px] text-[var(--studio-muted)]">
+            Android target SDK
+            <input type="number" min={16} max={35} className="studio-input h-7 text-xs" aria-label="Android target SDK" value={targetSdk} onChange={(e) => setTargetSdk(Number(e.target.value))} />
+          </label>
+        </div>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <span className="text-[10px] text-[var(--studio-muted)]">Platforms:</span>
+          {(["android", "ios", "web"] as const).map((p) => (
+            <label key={p} className="flex items-center gap-1 text-[11px]">
+              <input type="checkbox" aria-label={`Build for ${p}`} checked={platforms.includes(p)} onChange={(e) => { setPlatforms((prev) => (e.target.checked ? [...prev, p] : prev.filter((x) => x !== p))); }} />
+              {p === "android" ? "Android" : p === "ios" ? "iOS" : "Web"}
+            </label>
+          ))}
+        </div>
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-xs font-semibold">Start from a template</h3>
           <span className="text-[10px] text-[var(--studio-muted)]">{STARTER_LABELS[starter]}</span>
@@ -208,7 +243,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
           disabled={busy}
           onClick={() =>
             void guard(async () => {
-              await createNewProject("Untitled project", starter);
+              await createNewProject(projectName.trim() || "Untitled project", { starter, appId: appId.trim() || undefined, minSdk, targetSdk, platforms });
               onClose();
             })
           }
