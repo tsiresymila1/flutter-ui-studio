@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 
 const jobs = new Map();
+// job: { id, status, log, apk?, downloaded?, startedAt }
 const JOB_TTL_MS = 10 * 60 * 1000;
 
 // Clean up finished jobs older than TTL.
@@ -100,8 +101,8 @@ const server = createServer(async (req, res) => {
       "Content-Length": String(job.apk.length),
     });
     res.end(job.apk);
-    // One download per job: the APK is large and already claimed.
-    jobs.delete(id);
+    // Keep the job until the TTL purge: a dropped connection can be retried.
+    job.downloaded = true;
     return;
   }
 
