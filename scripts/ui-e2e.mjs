@@ -155,6 +155,21 @@ try {
   check("MCP panel opens with token field", await evaluate("!!document.querySelector('[aria-label=\"Studio MCP token\"]') && document.body.innerText.includes('Claude Code → Studio')"));
   await shot("03-mcp-panel.png");
 
+  check("Push dialog opens", await (async () => {
+    await evaluate("document.querySelector('[aria-label=\"Send push notification\"]')?.click()");
+    await waitFor("!!document.querySelector('[aria-labelledby=\"push-title\"]')", "push dialog");
+    const ok = await evaluate("!!document.querySelector('[aria-label=\"Notification title\"]')");
+    await evaluate("document.querySelector('[aria-label=\"Close push dialog\"]')?.click()");
+    return ok;
+  })());
+
+  check("Mobile app panel opens with permissions", await (async () => {
+    await evaluate("[...document.querySelectorAll('[role=\\\"tablist\\\"]')][0].querySelectorAll('[id^=tab-]')[8]?.click()");
+    await waitFor("document.body.innerText.includes('Permissions')", "mobile panel");
+    const ok = await evaluate("document.body.innerText.toUpperCase().includes('MOBILE APP') && document.body.innerText.includes('Permissions')");
+    return ok;
+  })());
+
   check("no console errors", errors.length === 0);
   const report = { url: URL, checks, consoleErrors: errors, screenshots: ["01-studio.png", "01b-projects.png", "02-ai-dialog.png", "03-mcp-panel.png"] };
   writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
