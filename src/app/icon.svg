@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5B4AF7"/><path d="M8 22V10m0 0l8 8 8-8v12" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3E32B8"/><stop offset="1" stop-color="#5B4AF7"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="18" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#C7BCFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#tile)"/>
+  <path d="M44 18H27a9 9 0 0 0 0 18h10a9 9 0 0 1 0 18H20" stroke="url(#mark)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="44" cy="18" r="4.5" fill="#FFFFFF"/>
+  <circle cx="20" cy="54" r="4.5" fill="#C7BCFF"/>
+  <circle cx="32" cy="27" r="3" fill="#A99BFF"/>
+</svg>

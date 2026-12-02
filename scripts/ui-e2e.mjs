@@ -89,6 +89,14 @@ const shot = async (name) => {
   const result = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   writeFileSync(join(OUT, name), Buffer.from(result.data, "base64"));
 };
+const openTools = async () => {
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await sleep(100);
+  await evaluate("document.querySelector('[aria-label=\\\"More tools\\\"]')?.click()");
+  await sleep(300);
+};
+
 const waitFor = async (expression, label, timeout = 60000) => {
   const start = Date.now();
   while (Date.now() - start < timeout) {
@@ -113,8 +121,10 @@ try {
   await waitFor("!!document.querySelector(\"[aria-label='Open projects']\")", "studio load");
 
   check("toolbar renders Projects button", await evaluate("!!document.querySelector('[aria-label=\"Open projects\"]')"));
-  check("toolbar renders AI button", await evaluate("!!document.querySelector('[aria-label=\"AI assistant\"]')"));
-  check("toolbar renders MCP bridge button", await evaluate("!!document.querySelector('[aria-label=\"Claude Code MCP bridge\"]')"));
+  check("toolbar renders More tools dropdown", await evaluate("!!document.querySelector('[aria-label=\"More tools\"]')"));
+  await openTools();
+  check("tools menu has AI and MCP", await evaluate("!!document.querySelector('[aria-label=\"AI assistant\"]') && !!document.querySelector('[aria-label=\"Claude Code MCP bridge\"]')"));
+  await evaluate("document.querySelector('[aria-label=\"More tools\"]')?.click()");
   await shot("01-studio.png");
 
   await evaluate("document.querySelector('[aria-label=\"Open projects\"]').click()");
@@ -125,6 +135,7 @@ try {
   await evaluate("document.querySelector('[aria-labelledby=\"projects-title\"]').close()");
   await sleep(200);
 
+  await openTools();
   await evaluate("document.querySelector('[aria-label=\"AI assistant\"]').click()");
   await waitFor("!!document.querySelector('[aria-labelledby=\"ai-title\"]')", "AI dialog");
   check("AI dialog opens", await evaluate("!!document.querySelector('[aria-labelledby=\"ai-title\"]')"));
@@ -150,12 +161,16 @@ try {
   await sleep(300);
   check("AI dialog closes", await evaluate("(() => { const el = document.querySelector('[aria-labelledby=\"ai-title\"]'); return !el || !el.open; })()"));
 
+  await openTools();
   await evaluate("document.querySelector('[aria-label=\"Claude Code MCP bridge\"]').click()");
   await waitFor("document.body.innerText.includes('Claude Code → Studio')", "MCP panel");
   check("MCP panel opens with token field", await evaluate("!!document.querySelector('[aria-label=\"Studio MCP token\"]') && document.body.innerText.includes('Claude Code → Studio')"));
   await shot("03-mcp-panel.png");
+  await evaluate("document.querySelector('[aria-label=\\\"Claude Code MCP bridge\\\"]')?.click()");
+  await sleep(300);
 
   check("Push dialog opens", await (async () => {
+    await openTools();
     await evaluate("document.querySelector('[aria-label=\"Send push notification\"]')?.click()");
     await waitFor("!!document.querySelector('[aria-labelledby=\"push-title\"]')", "push dialog");
     const ok = await evaluate("!!document.querySelector('[aria-label=\"Notification title\"]')");
@@ -171,6 +186,7 @@ try {
   })());
 
   check("Collaboration dialog opens", await (async () => {
+    await openTools();
     await evaluate("document.querySelector('[aria-label=\\\"Collaborate in real time\\\"]')?.click()");
     await waitFor("!!document.querySelector('[aria-labelledby=\\\"collab-title\\\"]')", "collab dialog");
     const ok = await evaluate("!!document.querySelector('[aria-label=\\\"Your display name\\\"]')");

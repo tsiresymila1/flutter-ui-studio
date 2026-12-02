@@ -2,7 +2,6 @@
 
 import {
   AlertCircle,
-  Bell,
   Check,
   ChevronDown,
   FolderOpen,
@@ -14,27 +13,24 @@ import {
   PanelBottom,
   PanelLeft,
   PanelRight,
-  Play,
   Redo2,
   Undo2,
   Download,
   Github,
   ZoomIn,
   ZoomOut,
-  Keyboard,
-  Sparkles,
-  Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { REOPEN_KEY, loadLink, type GitHubLink } from "@/features/github/api";
 import { GitHubDialog } from "@/features/github/GitHubDialog";
+import { ToolsMenu } from "./ToolsMenu";
+import { McpBridgeControl } from "@/features/mcp/McpBridgeControl";
 import { UserMenu } from "@/features/github/UserMenu";
 import { renameProject, setScreenSize } from "@/core/commands";
 import { exportProjectFile, slugify } from "@/core/persistence";
 import { CUSTOM_DEVICE_ID, DEVICE_PRESETS, matchDevice } from "@/features/canvas/devices";
 import { PreviewDialog } from "@/features/code/PreviewDialog";
 import { Logo } from "@/components/Logo";
-import { McpBridgeControl } from "@/features/mcp/McpBridgeControl";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RunPanel } from "@/features/code/RunPanel";
 import { buildFlutterZip, collectAssetFiles } from "@/features/code/flutter-zip";
@@ -337,23 +333,17 @@ export function Toolbar({
         <IconButton label="Toggle left panel" icon={PanelLeft} pressed={panels.left} onClick={panels.toggleLeft} />
         <IconButton label="Toggle code panel" icon={PanelBottom} pressed={bottomOpen} onClick={() => (bottomOpen ? setBottomOpen(false) : openBottom("code"))} />
         <IconButton label="Toggle inspector" icon={PanelRight} pressed={panels.right} onClick={panels.toggleRight} />
-        <IconButton label="Keyboard shortcuts (?)" icon={Keyboard} onClick={() => setShortcutsOpen(true)} />
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Run" aria-pressed={runOpen && !runHidden} title={!runOpen ? "Run the app with your own Flutter SDK" : runHidden ? "Show the running app" : "Hide the running app (it keeps running)"} onClick={() => (runOpen ? setRunHidden((v) => !v) : (setRunOpen(true), setRunHidden(false)))}>
-          <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">Run</span>{runOpen && runHidden && <span aria-label="running in the background" className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--studio-accent)]" />}
-        </button>
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="AI assistant" title="Generate a screen or explain the project with a local or remote AI" onClick={onOpenAi}>
-          <Sparkles size={13} aria-hidden /> <span className="hidden 2xl:inline">AI</span>
-        </button>
         <McpBridgeControl />
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Send push notification" title="Send an FCM push to a topic" onClick={onOpenPush}>
-          <Bell size={13} aria-hidden /> <span className="hidden 2xl:inline">Push</span>
-        </button>
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Collaborate in real time" title="Share this project with other editors" onClick={onOpenCollab}>
-          <Users size={13} aria-hidden /> <span className="hidden 2xl:inline">Share</span>
-        </button>
-        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="DartPad" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
-          <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">DartPad</span>
-        </button>
+        <ToolsMenu
+          onOpenAi={onOpenAi}
+          onOpenPush={onOpenPush}
+          onOpenCollab={onOpenCollab}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          runOpen={runOpen}
+          runHidden={runHidden}
+          onRun={() => (runOpen ? setRunHidden((v) => !v) : (setRunOpen(true), setRunHidden(false)))}
+          onOpenDartPad={() => setPreviewOpen(true)}
+        />
         {runOpen && <RunPanel doc={doc} hidden={runHidden} onClose={() => { setRunOpen(false); setRunHidden(false); }} />}
         <PreviewDialog doc={doc} open={previewOpen} onClose={() => setPreviewOpen(false)} />
         <GitHubButton />
