@@ -23,6 +23,7 @@ import {
   ZoomOut,
   Keyboard,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { REOPEN_KEY, loadLink, type GitHubLink } from "@/features/github/api";
@@ -235,11 +236,13 @@ export function Toolbar({
   onOpenProjects,
   onOpenAi,
   onOpenPush,
+  onOpenCollab,
   panels,
 }: {
   onOpenProjects: () => void;
   onOpenAi: () => void;
   onOpenPush: () => void;
+  onOpenCollab: () => void;
   panels: { left: boolean; right: boolean; toggleLeft: () => void; toggleRight: () => void };
 }) {
   const doc = useEditorStore(selectDoc);
@@ -344,6 +347,9 @@ export function Toolbar({
         <McpBridgeControl />
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Send push notification" title="Send an FCM push to a topic" onClick={onOpenPush}>
           <Bell size={13} aria-hidden /> <span className="hidden 2xl:inline">Push</span>
+        </button>
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Collaborate in real time" title="Share this project with other editors" onClick={onOpenCollab}>
+          <Users size={13} aria-hidden /> <span className="hidden 2xl:inline">Share</span>
         </button>
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="DartPad" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
           <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">DartPad</span>

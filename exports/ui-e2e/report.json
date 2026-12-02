@@ -70,6 +70,10 @@
       "pass": true
     },
     {
+      "name": "Collaboration dialog opens",
+      "pass": true
+    },
+    {
       "name": "no console errors",
       "pass": true
     }

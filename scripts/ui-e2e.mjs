@@ -170,6 +170,14 @@ try {
     return ok;
   })());
 
+  check("Collaboration dialog opens", await (async () => {
+    await evaluate("document.querySelector('[aria-label=\\\"Collaborate in real time\\\"]')?.click()");
+    await waitFor("!!document.querySelector('[aria-labelledby=\\\"collab-title\\\"]')", "collab dialog");
+    const ok = await evaluate("!!document.querySelector('[aria-label=\\\"Your display name\\\"]')");
+    await evaluate("document.querySelector('[aria-label=\\\"Close collaboration dialog\\\"]')?.click()");
+    return ok;
+  })());
+
   check("no console errors", errors.length === 0);
   const report = { url: URL, checks, consoleErrors: errors, screenshots: ["01-studio.png", "01b-projects.png", "02-ai-dialog.png", "03-mcp-panel.png"] };
   writeFileSync(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
