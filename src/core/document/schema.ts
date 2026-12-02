@@ -67,6 +67,7 @@ export const projectStructureSchema = z.strictObject({
     permissions: z.array(z.enum(["internet","networkState","camera","photos","location","locationBackground","notification","microphone","contacts","storage","biometric","bluetooth","bluetoothScan","bluetoothConnect","wifi","nfc","vibrate","calendar","sms","phone","callLog","sensors","recordAudio","bodySensors","activityRecognition","nearbyDevices","usb","foregroundService"])).max(28).optional(),
     nativeFiles: z.array(z.strictObject({ path: z.string().min(1).max(200), content: z.string().max(200_000) })).max(20).optional(),
   }).optional(),
+  codeOverrides: z.record(z.string().min(1).max(300), z.string().max(500_000)).optional(),
   customWidgets: customWidgetsSchema.optional(),
   routing: routingSchema.optional(),
   screens: z.array(

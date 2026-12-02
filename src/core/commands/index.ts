@@ -15,5 +15,6 @@ export * from "./connection-commands";
 export * from "./condition-commands";
 export * from "./l10n-commands";
 export * from "./mobile-commands";
+export * from "./code-override-commands";
 export * from "./responsive-commands";
 export * from "./animation-commands";

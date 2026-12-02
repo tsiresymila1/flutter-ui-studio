@@ -2,12 +2,13 @@
 
 import { SimpleSelect } from "@/components/ui/select";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, X } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, Copy, Download, Info, Pencil, RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Monaco, OnMount } from "@monaco-editor/react";
 import type { AnalysisDiagnostic } from "@/server/dart-analyzer";
 import type { LspResult } from "@/server/dart-lsp";
 import { locateNodeInProject } from "@/core/document";
+import { setCodeOverride } from "@/core/commands";
 import { selectActiveScreen, selectDoc, useEditorStore } from "@/features/editor/store";
 import { basename, downloadTextFile } from "@/shared/download";
 import { useDartExport } from "./useDartExport";
@@ -22,7 +23,7 @@ function languageOf(path: string): string {
   return "plaintext";
 }
 
-function CodeView({ path, content, files }: { path: string; content: string; files: ExportFile[] }) {
+function CodeView({ path, content, files, readOnly = true, onContentChange }: { path: string; content: string; files: ExportFile[]; readOnly?: boolean; onContentChange?: (value: string) => void }) {
   const [failed, setFailed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [markers, setMarkers] = useState<AnalysisDiagnostic[]>([]);
@@ -146,7 +147,8 @@ function CodeView({ path, content, files }: { path: string; content: string; fil
       value={content}
       loading={<pre className="p-3 font-mono text-xs text-[var(--studio-muted)]">Loading editor…</pre>}
       onMount={onMount}
-      options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, automaticLayout: true, ariaLabel: `Generated code for ${path}` }}
+      onChange={(value) => onContentChange?.(value ?? "")}
+      options={{ readOnly, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, automaticLayout: true, ariaLabel: `Generated code for ${path}` }}
     />
   );
 }
@@ -167,6 +169,9 @@ export function BottomPanel() {
   const result = useDartExport(doc);
   const [fileIndex, setFileIndex] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const run = useEditorStore((s) => s.run);
 
   const screenIndex = doc.screens.findIndex((s) => s.id === screen.id);
   const files = result.files;
@@ -236,6 +241,23 @@ export function BottomPanel() {
               >
                 <Download size={13} aria-hidden /> All
               </button>
+              {!editing ? (
+                <button type="button" className="studio-btn studio-btn-border" onClick={() => { setEditing(true); setDraft(file.content); }} title="Edit this file — your changes override the generated code">
+                  <Pencil size={13} aria-hidden /> Edit
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="studio-btn studio-btn-primary" onClick={() => { if (draft !== null && file) { const r = run((d) => setCodeOverride(d, file.path, draft)); if (r.ok) notify("info", "Override saved."); } setEditing(false); setDraft(null); }}>
+                    <Check size={13} aria-hidden /> Save
+                  </button>
+                  <button type="button" className="studio-btn studio-btn-border" onClick={() => { if (file) run((d) => setCodeOverride(d, file.path, null)); setEditing(false); setDraft(null); }} title="Remove the override and go back to the generated code">
+                    <RotateCcw size={13} aria-hidden /> Reset
+                  </button>
+                  <button type="button" className="studio-btn studio-btn-border" onClick={() => { setEditing(false); setDraft(null); }}>
+                    Cancel
+                  </button>
+                </>
+              )}
             </>
           )}
           <button type="button" className="studio-btn studio-icon-btn" aria-label="Close bottom panel" onClick={() => setBottomOpen(false)}>
@@ -246,7 +268,7 @@ export function BottomPanel() {
 
       <div className="min-h-0 flex-1" role="tabpanel">
         {tab === "code" ? (
-          file ? <CodeView path={file.path} content={file.content} files={files} /> : null
+          file ? <CodeView path={file.path} content={editing && draft !== null ? draft : file.content} files={files} readOnly={!editing} onContentChange={(value) => setDraft(value)} /> : null
         ) : result.allDiagnostics.length === 0 ? (
           <p className="p-4 text-xs text-[var(--studio-muted)]">No problems found. Layout and code generation are clean.</p>
         ) : (

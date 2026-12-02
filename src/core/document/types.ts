@@ -163,6 +163,8 @@ export type ProjectDocument = {
   l10n?: { locales: string[]; entries: { key: string; values: Record<string, string> }[] };
   /** Mobile app identity, permissions and hand-written native files (exported into android/ and ios/). */
   mobile?: MobileConfig;
+  /** Hand-edited overrides of generated Dart files, by file path. The export uses these instead of the generated content. */
+  codeOverrides?: Record<string, string>;
   /** Route guards, 404 and error screens (exported into the router). */
   routing?: import("./routing").RoutingConfig;
 };

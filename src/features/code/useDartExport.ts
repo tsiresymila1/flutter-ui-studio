@@ -10,8 +10,10 @@ const severityRank = { error: 0, warning: 1, info: 2 } as const;
 
 export function buildDartExport(doc: ProjectDocument): DartExport {
   const result = generateDart(doc, { project: true });
+  const overrides = doc.codeOverrides ?? {};
+  const files = result.files.map((f) => (overrides[f.path] !== undefined ? { ...f, content: overrides[f.path] } : f));
   const allDiagnostics = [...validateLayout(doc), ...result.diagnostics].sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
-  return { ...result, allDiagnostics };
+  return { ...result, files, allDiagnostics };
 }
 
 /** Memoized per document identity; callers only mount this while the code panel is open. */
