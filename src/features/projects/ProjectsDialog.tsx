@@ -3,6 +3,7 @@
 import { FileUp, FolderOpen, Github, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STARTER_KINDS, STARTER_LABELS, type StarterKind, type ValidationIssue } from "@/core/document";
+import { MarketplaceSection } from "./MarketplaceSection";
 import { parseProjectFile, type ProjectMeta } from "@/core/persistence";
 import { selectDoc, useEditorStore } from "@/features/editor/store";
 import { GitHubDialog } from "@/features/github/GitHubDialog";
@@ -234,6 +235,9 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
               <span className="truncate px-0.5 text-[10px] text-[var(--studio-text)]" title={STARTER_LABELS[kind]}>{STARTER_LABELS[kind]}</span>
             </button>
           ))}
+        </div>
+        <div className="mt-3">
+          <MarketplaceSection />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-[var(--studio-border)] px-4 py-3">

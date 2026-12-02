@@ -7,6 +7,7 @@ import { Canvas } from "@/features/canvas/Canvas";
 import { AssetsPanel } from "@/features/assets/AssetsPanel";
 import { LocalizationPanel } from "@/features/localization/LocalizationPanel";
 import { MobilePanel } from "@/features/mobile/MobilePanel";
+import { PushDialog } from "@/features/push/PushDialog";
 import { ComponentsPanel } from "@/features/components/ComponentsPanel";
 import { BottomPanel } from "@/features/code/CodePanel";
 import { InspectorPanel } from "@/features/inspector/InspectorPanel";
@@ -110,6 +111,7 @@ function EditorShellInner() {
   const setBottomOpen = useEditorStore((s) => s.setBottomOpen);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const leftRef = useRef<ImperativePanelHandle>(null);
@@ -159,6 +161,7 @@ function EditorShellInner() {
         <Toolbar
           onOpenProjects={() => setProjectsOpen(true)}
           onOpenAi={() => setAiOpen(true)}
+          onOpenPush={() => setPushOpen(true)}
           panels={{ left: leftOpen, right: rightOpen, toggleLeft: () => toggle(leftRef), toggleRight: () => toggle(rightRef) }}
         />
         <div className="min-h-0 flex-1">
@@ -212,6 +215,7 @@ function EditorShellInner() {
       <ProjectsDialog open={projectsOpen} onClose={() => setProjectsOpen(false)} />
       <ShortcutsDialog />
       <AiDialog open={aiOpen} onClose={() => setAiOpen(false)} />
+      <PushDialog open={pushOpen} onClose={() => setPushOpen(false)} />
       <NoticeToast />
     </EditorDndProvider>
   );

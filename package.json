@@ -26,6 +26,7 @@
     "@radix-ui/react-select": "^2.4.1",
     "@xyflow/react": "^13.0.3",
     "clsx": "^2.1.1",
+    "firebase-admin": "^14.5.1",
     "idb": "^8.0.2",
     "immer": "^10.1.1",
     "lucide-react": "^0.468.0",

@@ -2,6 +2,7 @@
 
 import {
   AlertCircle,
+  Bell,
   Check,
   ChevronDown,
   FolderOpen,
@@ -233,10 +234,12 @@ function ExportMenu() {
 export function Toolbar({
   onOpenProjects,
   onOpenAi,
+  onOpenPush,
   panels,
 }: {
   onOpenProjects: () => void;
   onOpenAi: () => void;
+  onOpenPush: () => void;
   panels: { left: boolean; right: boolean; toggleLeft: () => void; toggleRight: () => void };
 }) {
   const doc = useEditorStore(selectDoc);
@@ -339,6 +342,9 @@ export function Toolbar({
           <Sparkles size={13} aria-hidden /> <span className="hidden 2xl:inline">AI</span>
         </button>
         <McpBridgeControl />
+        <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="Send push notification" title="Send an FCM push to a topic" onClick={onOpenPush}>
+          <Bell size={13} aria-hidden /> <span className="hidden 2xl:inline">Push</span>
+        </button>
         <button type="button" className="studio-btn hidden xl:inline-flex" aria-label="DartPad" title="Run the app with real Flutter in DartPad (online, no install)" onClick={() => setPreviewOpen(true)}>
           <Play size={13} aria-hidden /> <span className="hidden 2xl:inline">DartPad</span>
         </button>
