@@ -6,11 +6,11 @@
       "pass": true
     },
     {
-      "name": "toolbar renders AI button",
+      "name": "toolbar renders More tools dropdown",
       "pass": true
     },
     {
-      "name": "toolbar renders MCP bridge button",
+      "name": "tools menu has AI and MCP",
       "pass": true
     },
     {

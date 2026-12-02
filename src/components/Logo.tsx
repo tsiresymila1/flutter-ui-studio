@@ -1,22 +1,32 @@
-/** The studio's mark: a phone with blocks being laid out, and the cursor that places them (also `src/app/icon.svg`, the favicon). */
+/**
+ * Flutter UI Studio — new brand mark.
+ * An abstract, interlocking "S" built from connected nodes: the visual editor's layers assembled into one shape.
+ * Indigo → violet gradient on a deep ink tile. Same artwork is used for the favicon (src/app/icon.svg).
+ */
 export function Logo({ size = 22 }: { size?: number }) {
   return (
-    <svg role="img" aria-label="Flutter UI Studio" width={size} height={size} viewBox="0 0 64 64">
+    <svg role="img" aria-label="Flutter UI Studio" width={size} height={size} viewBox="0 0 64 64" fill="none">
       <defs>
-        <linearGradient id="studio-logo-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#42A5F5" />
-          <stop offset="1" stopColor="#1565C0" />
+        <linearGradient id="studio-tile" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#3E32B8" />
+          <stop offset="1" stopColor="#5B4AF7" />
+        </linearGradient>
+        <linearGradient id="studio-mark" x1="18" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#C7BCFF" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" rx="15" fill="url(#studio-logo-bg)" />
-      <rect x="19" y="8" width="26" height="48" rx="6" fill="#FFFFFF" />
-      <rect x="26" y="11.5" width="12" height="2.6" rx="1.3" fill="#1565C0" opacity=".28" />
-      <rect x="23" y="19" width="18" height="7" rx="2" fill="#2196F3" />
-      <rect x="23" y="29" width="8" height="8" rx="2" fill="#90CAF9" />
-      <rect x="33" y="29" width="8" height="8" rx="2" fill="#90CAF9" />
-      <rect x="23" y="40" width="12" height="3.2" rx="1.6" fill="#1565C0" opacity=".55" />
-      <rect x="23" y="46" width="18" height="4" rx="2" fill="#1565C0" />
-      <path d="M42.5 36.5v14.2l3.6-3.5 2.7 5.7 2.7-1.3-2.7-5.6h5z" fill="#FFFFFF" stroke="#0D47A1" strokeWidth="1.6" strokeLinejoin="round" />
+      <rect width="64" height="64" rx="17" fill="url(#studio-tile)" />
+      <path
+        d="M44 18H27a9 9 0 0 0 0 18h10a9 9 0 0 1 0 18H20"
+        stroke="url(#studio-mark)"
+        strokeWidth="6.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="44" cy="18" r="4.5" fill="#FFFFFF" />
+      <circle cx="20" cy="54" r="4.5" fill="#C7BCFF" />
+      <circle cx="32" cy="27" r="3" fill="#A99BFF" />
     </svg>
   );
 }
